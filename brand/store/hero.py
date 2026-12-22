@@ -4,21 +4,22 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 K=m.K
 L,R=-1500,2900   # drawn width, the middle is x=700
-def wide_sofa():
-    s=f'<rect x="{L}" y="320" width="{R-L}" height="720" fill="url(#sofa)"/>'
-    x=L+40
-    # backs, two around the lark like in the logo, the rest repeats
-    edges=[700+520*k for k in range(-5,6)]
-    for a,b in zip(edges,edges[1:]):
-        s+=f'<rect x="{a+10}" y="376" width="{b-a-20}" height="330" rx="46" fill="url(#sofaD)" stroke="{K}" stroke-width="12"/>'
-        for tx,ty in ((.28,.42),(.72,.42),(.5,.72)): s+=f'<circle cx="{a+(b-a)*tx}" cy="{376+330*ty}" r="11" fill="{K}"/>'
-        s+=f'<rect x="{a+4}" y="700" width="{b-a-8}" height="160" rx="40" fill="url(#seat)" stroke="{K}" stroke-width="14"/><path d="M{a+50} 726 L{b-50} 726" stroke="#8CFFDD" stroke-width="12" stroke-linecap="round" opacity=".7"/>'
-    s+=f'<path d="M{L} 342 L{R} 342" stroke="#8CFFDD" stroke-width="12" opacity=".75"/><path d="M{L} 320 L{R} 320" stroke="{K}" stroke-width="16"/>'
-    s+=f'<rect x="{L}" y="860" width="{R-L}" height="120" fill="#0A4A42" stroke="{K}" stroke-width="14"/>'
-    return s
+def couch(x0,w,n):
+    """A couch like in the logo, w wide, n seats."""
+    x1=x0+w; inn0,inn1=x0+190,x1-190; sw=(inn1-inn0)/n
+    s=''.join(f'<path d="M{x} 900 L{x+16} 990 L{x+58} 990 L{x+74} 900 Z" fill="#B4520C" stroke="{K}" stroke-width="14" stroke-linejoin="round"/>' for x in (x0+70,x1-144))
+    s+=f'<path d="M{x0+120} 920 L{x0+120} 440 C{x0+120} 366 {x0+190} 320 {x0+270} 320 L{x1-270} 320 C{x1-190} 320 {x1-120} 366 {x1-120} 440 L{x1-120} 920 Z" fill="url(#sofa)" stroke="{K}" stroke-width="20"/>'
+    for i in range(n):
+        l=inn0+i*sw; r=l+sw; rl=90 if i==0 else 36; rr=90 if i==n-1 else 36
+        s+=f'<path d="M{l+6} 720 L{l+6} {376+rl} Q{l+6} 376 {l+6+rl} 376 L{r-6-rr} 376 Q{r-6} 376 {r-6} {376+rr} L{r-6} 720 Z" fill="url(#sofaD)" stroke="{K}" stroke-width="12"/>'
+        for tx,ty in ((.25,.40),(.75,.40),(.5,.68)): s+=f'<circle cx="{l+sw*tx}" cy="{376+330*ty}" r="11" fill="{K}"/>'
+        s+=f'<rect x="{l+2}" y="700" width="{sw-4}" height="150" rx="38" fill="url(#seat)" stroke="{K}" stroke-width="14"/><path d="M{l+48} 726 L{r-48} 726" stroke="#8CFFDD" stroke-width="12" stroke-linecap="round" opacity=".75"/>'
+    s+=f'<path d="M{x0+300} 343 L{x1-300} 343" stroke="#8CFFDD" stroke-width="12" stroke-linecap="round" opacity=".8"/><rect x="{x0+60}" y="850" width="{w-120}" height="72" fill="#0C5C4F" stroke="{K}" stroke-width="14"/>'
+    arm=m.arm().replace(m.ARM,'M30 922 L30 640 C2 600 6 500 100 492 C196 484 226 580 196 640 L196 922 Z').replace('L64 800','L64 880')
+    return s+f'<g transform="translate({x0} 0)">{arm}</g><g transform="translate({x1} 0) scale(-1 1)">{arm}</g>'
 def lamp(x):
-    return f'''<circle cx="{x}" cy="60" r="620" fill="url(#lampglow)"/><path d="M{x} 40 L{x} 330" stroke="{K}" stroke-width="40"/><path d="M{x} 40 L{x} 330" stroke="#FFC21F" stroke-width="16"/>
-<path d="M{x-92} -150 L{x+92} -150 L{x+160} 70 L{x-160} 70 Z" fill="url(#shade)" stroke="{K}" stroke-width="16" stroke-linejoin="round"/>'''
+    return f'''<circle cx="{x}" cy="0" r="640" fill="url(#lampglow)"/><path d="M{x} -20 L{x} 985" stroke="{K}" stroke-width="42"/><path d="M{x} -20 L{x} 985" stroke="#FFC21F" stroke-width="16"/><rect x="{x-105}" y="968" width="210" height="34" rx="17" fill="#FFC21F" stroke="{K}" stroke-width="14"/>
+<path d="M{x-92} -210 L{x+92} -210 L{x+165} 20 L{x-165} 20 Z" fill="url(#shade)" stroke="{K}" stroke-width="16" stroke-linejoin="round"/>'''
 def window(x,y):
     st=''.join(f'<circle cx="{x+a}" cy="{y+b}" r="{r}" fill="#FFF6D0"/>' for a,b,r in ((60,70,6),(150,140,8),(110,300,6),(400,280,8),(300,350,6),(425,50,5)))
     return f'''<rect x="{x}" y="{y}" width="460" height="420" rx="26" fill="#06302F" stroke="{K}" stroke-width="16"/>{st}<g transform="translate({x+345} {y+105}) rotate(-20)"><path d="M12 -58 A60 60 0 1 0 12 58 A46 46 0 1 1 12 -58 Z" fill="#FFE27A"/></g>
@@ -39,17 +40,17 @@ def phone(x,y,w):
     h=w*1206/2622; b=22
     return f'''<g fill="none"><rect x="{x-b}" y="{y-b}" width="{w+2*b}" height="{h+2*b}" rx="96" stroke="url(#rim3)" stroke-width="30"/></g><rect x="{x-b}" y="{y-b}" width="{w+2*b}" height="{h+2*b}" rx="96" fill="#000" stroke="{K}" stroke-width="14"/>
 <clipPath id="ph"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="76"/></clipPath><image clip-path="url(#ph)" x="{x}" y="{y}" width="{w}" height="{h}" href="data:image/png;base64,{FILM}"/>'''
-def make(W,H,s,y0,text=None,lx=-560,wx=1560,wy=-330,tv=1.3,bird=0,ph=None):
+def make(W,H,s,y0,text=None,lx=-560,wx=1560,wy=-330,tv=1.3,bird=0,ph=None,sofa=(-200,1800,3)):
     vw,vh=W/s,H/s; x0=700-vw/2
     t=''
     if text:
         size=text[1]; p,x=m.word(text[0],0,0,size); tx=(W-x)/2
         t=f'<path transform="translate({tx} {text[2]})" d="{p}" fill="#fff"/>'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{D}<g transform="scale({s}) translate({-x0} {-y0})">
-<rect x="{x0}" y="{y0}" width="{vw}" height="{990-y0}" fill="url(#wall)"/><circle cx="{ph[0]+ph[2]/2 if ph else 700}" cy="230" r="1050" fill="url(#glow)"/>{window(wx,wy)}{lamp(lx)}{f'<g transform="translate(700 700) scale({tv}) translate(-700 -700)">{m.tv()}</g>' if tv else ""}{wide_sofa()}
-<rect x="{x0}" y="980" width="{vw}" height="{y0+vh-980}" fill="#06201C"/><path d="M{x0} 982 h{vw}" stroke="{K}" stroke-width="16"/><ellipse cx="700" cy="{980+(y0+vh-980)*.62}" rx="{vw*.36}" ry="{(y0+vh-980)*.3}" fill="#0F5F50" opacity=".55"/><g transform="translate({bird} 0)">{lark()}</g>{phone(*ph) if ph else ""}</g>{t}</svg>'''
-jobs={'Sofalark-header':(make(3840,1646,.94,-585),3840,1646,(1097,493,1646,661)),
-'Sofalark-search':(make(3840,2560,1.0,-1105,('Your channels. Your couch.',160,915),lx=-840,wx=1900,wy=-420,tv=0,bird=-545,ph=(650,150,1105)),3840,2560,(836,765,2168,1030))}
+<rect x="{x0}" y="{y0}" width="{vw}" height="{990-y0}" fill="url(#wall)"/><circle cx="{ph[0]+ph[2]/2 if ph else 700}" cy="230" r="1050" fill="url(#glow)"/>{window(wx,wy)}<rect x="{x0}" y="980" width="{vw}" height="{y0+vh-980}" fill="#06201C"/><path d="M{x0} 982 h{vw}" stroke="{K}" stroke-width="16"/><ellipse cx="700" cy="{1000+min(90,(y0+vh-980)*.3)}" rx="{sofa[1]*.62}" ry="{min(120,(y0+vh-980)*.45)}" fill="#0F5F50" opacity=".55"/>{lamp(lx)}{f'<g transform="translate(700 700) scale({tv}) translate(-700 -700)">{m.tv()}</g>' if tv else ""}{couch(*sofa)}
+<g transform="translate({bird} 0)">{lark()}</g>{phone(*ph) if ph else ""}</g>{t}</svg>'''
+jobs={'Sofalark-header':(make(3840,1646,.94,-585,lx=-560,wx=1790),3840,1646,(1097,493,1646,661)),
+'Sofalark-search':(make(3840,2560,1.0,-1105,('Your channels. Your couch.',160,915),lx=-880,wx=1990,wy=-430,tv=0,bird=-545,ph=(650,150,1105),sofa=(-640,2680,3)),3840,2560,(836,765,2168,1030))}
 with sync_playwright() as p:
     b=p.chromium.launch()
     for n,(svg,W,H,safe) in jobs.items():
