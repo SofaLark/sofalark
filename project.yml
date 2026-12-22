@@ -1,0 +1,59 @@
+name: Sofalark
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  SofalarkCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Sofalark:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - App/Resources
+    dependencies:
+      - package: SofalarkCore
+        product: SofalarkCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sofalark.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Sofalark
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [audio] # AirPlay and the small window go on while another app is open
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true # viewers add their own servers, and many of those (home servers too) have no https
+        NSLocalNetworkUsageDescription: Sofalark uses your Wi-Fi to send a film to your TV with AirPlay, and to reach media servers in your home.
+  SofalarkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Sofalark }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }
+  SofalarkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: Sofalark }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }
+schemes:
+  Sofalark:
+    build: { targets: { Sofalark: all } }
+    run: { storeKitConfiguration: Sofalark.storekit }
+    test: { targets: [SofalarkTests, SofalarkUITests] }

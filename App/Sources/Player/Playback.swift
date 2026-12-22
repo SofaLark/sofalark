@@ -1,0 +1,399 @@
+import AVKit
+import MkvHLS
+import SofalarkCore
+import SwiftUI
+
+/// One thing to play, with what follows it.
+struct Playable: Equatable {
+    var url: URL
+    var title: String
+    var subtitle = ""
+    var source: UUID
+    var entry: Entry
+    var episode: Episode?
+    var live: Bool { entry.kind == .live }
+    var ending: String { live ? "" : url.pathExtension.lowercased() }
+}
+
+/// Full-screen playback with Apple's player: starts where the viewer left off, goes on to the next episode, keeps playing on a TV
+/// (AirPlay) or in a small window while the app is used for something else. Used on the main thread only.
+final class Playback: NSObject, ObservableObject {
+    static let shared = Playback()
+    /// Playing with the full-screen player closed: the bar at the bottom shows this.
+    @Published private(set) var inBar: Playable?
+    @Published private(set) var paused = false
+    @Published private(set) var device = ""
+
+    /// Set by the app: where playback stopped (seconds, length).
+    var onStopped: ((Playable, Double, Double) -> Void)?
+    var smallWindow = false // picture in picture, Pro
+
+    private var player: AVPlayer?
+    private var controller: PlayerController?
+    private var item: Playable?
+    private var loaded: Playable?
+    private var queue: [Playable] = []
+    private var mkv: MkvStream?
+    private var mkvForTV = false
+    private var inWindow = false
+    private var watch: NSKeyValueObservation?
+    private var watches: [NSKeyValueObservation] = []
+    private var endObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+
+    static let agent = "Sofalark/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")"
+
+    func play(_ p: Playable, from seconds: Double = 0, then queue: [Playable] = []) {
+        guard controller == nil || inWindow else { return }
+        report()
+        if inWindow { inWindow = false; controller?.player = nil; controller = nil }
+        self.queue = queue
+        setUp()
+        showFullScreen()
+        open(p, from: seconds)
+    }
+
+    private func setUp() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        guard player == nil else { return }
+        let p = AVPlayer()
+        player = p
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.report()
+            },
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async { self?.routeChanged() }
+            },
+        ]
+        watches = [
+            p.observe(\.isExternalPlaybackActive) { [weak self] _, _ in DispatchQueue.main.async { self?.tvChanged() } },
+            p.observe(\.timeControlStatus) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshBar() } },
+        ]
+    }
+
+    // MARK: full screen, small window, bar
+
+    func showFullScreen() {
+        guard controller == nil, let player = player else { return }
+        inBar = nil
+        let c = PlayerController()
+        c.player = player
+        c.modalPresentationStyle = .fullScreen
+        c.allowsPictureInPicturePlayback = smallWindow
+        c.canStartPictureInPictureAutomaticallyFromInline = smallWindow
+        c.delegate = self
+        c.onClose = { [weak self] in self?.closed() }
+        c.onLeave = { [weak self] in self?.dismissForGood() }
+        controller = c
+        UIApplication.shared.isIdleTimerDisabled = true
+        Self.top()?.present(c, animated: true)
+    }
+
+    private func closed() {
+        guard let p = player, !inWindow else { return }
+        let keep = p.isExternalPlaybackActive && p.currentItem != nil && p.currentItem?.status != .failed
+        let wasPlaying = p.timeControlStatus != .paused
+        report()
+        controller?.player = nil // the closing player screen must not pause what the TV shows
+        controller = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        guard keep else { stop(); return }
+        inBar = item
+        if wasPlaying { p.play() }
+        refreshBar()
+    }
+
+    func toggle() {
+        guard let p = player else { return }
+        if p.timeControlStatus == .paused { p.play() } else { p.pause() }
+    }
+
+    func stop() {
+        report()
+        inBar = nil; inWindow = false
+        watch = nil; watches = []
+        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
+        endObserver = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil; loaded = nil; item = nil; queue = []
+        if let m = mkv { MkvHub.shared.remove(m); mkv = nil }
+        FilmServer.shared.stop()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func dismissForGood() {
+        report()
+        loaded = nil
+        player?.replaceCurrentItem(with: nil)
+        controller?.presentingViewController?.dismiss(animated: true)
+    }
+
+    private func refreshBar() {
+        paused = player?.timeControlStatus == .paused
+        if player?.timeControlStatus == .playing { controller?.hideLoading() }
+        device = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName ?? "your TV"
+    }
+
+    /// The TV was switched off while the app showed something else: don't go on, heard only, on the phone. (It also drops out
+    /// for a moment between two films.)
+    private func tvChanged() {
+        refreshBar()
+        guard inBar != nil, player?.isExternalPlaybackActive == false else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if let me = self, me.inBar != nil, me.player?.isExternalPlaybackActive == false { me.stop() }
+        }
+    }
+
+    // MARK: opening
+
+    private func open(_ p: Playable, from seconds: Double) {
+        item = p
+        controller?.showLoading(p.title)
+        if let m = mkv { MkvHub.shared.remove(m); mkv = nil }
+        let agent = p.entry.agent ?? Self.agent
+        if p.ending == "mkv" {
+            let m = MkvStream(url: p.url, agent: agent)
+            mkv = m
+            m.open { [weak self] problem in
+                guard let self = self, self.mkv === m else { return }
+                if let why = problem { self.fail(why.message); return }
+                MkvHub.shared.add(m)
+                self.startMkv(m, p, from: seconds)
+            }
+            return
+        }
+        if ["avi", "wmv", "flv"].contains(p.ending) {
+            fail("iPhones can't show .\(p.ending) videos. If your source has the same title as .mp4 or .mkv, that will play.")
+            return
+        }
+        player?.allowsExternalPlayback = true
+        if p.live { start(Self.make(p.url, agent), p, from: 0); return }
+        // Apple's player asks for a film in many small requests and would go through a slow redirect each time: follow it once.
+        Redirect.follow(p.url, agent: agent) { [weak self] direct in
+            guard let self = self, self.item == p, self.player != nil else { return }
+            self.start(Self.make(direct ?? p.url, agent), p, from: seconds, fallback: direct == nil ? nil : p.url)
+        }
+    }
+
+    private static func make(_ url: URL, _ agent: String) -> AVPlayerItem {
+        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPUserAgentKey: agent]))
+    }
+
+    private static var toTV: Bool { AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay } }
+
+    private func startMkv(_ m: MkvStream, _ p: Playable, from seconds: Double) {
+        let tv = Self.toTV
+        mkvForTV = tv
+        FilmServer.shared.start(forTV: tv) { [weak self] base in
+            guard let self = self, self.mkv === m else { return }
+            guard let base = base else { self.fail("The film couldn't be prepared on this iPhone. Close the app and try again."); return }
+            self.player?.allowsExternalPlayback = tv
+            self.start(AVPlayerItem(url: m.playlistUrl(base: base, startAt: seconds)), p, from: seconds)
+            if !m.silentCodec.isEmpty { self.controller?.note("This film's sound is \(m.silentCodec), which iPhones can't play. It runs without sound.") }
+        }
+    }
+
+    private func routeChanged() {
+        refreshBar()
+        guard let m = mkv, let p = loaded, let i = player?.currentItem, i.status == .readyToPlay, Self.toTV != mkvForTV else { return }
+        let at = i.currentTime().seconds
+        startMkv(m, p, from: at.isFinite ? at : 0)
+    }
+
+    private func start(_ i: AVPlayerItem, _ p: Playable, from seconds: Double, fallback: URL? = nil) {
+        guard let player = player, item == p else { return }
+        i.externalMetadata = [Self.meta(.commonIdentifierTitle, p.title), Self.meta(.iTunesMetadataTrackSubTitle, p.subtitle)]
+        var ready = false
+        watch = i.observe(\.status) { [weak self] i, _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.player?.currentItem === i else { return }
+                if i.status == .failed {
+                    if let url = fallback { // the address behind the redirect ran out (a long pause): once more from the front
+                        let at = ready ? i.currentTime().seconds : seconds
+                        self.start(Self.make(url, p.entry.agent ?? Self.agent), p, from: at.isFinite ? at : seconds)
+                        return
+                    }
+                    self.fail((p.live ? "This channel isn't playing right now." : "This video couldn't be played.") + "\n\n" + Self.reason(i))
+                } else if i.status == .readyToPlay, !ready {
+                    ready = true
+                    if seconds > 1, abs(i.currentTime().seconds - seconds) > 12 {
+                        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { _ in player.play() }
+                    } else { player.play() }
+                }
+            }
+        }
+        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: i, queue: .main) { [weak self] _ in
+            self?.finished()
+        }
+        loaded = p
+        player.replaceCurrentItem(with: i)
+    }
+
+    private static func meta(_ id: AVMetadataIdentifier, _ s: String) -> AVMetadataItem {
+        let m = AVMutableMetadataItem()
+        m.identifier = id; m.value = s as NSString; m.extendedLanguageTag = "und"
+        return m
+    }
+
+    private func finished() {
+        report()
+        loaded = nil
+        if !queue.isEmpty {
+            let next = queue.removeFirst()
+            if inBar != nil { inBar = next }
+            open(next, from: 0)
+        } else if controller == nil || inWindow { stop() } else { dismissForGood() }
+    }
+
+    private func report() {
+        guard let p = loaded, !p.live, let i = player?.currentItem, i.status == .readyToPlay else { return }
+        let t = i.currentTime().seconds, d = i.duration.seconds
+        if t.isFinite, d.isFinite, d > 0 { onStopped?(p, t, d) }
+    }
+
+    private func fail(_ text: String) {
+        controller?.hideLoading()
+        let alert = UIAlertController(title: item?.title, message: text, preferredStyle: .alert)
+        guard let c = controller, !inWindow else {
+            stop()
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            Self.top()?.present(alert, animated: true)
+            return
+        }
+        alert.addAction(UIAlertAction(title: "Close", style: .default) { [weak self] _ in self?.dismissForGood() })
+        // The player may still be sliding in.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (c.isBeingPresented ? 0.7 : 0)) { c.present(alert, animated: true) }
+    }
+
+    /// Codes only, never an address: it may hold a login.
+    static func reason(_ i: AVPlayerItem) -> String {
+        var parts: [String] = []
+        if let e = i.error as NSError? {
+            parts.append("\(e.domain) \(e.code)")
+            if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError { parts.append("\(u.domain) \(u.code)") }
+        }
+        if let last = i.errorLog()?.events.last { parts.append("\(last.errorDomain) \(last.errorStatusCode)") }
+        return parts.isEmpty ? "" : "(" + parts.joined(separator: ", ") + ")"
+    }
+
+    static func top() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState != .unattached }
+        var c = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
+        while let next = c?.presentedViewController { c = next }
+        return c
+    }
+}
+
+extension Playback: AVPlayerViewControllerDelegate {
+    func playerViewControllerWillStartPictureInPicture(_ c: AVPlayerViewController) {
+        self.inWindow = true
+    }
+    func playerViewController(_ c: AVPlayerViewController, failedToStartPictureInPictureWithError error: Error) {
+        self.inWindow = false
+    }
+    func playerViewController(_ c: AVPlayerViewController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        inWindow = false
+        guard c.presentingViewController == nil, let top = Playback.top() else { done(true); return }
+        (c as? PlayerController)?.rearm()
+        top.present(c, animated: true) { done(true) }
+    }
+    func playerViewControllerDidStopPictureInPicture(_ c: AVPlayerViewController) {
+        guard inWindow else { return } // closed with the small window's own button
+        inWindow = false
+        controller = nil
+        stop()
+    }
+}
+
+/// Finds out where a server sends a film from, without loading it.
+final class Redirect: NSObject, URLSessionTaskDelegate {
+    private var target: URL?
+    static func follow(_ url: URL, agent: String, done: @escaping (URL?) -> Void) {
+        let me = Redirect()
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: c, delegate: me, delegateQueue: nil)
+        var r = URLRequest(url: url)
+        r.setValue(agent, forHTTPHeaderField: "User-Agent")
+        r.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        session.dataTask(with: r) { _, _, _ in DispatchQueue.main.async { done(me.target) } }.resume()
+        session.finishTasksAndInvalidate()
+    }
+    func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        target = request.url
+        completionHandler(nil)
+    }
+}
+
+final class PlayerController: AVPlayerViewController {
+    var onClose: (() -> Void)?
+    var onLeave: (() -> Void)?
+    private var cover: UIView?
+    private var timer: Timer?
+    private var told = false
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || presentingViewController == nil, !told { told = true; timer?.invalidate(); onClose?() }
+    }
+    func rearm() { told = false }
+
+    /// Servers can take several seconds to start a film: say so instead of a black screen, with a way out.
+    func showLoading(_ title: String) {
+        guard cover == nil else { return }
+        let v = UIHostingController(rootView: LoadingCover(title: title) { [weak self] in self?.onLeave?() })
+        guard let c = v.view else { return }
+        c.frame = view.bounds
+        c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(c)
+        cover = c
+    }
+    func hideLoading() { cover?.removeFromSuperview(); cover = nil }
+
+    func note(_ text: String) {
+        let l = UILabel()
+        l.text = text; l.numberOfLines = 0; l.textAlignment = .center; l.textColor = .white
+        l.font = .preferredFont(forTextStyle: .footnote)
+        l.backgroundColor = UIColor(white: 0, alpha: 0.75); l.layer.cornerRadius = 10; l.clipsToBounds = true
+        l.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(l)
+        NSLayoutConstraint.activate([
+            l.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            l.widthAnchor.constraint(equalToConstant: 300),
+            l.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            l.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
+        ])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { l.removeFromSuperview() }
+    }
+}
+
+struct LoadingCover: View {
+    let title: String
+    let leave: () -> Void
+    @State private var slow = false
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 16) {
+                ProgressView().controlSize(.large).tint(.white)
+                Text(title).font(.headline).multilineTextAlignment(.center)
+                if slow { Text("Still waiting for the server…").font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button(action: leave) { Image(systemName: "xmark").font(.title3.weight(.semibold)).frame(width: 48, height: 48) }
+                .accessibilityLabel("Close")
+                .padding(8)
+        }
+        .foregroundStyle(.white)
+        .task { try? await Task.sleep(nanoseconds: 12_000_000_000); slow = true }
+    }
+}

@@ -1,0 +1,213 @@
+import SofalarkCore
+import SwiftUI
+
+struct PosterView: View {
+    @EnvironmentObject var model: AppModel
+    let kind: Kind
+    @AppStorage private var group: String
+    @AppStorage private var order: String
+
+    init(kind: Kind) {
+        self.kind = kind
+        _group = AppStorage(wrappedValue: "", "group.\(kind.rawValue)")
+        _order = AppStorage(wrappedValue: "source", "order.\(kind.rawValue)")
+    }
+
+    private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
+    private var titles: [Entry] {
+        let list = groups.contains { $0.id == group } ? model.shelves.byGroup[group] ?? [] : groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
+        switch order {
+        case "name": return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case "new": return list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
+        case "rating": return list.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }
+        default: return list
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            if groups.isEmpty {
+                if model.loading { ProgressView().frame(maxWidth: .infinity, minHeight: 300) }
+                else { EmptyPlace(title: kind == .movie ? "No movies" : "No series", text: model.problem ?? "This source has no \(kind == .movie ? "movies" : "series").") }
+            } else {
+                HStack {
+                    GroupPick(groups: groups, all: kind == .movie ? "All movies" : "All series", chosen: $group)
+                    Spacer()
+                    Menu {
+                        Picker("Order", selection: $order) {
+                            Text("As in the source").tag("source"); Text("Newest first").tag("new"); Text("A to Z").tag("name"); Text("Best rated").tag("rating")
+                        }
+                    } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Order")
+                }
+                .padding(.horizontal, 16)
+                Titles(entries: titles)
+            }
+        }
+        .navigationTitle(kind == .movie ? "Movies" : "Series")
+        .refreshable { model.refresh() }
+        .navigationDestination(for: Entry.self) { DetailView(entry: $0) }
+    }
+}
+
+struct Titles: View {
+    let entries: [Entry]
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)], spacing: 16) {
+            ForEach(entries) { e in
+                NavigationLink(value: e) { Poster(entry: e) }.buttonStyle(.plain).contextMenu { FavouriteButton(entry: e) }
+            }
+        }
+        .padding(16)
+    }
+}
+
+struct SearchView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var typed = ""
+    @State private var found: [Entry] = []
+
+    var body: some View {
+        ScrollView {
+            let live = found.filter { $0.kind == .live }, rest = found.filter { $0.kind != .live }
+            if typed.isEmpty { EmptyPlace(title: "Looking for something?", text: "Search channels, movies and series by any word in the title.") }
+            else if found.isEmpty { EmptyPlace(title: "Nothing found", text: "No title in \(model.current?.name ?? "this source") has “\(typed)” in it.") }
+            if !live.isEmpty { Shelf("Channels") { ForEach(live) { ChannelCard(entry: $0) } }.padding(.top, 12) }
+            if !rest.isEmpty { Titles(entries: rest) }
+        }
+        .navigationTitle("Search")
+        .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Channels, movies, series")
+        .autocorrectionDisabled()
+        .navigationDestination(for: Entry.self) { DetailView(entry: $0) }
+        .task(id: typed) {
+            guard !typed.isEmpty else { found = []; return }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            let s = model.shelves.search, t = typed
+            let r = await Task.detached(priority: .userInitiated) { s.find(t, limit: 90) }.value
+            if !Task.isCancelled { found = r }
+        }
+    }
+}
+
+struct DetailView: View {
+    @EnvironmentObject var model: AppModel
+    let entry: Entry
+    @State private var details: Details?
+    @State private var season = 1
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 16) {
+                    Color.panel.frame(width: 124, height: 186)
+                        .overlay { Picture(address: entry.art, size: 186, fallback: entry.title) }
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(entry.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                        if !facts.isEmpty { Text(facts).font(.subheadline).foregroundStyle(Color.quiet) }
+                        if let g = details?.genre { Text(g).font(.footnote).foregroundStyle(Color.quiet) }
+                    }
+                }
+                buttons
+                if let p = details?.plot { Text(p).font(.body).fixedSize(horizontal: false, vertical: true) }
+                if let c = details?.cast { fact("Cast", c) }
+                if let d = details?.director { fact("Director", d) }
+                if entry.kind == .series { episodes }
+            }
+            .padding(16)
+        }
+        .nightBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { FavouriteIcon(entry: entry) } }
+        .task {
+            let d = await model.details(entry)
+            details = d
+            if let last = lastEpisode(d) { season = last.season } else { season = d.seasons.first ?? 1 }
+        }
+    }
+
+    private var facts: String {
+        var f: [String] = []
+        if let y = entry.year ?? details?.year { f.append(y) }
+        if let s = details?.seconds { let m = Int(s / 60); f.append(m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min") }
+        if let r = entry.rating ?? details?.rating { f.append("rated " + String(format: "%.1f", r)) }
+        return f.joined(separator: ", ")
+    }
+    private func fact(_ name: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) { Text(name).font(.footnote).foregroundStyle(Color.quiet); Text(text).font(.subheadline) }
+    }
+    private func lastEpisode(_ d: Details) -> Episode? {
+        guard let w = model.history.watched.first(where: { $0.source == model.current?.id && $0.entry.id == entry.id }), let e = w.episode else { return nil }
+        guard let here = d.episodes.first(where: { $0.id == e.id }) else { return nil }
+        return w.share >= 0.95 ? d.after(here).first ?? here : here
+    }
+    private func place(_ id: String) -> Double { model.current.map { model.history.place($0.id, id) } ?? 0 }
+    private func clock(_ s: Double) -> String { Duration.seconds(s).formatted(.time(pattern: s >= 3600 ? .hourMinuteSecond : .minuteSecond)) }
+
+    @ViewBuilder private var buttons: some View {
+        if entry.kind == .movie {
+            let at = place(entry.id)
+            Button { model.play(entry) } label: { Label(at > 0 ? "Continue from \(clock(at))" : "Play", systemImage: "play.fill") }.buttonStyle(LarkButton())
+            if at > 0 { Button { model.play(entry, fromStart: true) } label: { Label("Start from the beginning", systemImage: "arrow.counterclockwise") }.buttonStyle(LarkButton(strong: false)) }
+        } else if let d = details, let e = lastEpisode(d) ?? d.episodes.first {
+            Button { model.play(entry, e, d) } label: {
+                Label("\(place(e.id) > 0 ? "Continue" : "Play") season \(e.season), episode \(e.number)", systemImage: "play.fill")
+            }
+            .buttonStyle(LarkButton())
+        }
+    }
+
+    @ViewBuilder private var episodes: some View {
+        if let d = details {
+            if d.episodes.isEmpty { Text("No episodes were found for this series.").foregroundStyle(Color.quiet) }
+            if d.seasons.count > 1 {
+                Menu {
+                    Picker("Season", selection: $season) { ForEach(d.seasons, id: \.self) { Text($0 == 0 ? "Specials" : "Season \($0)").tag($0) } }
+                } label: {
+                    HStack(spacing: 6) { Text(season == 0 ? "Specials" : "Season \(season)"); Image(systemName: "chevron.down").font(.caption.weight(.bold)) }
+                        .font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44).background(Color.velvet, in: Capsule())
+                }
+                .foregroundStyle(.white)
+            }
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(d.episodes(season: season)) { e in
+                    Button { model.play(entry, e, d) } label: { EpisodeRow(e: e, place: place(e.id), done: model.current.map { model.history.isDone($0.id, e.id) } ?? false) }
+                        .buttonStyle(.plain)
+                }
+            }
+        } else { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+    }
+}
+
+struct EpisodeRow: View {
+    let e: Episode
+    let place: Double
+    let done: Bool
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(e.number)").font(.headline.monospacedDigit()).foregroundStyle(Color.quiet).frame(width: 30, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(e.title).font(.subheadline.weight(.semibold))
+                if place > 0, let s = e.seconds, s > 0 { ProgressView(value: min(1, place / s)).tint(.lark) }
+                if let p = e.plot { Text(p).font(.footnote).foregroundStyle(Color.quiet).lineLimit(3) }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: done ? "checkmark.circle.fill" : "play.circle").font(.title3).foregroundStyle(done ? Color.quiet : Color.lark)
+                .accessibilityLabel(done ? "Seen" : "")
+        }
+        .frame(minHeight: 48)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+struct FavouriteIcon: View {
+    @EnvironmentObject var model: AppModel
+    let entry: Entry
+    var body: some View {
+        let on = model.isFavourite(entry)
+        Button { model.toggleFavourite(entry) } label: { Image(systemName: on ? "heart.fill" : "heart") }
+            .accessibilityLabel(on ? "Remove from favourites" : "Add to favourites")
+    }
+}

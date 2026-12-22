@@ -1,0 +1,16 @@
+// swift-tools-version:5.7
+import PackageDescription
+
+// The parts of Sofalark that need no iPhone: playlists, services, TV guide, watch history, .mkv repackaging.
+// Tested on any computer with `swift test`; the app (App/, project.yml) uses it as a local package.
+let package = Package(
+    name: "SofalarkCore",
+    platforms: [.iOS(.v16), .macOS(.v13)],
+    products: [.library(name: "SofalarkCore", targets: ["SofalarkCore", "MkvHLS", "Gunzip"])],
+    targets: [
+        .target(name: "MkvHLS", path: "Core/Sources/MkvHLS"),
+        .target(name: "Gunzip", path: "Core/Sources/Gunzip", linkerSettings: [.linkedLibrary("z")]),
+        .target(name: "SofalarkCore", dependencies: ["Gunzip"], path: "Core/Sources/SofalarkCore"),
+        .testTarget(name: "SofalarkCoreTests", dependencies: ["SofalarkCore", "MkvHLS"], path: "Core/Tests/SofalarkCoreTests"),
+    ]
+)

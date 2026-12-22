@@ -1,0 +1,243 @@
+import SofalarkCore
+import SwiftUI
+
+enum Links {
+    // The website of the business behind the app: both pages must be online before the app goes to Apple.
+    static let privacy = URL(string: "https://sofalark.com/privacy")!
+    static let support = URL(string: "https://sofalark.com/support")!
+    static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var pro: Pro
+    @Environment(\.dismiss) private var dismiss
+    @State private var add = false
+    @State private var offer = false
+    @State private var lock = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Sources") {
+                    ForEach(model.sources) { s in
+                        NavigationLink { SourceView(source: s) } label: {
+                            HStack { Text(s.name); Spacer(); if s.id == model.current?.id { Text("In use").font(.footnote).foregroundStyle(Color.quiet) } }
+                        }
+                    }
+                    Button { if pro.owned || model.sources.allSatisfy({ $0.place == .demo }) { add = true } else { offer = true } } label: { Label("Add a source", systemImage: "plus") }
+                }
+                Section {
+                    if pro.owned { Label("You have Pro. Thank you!", systemImage: "heart.fill") }
+                    else { Button { offer = true } label: { Label("Get Sofalark Pro", systemImage: "sparkles") } }
+                }
+                Section {
+                    Button { if pro.owned || model.hasLocks { lock = true } else { offer = true } } label: { Label("Lock groups with a code", systemImage: "lock.fill") }
+                    if model.hasLocks { UnlockRow() }
+                } footer: { Text("Locked groups disappear from lists, search and Home until the code is typed in.") }
+                Section {
+                    Link("Help and contact", destination: Links.support)
+                    Link("Privacy", destination: Links.privacy)
+                    Link("Terms of use", destination: Links.terms)
+                    NavigationLink("About") { AboutView() }
+                }
+            }
+            .scrollContentBackground(.hidden).nightBackground()
+            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $add) { AddSource() }
+            .sheet(isPresented: $offer) { ProView() }
+            .sheet(isPresented: $lock) { LockView() }
+        }
+    }
+}
+
+struct SourceView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let source: Source
+    @State private var name = ""
+    @State private var guide = ""
+    @State private var sure = false
+
+    var body: some View {
+        Form {
+            Section("Name") { TextField("Name", text: $name).onSubmit(save) }
+            Section {
+                TextField("Link to a TV guide (optional)", text: $guide).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit(save)
+            } footer: { Text("An XMLTV link, for sources that come without a guide.") }
+            Section {
+                if model.current?.id != source.id { Button("Use this source") { model.select(source); dismiss() } }
+                else { Button("Load again") { model.refresh() }.disabled(model.loading) }
+            }
+            Section { Button("Remove this source", role: .destructive) { sure = true } }
+        }
+        .scrollContentBackground(.hidden).nightBackground()
+        .navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
+        .onAppear { name = source.name; guide = source.guide ?? "" }
+        .onDisappear(perform: save)
+        .confirmationDialog("Remove \(source.name)? Its favourites and places in films go too.", isPresented: $sure, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { model.remove(source); dismiss() }
+        }
+    }
+    private func save() {
+        guard let now = model.sources.first(where: { $0.id == source.id }) else { return } // removed
+        let n = name.trimmingCharacters(in: .whitespaces), g = guide.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty, n != now.name { model.rename(source, n) }
+        if g != (now.guide ?? ""), g.isEmpty || URL(string: g)?.host != nil { model.setGuide(source, g.isEmpty ? nil : g) }
+    }
+}
+
+// MARK: lock
+
+struct CodeField: View {
+    let title: String
+    let done: (String) -> Bool
+    @State private var typed = ""
+    @State private var wrong = false
+    @FocusState private var focus: Bool
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(title).font(.headline).multilineTextAlignment(.center)
+            SecureField("4 digits", text: $typed)
+                .keyboardType(.numberPad).multilineTextAlignment(.center).font(.title.monospacedDigit())
+                .frame(width: 160).padding(12).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).focused($focus)
+                .onChange(of: typed) { t in
+                    let d = String(t.filter { $0.isNumber }.prefix(4))
+                    if d != t { typed = d; return }
+                    if d.count == 4 { wrong = !done(d); typed = "" } else if !d.isEmpty { wrong = false }
+                }
+            Text(wrong ? "That's not the code." : " ").font(.footnote).foregroundStyle(Color.beak)
+        }
+        .padding(32)
+        .onAppear { focus = true }
+    }
+}
+
+struct UnlockRow: View {
+    @EnvironmentObject var model: AppModel
+    @State private var ask = false
+    var body: some View {
+        Button { if model.unlocked { model.setUnlocked(false) } else { ask = true } } label: {
+            Label(model.unlocked ? "Hide locked groups again" : "Show locked groups", systemImage: model.unlocked ? "eye.slash" : "eye")
+        }
+        .sheet(isPresented: $ask) {
+            CodeField(title: "Type your code") { c in
+                guard c == Keychain.get("lock") else { return false }
+                model.setUnlocked(true); ask = false; return true
+            }
+            .presentationDetents([.medium])
+        }
+    }
+}
+
+struct LockView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var first: String?
+    @State private var open = false
+    @State private var typed = ""
+
+    var body: some View {
+        NavigationStack {
+            SwiftUI.Group {
+                if open {
+                    List(model.allGroups.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }) { g in
+                        Button { model.toggleLock(g) } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(g.name).foregroundStyle(.white)
+                                    Text(g.kind == .live ? "Live" : g.kind == .movie ? "Movies" : "Series").font(.caption).foregroundStyle(Color.quiet)
+                                }
+                                Spacer()
+                                Image(systemName: model.isLocked(g) ? "lock.fill" : "lock.open").foregroundStyle(model.isLocked(g) ? Color.lark : Color.quiet)
+                            }
+                        }
+                        .accessibilityValue(model.isLocked(g) ? "Locked" : "Open")
+                    }
+                    .searchable(text: $typed, prompt: "Find a group")
+                } else if Keychain.get("lock") != nil {
+                    CodeField(title: "Type your code") { c in open = c == Keychain.get("lock"); return open }
+                } else if first == nil {
+                    CodeField(title: "Choose a 4-digit code. If you forget it, remove the source and add it again.") { first = $0; return true }
+                } else {
+                    CodeField(title: "Type it once more") { c in
+                        guard c == first else { first = nil; return false }
+                        open = Keychain.set("lock", c); return open
+                    }
+                    .id("again")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .nightBackground()
+            .navigationTitle("Locked groups").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: Pro, about
+
+struct ProView: View {
+    @EnvironmentObject var pro: Pro
+    @Environment(\.dismiss) private var dismiss
+    private let parts: [(String, String, String)] = [
+        ("square.stack.3d.up.fill", "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
+        ("calendar", "The whole TV guide", "Everything on a channel for the next two days."),
+        ("pip.fill", "Small window", "Keep watching while you use other apps."),
+        ("lock.fill", "Locked groups", "Hide what isn't for everyone behind a code."),
+    ]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Image("SofaBird").resizable().scaledToFit().frame(width: 150).frame(maxWidth: .infinity).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Sofalark Pro").font(.largeTitle.weight(.heavy))
+                        Text("Pay once and keep it. No subscription.").foregroundStyle(Color.quiet)
+                    }
+                    ForEach(parts, id: \.1) { p in
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: p.0).font(.title3).foregroundStyle(Color.lark).frame(width: 30)
+                            VStack(alignment: .leading, spacing: 2) { Text(p.1).font(.headline); Text(p.2).font(.subheadline).foregroundStyle(Color.quiet) }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if let m = pro.message { Text(m).font(.subheadline).foregroundStyle(Color.lark) }
+                    Button { Task { await pro.buy() } } label: {
+                        if pro.busy { ProgressView().tint(Color.night) } else { Text(pro.product.map { "Get Pro for \($0.displayPrice)" } ?? "Get Pro") }
+                    }
+                    .buttonStyle(LarkButton()).disabled(pro.busy)
+                    Button("Restore purchase") { Task { await pro.restore() } }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
+                    HStack(spacing: 24) { Link("Terms of use", destination: Links.terms); Link("Privacy", destination: Links.privacy) }
+                        .font(.footnote).frame(maxWidth: .infinity)
+                }
+                .padding(24)
+            }
+            .nightBackground()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .task { pro.message = nil; await pro.load() }
+            .onChange(of: pro.owned) { if $0 { dismiss() } }
+        }
+    }
+}
+
+struct AboutView: View {
+    var body: some View {
+        let i = Bundle.main.infoDictionary
+        List {
+            Section {
+                LabeledContent("Version", value: "\(i?["CFBundleShortVersionString"] as? String ?? "?") (\(i?["CFBundleVersion"] as? String ?? "?"))")
+            }
+            Section("What Sofalark is") {
+                Text("Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions, and isn't connected to any service that offers them.")
+            }
+            Section("Free films") {
+                Text("Big Buck Bunny, Sintel and Tears of Steel are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.")
+            }
+        }
+        .scrollContentBackground(.hidden).nightBackground()
+        .navigationTitle("About").navigationBarTitleDisplayMode(.inline)
+    }
+}

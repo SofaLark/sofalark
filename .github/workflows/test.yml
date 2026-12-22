@@ -1,0 +1,70 @@
+name: Test
+
+# The parts that need no iPhone are tested on every push. The app itself is built and tried in the iPhone simulator when the
+# MACTEST file changes, or by hand: Mac time is limited in private repositories.
+on:
+  workflow_dispatch:
+  push:
+
+concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    container: swift:5.10
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }
+      - run: apt-get update -qq && apt-get install -y -qq zlib1g-dev > /dev/null && swift test
+      - id: mac
+        run: |
+          git config --global --add safe.directory "$PWD"
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || git diff --name-only HEAD~1 | grep -qx MACTEST; then echo "yes=1" >> "$GITHUB_OUTPUT"; fi
+    outputs: { mac: "${{ steps.mac.outputs.yes }}" }
+
+  films:
+    needs: core
+    if: needs.core.outputs.mac == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the test films
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir media && cd media
+          SRC="-v error -y -f lavfi -i testsrc2=s=1280x720:r=24000/1001:d=60 -f lavfi -i sine=440:r=48000:d=60 -pix_fmt yuv420p"
+          ffmpeg $SRC -c:v libx264 -preset veryfast -bf 3 -g 72 -c:a ac3 -ac 2 h264_ac3.mkv
+          ffmpeg $SRC -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=60 -c:a eac3 -b:a 192k h265_eac3.mkv
+          ffmpeg $SRC -c:v libx264 -preset veryfast -g 50 -c:a aac h264_aac.mkv
+          ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a aac -movflags +faststart plain.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: films, path: media, retention-days: 1 }
+
+  iphone:
+    needs: films
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with: { name: films, path: media }
+      - name: Build and try
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; sudo xcode-select -s "$NEWEST"; xcodebuild -version
+          brew install xcodegen > /dev/null; xcodegen generate
+          UDID="$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')"
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          python3 Tests/server.py media & 
+          set +e
+          xcodebuild test -project Sofalark.xcodeproj -scheme Sofalark -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/r.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/x.log" 2>&1
+          STATUS=$?
+          grep -E "error:|FILM |DEMO |Test Case.*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" "$RUNNER_TEMP/x.log" | sort -u | head -80
+          mkdir -p shots && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path shots; ls shots
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+      - name: Keep the screens on the branch "screens"
+        run: |
+          git config user.name build; git config user.email build@localhost
+          git checkout -q --orphan screens; git rm -rfq --cached .; git add -f shots; git commit -qm "Screens of $GITHUB_SHA"; git push -qf origin screens
+          exit "$STATUS"
