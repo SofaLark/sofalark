@@ -1,12 +1,25 @@
 name: Free film links
-# Looks for the addresses of the free films. Linux only.
+# Do the addresses of the free films (App/Resources/demo.m3u) answer? Linux only.
 on:
   push:
-    paths: [".github/workflows/links.yml"]
+    paths: [".github/workflows/links.yml", "App/Resources/demo.m3u"]
 jobs:
   look:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for d in demo/movies/ demo/movies/BBB/ demo/movies/ToS/ demo/movies/Sintel/ durian/ durian/movies/ durian/movie/ peach/ peach/bigbuckbunny_movies/ ED/ mango/; do
-            echo "== $d"; curl -sL -m 30 "https://download.blender.org/$d" | grep -oE 'href="[^"?]+"' | cut -d'"' -f2 | head -40 | tr '\n' ' '; echo; done
+          for u in \
+            https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4 \
+            https://archive.org/download/big-buck-bunny-trailer/Big_Buck_Bunny_1080_10s_1MB.mp4 \
+            https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4 \
+            https://archive.org/download/Sintel/sintel-2048-stereo.mp4 \
+            https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4 \
+            https://download.blender.org/ED/elephantsdream-720-h264-st-aac.mov \
+            https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov \
+            https://upload.wikimedia.org/wikipedia/commons/7/70/Tos-poster.png \
+            https://upload.wikimedia.org/wikipedia/commons/0/0c/ElephantsDreamPoster.jpg \
+            "https://commons.wikimedia.org/w/index.php?title=Special:FilePath/Tears_of_Steel_poster.jpg&width=500" ; do
+            curl -sL -m 30 -A "Sofalark/1.0" -r 0-2000000 -o f -w "%{http_code} %{content_type} %{size_download} %{time_total}s " "$u"; echo "$u"; done
+          curl -s "https://commons.wikimedia.org/w/api.php?action=query&list=search&srnamespace=6&format=json&srlimit=8&srsearch=Tears+of+Steel+poster" -A "Sofalark/1.0" | grep -oE '"title":"[^"]+"'
+          curl -s "https://commons.wikimedia.org/w/api.php?action=query&list=search&srnamespace=6&format=json&srlimit=8&srsearch=Elephants+Dream+poster" -A "Sofalark/1.0" | grep -oE '"title":"[^"]+"'
+          curl -s https://archive.org/metadata/Sintel/files | grep -oE '"name":"[^"]+\.(mp4|mkv|mov)"' | head; curl -s https://archive.org/metadata/BigBuckBunny_124/files | grep -oE '"name":"[^"]+\.(mp4|mkv|mov)"' | head

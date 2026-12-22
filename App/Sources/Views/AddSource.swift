@@ -46,6 +46,7 @@ struct AddSource: View {
     var body: some View {
         NavigationStack {
             Form {
+                SwiftUI.Group {
                 Section {
                     Picker("Kind of source", selection: $way) { ForEach(Way.allCases, id: \.self) { Text($0.rawValue) } }
                         .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -74,6 +75,8 @@ struct AddSource: View {
                     }
                     .disabled(busy || !ready)
                 } footer: { Text("Only add sources you have the right to watch.") }
+                }
+                .listRowBackground(Color.panel)
             }
             .scrollContentBackground(.hidden).nightBackground()
             .navigationTitle("Add a source").navigationBarTitleDisplayMode(.inline)

@@ -93,7 +93,8 @@ final class Playback: NSObject, ObservableObject {
     }
 
     private func closed() {
-        guard let p = player, !inWindow else { return }
+        guard !inWindow else { return }
+        guard let p = player else { controller = nil; return } // stopped meanwhile
         let keep = p.isExternalPlaybackActive && p.currentItem != nil && p.currentItem?.status != .failed
         let wasPlaying = p.timeControlStatus != .paused
         report()
@@ -121,6 +122,12 @@ final class Playback: NSObject, ObservableObject {
         observers = []
         player?.pause()
         player?.replaceCurrentItem(with: nil)
+        if let c = controller { // still on screen: it must not keep the next film from opening
+            controller = nil
+            c.onClose = nil
+            c.presentingViewController?.dismiss(animated: true)
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         player = nil; loaded = nil; item = nil; queue = []
         if let m = mkv { MkvHub.shared.remove(m); mkv = nil }
         FilmServer.shared.stop()

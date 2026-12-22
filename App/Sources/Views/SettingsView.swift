@@ -19,6 +19,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                SwiftUI.Group {
                 Section("Sources") {
                     ForEach(model.sources) { s in
                         NavigationLink { SourceView(source: s) } label: {
@@ -41,6 +42,8 @@ struct SettingsView: View {
                     Link("Terms of use", destination: Links.terms)
                     NavigationLink("About") { AboutView() }
                 }
+                }
+                .listRowBackground(Color.panel)
             }
             .scrollContentBackground(.hidden).nightBackground()
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
@@ -62,6 +65,7 @@ struct SourceView: View {
 
     var body: some View {
         Form {
+            SwiftUI.Group {
             Section("Name") { TextField("Name", text: $name).onSubmit(save) }
             Section {
                 TextField("Link to a TV guide (optional)", text: $guide).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit(save)
@@ -71,6 +75,8 @@ struct SourceView: View {
                 else { Button("Load again") { model.refresh() }.disabled(model.loading) }
             }
             Section { Button("Remove this source", role: .destructive) { sure = true } }
+            }
+            .listRowBackground(Color.panel)
         }
         .scrollContentBackground(.hidden).nightBackground()
         .navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
@@ -227,6 +233,7 @@ struct AboutView: View {
     var body: some View {
         let i = Bundle.main.infoDictionary
         List {
+            SwiftUI.Group {
             Section {
                 LabeledContent("Version", value: "\(i?["CFBundleShortVersionString"] as? String ?? "?") (\(i?["CFBundleVersion"] as? String ?? "?"))")
             }
@@ -236,6 +243,8 @@ struct AboutView: View {
             Section("Free films") {
                 Text("Big Buck Bunny, Sintel and Tears of Steel are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.")
             }
+            }
+            .listRowBackground(Color.panel)
         }
         .scrollContentBackground(.hidden).nightBackground()
         .navigationTitle("About").navigationBarTitleDisplayMode(.inline)
