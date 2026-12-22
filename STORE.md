@@ -21,6 +21,8 @@ Sofalark Pro, bought once and usable on up to 5 of your devices at a time: more 
 
 Sofalark comes with no channels, playlists or subscriptions. Only add sources you have the right to watch.
 
+The films in the pictures are Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.
+
 ## Notes for the reviewer
 Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. It contains no channels and we offer none.
 To try it, tap "Try it with free films" on the first screen: four open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
@@ -29,6 +31,8 @@ Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, w
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film plays over AirPlay.
 
 ## Before sending it in
+- Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 5. Number 4 stays out while the app says "Xtream Codes compatible" on that screen: Apple wants no references to other platforms.
+- [ ] Ask the owner: take "Xtream Codes" out of the add-source screen in the next build?
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.
 - [ ] App ID: iCloud capability on (key-value storage), needed for the device list.
 - Terms: keep Apple's standard ones at launch. Own terms must still allow any Apple device the buyer owns (Apple's minimum terms, point 2), so they wouldn't settle the 5-device limit, and they must show the seller's address, phone and email. The limit is said in the description, on the purchase screen and to the reviewer instead. Look at this again once a company is registered.
