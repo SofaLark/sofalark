@@ -8,8 +8,7 @@ struct Welcome: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                Image("SofaBird").resizable().scaledToFit().frame(width: 230).padding(.top, 56).accessibilityHidden(true)
-                Text("Sofalark").font(.system(size: 44, weight: .heavy, design: .rounded)).foregroundStyle(Color.lark)
+                Image("Logo").resizable().scaledToFit().frame(width: 300).padding(.top, 36).accessibilityLabel("Sofalark")
                 Text("A player for the channels and videos you already have. Add your playlist or your media service and settle in.")
                     .multilineTextAlignment(.center)
                 VStack(spacing: 12) {

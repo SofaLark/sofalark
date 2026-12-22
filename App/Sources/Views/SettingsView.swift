@@ -192,7 +192,7 @@ struct ProView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Image("SofaBird").resizable().scaledToFit().frame(width: 150).frame(maxWidth: .infinity).accessibilityHidden(true)
+                    Image("Lark").resizable().scaledToFit().frame(width: 150).frame(maxWidth: .infinity).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Sofalark Pro").font(.largeTitle.weight(.heavy))
                         Text("Pay once and keep it. No subscription.").foregroundStyle(Color.quiet)
