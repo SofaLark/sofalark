@@ -63,7 +63,7 @@ struct AddSource: View {
                     TextField("Name in the app (optional)", text: $name)
                 } footer: {
                     switch way {
-                    case .login: Text("For media services that gave you a server address, a username and a password (Xtream Codes compatible). Your password stays on this iPhone.")
+                    case .login: Text("For media services that gave you a server address, a username and a password. Your password stays on this iPhone.")
                     case .web: Text("The link often ends in .m3u or .m3u8.")
                     case .file: Text("Sofalark keeps its own copy. Add the file again when it changes.")
                     }

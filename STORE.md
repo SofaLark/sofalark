@@ -32,7 +32,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 
 ## Before sending it in
 - Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 5. Number 4 stays out while the app says "Xtream Codes compatible" on that screen: Apple wants no references to other platforms.
-- [ ] Ask the owner: take "Xtream Codes" out of the add-source screen in the next build?
+- "Xtream Codes" is out of the app's texts (owner agreed 2026-12-22), goes out with build 3. Build 2 still says it: don't send build 2 in. Screenshot 4 needs a new picture after that.
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.
 - [ ] App ID: iCloud capability on (key-value storage), needed for the device list.
 - Terms: keep Apple's standard ones at launch. Own terms must still allow any Apple device the buyer owns (Apple's minimum terms, point 2), so they wouldn't settle the 5-device limit, and they must show the seller's address, phone and email. The limit is said in the description, on the purchase screen and to the reviewer instead. Look at this again once a company is registered.

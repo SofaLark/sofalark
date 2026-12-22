@@ -1,6 +1,6 @@
 # Sofalark
 
-A player for iPhone for channels and videos people already have: M3U playlists and services with a login (Xtream Codes compatible).
+A player for iPhone for channels and videos people already have: M3U playlists and services with a login.
 It comes with no channels, no servers and no accounts. Free with one source; **Pro** is bought once.
 
 - `Core/`: playlists, services, TV guide, history, search (Swift) and the `.mkv` repackaging (C). `swift test` runs anywhere.
