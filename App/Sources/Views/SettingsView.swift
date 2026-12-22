@@ -241,7 +241,7 @@ struct AboutView: View {
                 Text("Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions, and isn't connected to any service that offers them.")
             }
             Section("Free films") {
-                Text("Big Buck Bunny, Sintel and Tears of Steel are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.")
+                Text("Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.")
             }
             }
             .listRowBackground(Color.panel)

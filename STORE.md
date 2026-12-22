@@ -23,7 +23,7 @@ Sofalark comes with no channels, playlists or subscriptions. Only add sources yo
 
 ## Notes for the reviewer
 Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. It contains no channels and we offer none.
-To try it, tap "Try it with free films" on the first screen: three open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
+To try it, tap "Try it with free films" on the first screen: four open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
 The app allows http because people add their own servers, many of them at home, without https.
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film plays over AirPlay.
 
