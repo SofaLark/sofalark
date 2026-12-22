@@ -128,7 +128,7 @@ final class CloudSeats: SeatStore {
     var onChange: (([String], Bool) -> Void)?
     private let store = NSUbiquitousKeyValueStore.default
     private init() {
-        NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main) { [weak self] n in
+        _ = NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main) { [weak self] n in
             let keys = n.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String] ?? []
             let why = n.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             self?.onChange?(keys, why == NSUbiquitousKeyValueStoreAccountChange)

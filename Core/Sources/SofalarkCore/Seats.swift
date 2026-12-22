@@ -14,6 +14,7 @@ public final class Seats {
         public var name: String
         public var added: Date
         public var seen: Date
+        public init(id: String, name: String, added: Date, seen: Date) { self.id = id; self.name = name; self.added = added; self.seen = seen }
     }
     public enum State: Equatable, Sendable {
         case active
