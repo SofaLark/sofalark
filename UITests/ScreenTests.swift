@@ -25,5 +25,16 @@ final class ScreenTests: XCTestCase {
         app.tabBars.buttons["Search"].tap(); sleep(1); shot("7 search")
         app.buttons["Settings"].firstMatch.tap(); sleep(1); shot("8 settings")
         app.buttons["Get Sofalark Pro"].tap(); XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 10)); shot("9 pro")
+
+        // bought, but in use on five other devices
+        app.terminate(); app.launchArguments = ["--five-others"]; app.launch()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 20)); app.buttons["Settings"].firstMatch.tap()
+        let row = app.buttons["Pro isn't on for this device"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.tap()
+        let old = app.buttons["Remove Old iPhone"]
+        XCTAssertTrue(old.waitForExistence(timeout: 10)); XCTAssertFalse(app.staticTexts["This device"].exists); shot("10 devices full")
+        old.tap(); XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); shot("11 remove")
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(app.staticTexts["This device"].waitForExistence(timeout: 5)); XCTAssertFalse(old.exists); sleep(1); shot("12 devices on")
     }
 }

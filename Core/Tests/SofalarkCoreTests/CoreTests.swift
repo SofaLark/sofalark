@@ -210,3 +210,53 @@ final class MkvTests: XCTestCase {
         }
     }
 }
+
+final class SeatsTests: XCTestCase {
+    final class Cloud: SeatStore {
+        var d: [String: Data] = ["other": Data()]
+        func all() -> [String: Data] { d }
+        func set(_ k: String, _ v: Data?) { d[k] = v }
+    }
+    final class Phone { var removed = false; var s: Seats!; init(_ c: Cloud, _ id: String) { s = Seats(store: c, me: id, name: "iPhone", wasRemoved: { [unowned self] in removed }, setRemoved: { [unowned self] in removed = $0 }) } }
+    let t = Date(timeIntervalSince1970: 1_000_000)
+
+    func testFiveAndNoMore() {
+        let c = Cloud(), p = (0..<6).map { Phone(c, "p\($0)") }
+        for (i, x) in p.enumerated() { x.s.checkIn(now: t + Double(i)) }
+        XCTAssertEqual(p.map(\.s.state), [.active, .active, .active, .active, .active, .full]); XCTAssertEqual(c.d.count, 6)
+        XCTAssertFalse(p[5].s.takeSeat())
+        // an old phone goes, the new one gets its place
+        p[5].s.remove("p2"); p[2].s.changed(keys: ["device.p2"], account: false)
+        XCTAssertEqual(p[2].s.state, .removed)
+        p[2].s.checkIn(now: t + 10); XCTAssertEqual(p[2].s.state, .removed) // does not sneak back in
+        XCTAssertEqual(p[5].s.state, .active); XCTAssertEqual(p[0].s.devices.map(\.id).sorted(), ["p0", "p1", "p3", "p4", "p5"])
+        XCTAssertFalse(p[2].s.takeSeat())
+        p[0].s.remove("p5"); p[5].s.changed(keys: ["device.p5"], account: false)
+        XCTAssertEqual(p[2].s.state, .removed)
+        XCTAssertTrue(p[2].s.takeSeat(now: t + 20)); XCTAssertEqual(p[2].s.state, .active); XCTAssertEqual(p[0].s.free, 0)
+    }
+    func testSignedUpBeforeICloudAnswered() {
+        let c = Cloud(), old = (0..<5).map { Phone(c, "p\($0)") }
+        for (i, x) in old.enumerated() { x.s.checkIn(now: t + Double(i)) }
+        let mine = Cloud(), new = Phone(mine, "new")
+        new.s.checkIn(now: t + 100); XCTAssertEqual(new.s.state, .active) // iCloud is still empty here
+        for (k, v) in c.d { mine.d[k] = v } // now it arrives
+        new.s.changed(keys: Array(c.d.keys), account: false)
+        XCTAssertEqual(new.s.state, .full); XCTAssertEqual(new.s.devices.count, 5)
+    }
+    func testNamesAndAListThatCantBeKept() {
+        let c = Cloud(), p = (0..<3).map { Phone(c, "p\($0)") }
+        for (i, x) in p.enumerated() { x.s.checkIn(now: t + Double(i)) }
+        XCTAssertEqual(p[0].s.devices.map(\.name), ["iPhone", "iPhone (2)", "iPhone (3)"])
+        final class Broken: SeatStore { func all() -> [String: Data] { [:] }; func set(_ k: String, _ v: Data?) {} }
+        let s = Seats(store: Broken(), me: "a", name: "iPhone", wasRemoved: { false }, setRemoved: { _ in })
+        s.checkIn(now: t); XCTAssertEqual(s.state, .active)
+    }
+    func testOwnRemovalRenameAccount() {
+        let c = Cloud(), a = Phone(c, "a")
+        a.s.checkIn(now: t); a.s.rename("a", "Kitchen"); XCTAssertEqual(a.s.devices.map(\.name), ["Kitchen"])
+        a.s.checkIn(now: t + 90_000); XCTAssertEqual(a.s.devices[0].seen, t + 90_000); XCTAssertEqual(a.s.devices[0].added, t)
+        a.s.remove("a"); XCTAssertEqual(a.s.state, .removed); XCTAssertTrue(a.s.devices.isEmpty)
+        c.d = [:]; a.s.changed(keys: [], account: true, now: t + 5); XCTAssertEqual(a.s.state, .active)
+    }
+}

@@ -2,7 +2,7 @@
 
 - **Name:** Sofalark. **Subtitle:** Player for your own sources. **Bundle ID:** `com.sofalark.app`. **SKU:** `sofalark-iphone`.
 - **Category:** Photo & Video (second: Entertainment). **Price:** free.
-- **In-app purchase:** non-consumable `com.sofalark.app.pro`, "Sofalark Pro", family sharing on. Suggested price US$9.99 (owner decides).
+- **In-app purchase:** non-consumable `com.sofalark.app.pro`, "Sofalark Pro", US$29.99 (owner, 2026-12-22), family sharing OFF. Works on up to 5 of the buyer's devices at a time; the list is in the buyer's own iCloud, managed under Settings > Pro.
 - **Keywords:** m3u,playlist,player,mkv,xtream,video,tv guide,airplay,epg,media
 - **App privacy:** Data Not Collected. **Encryption:** only what iOS has built in.
 - **Age rating:** answer that the app gives access to content users add themselves.
@@ -17,7 +17,7 @@ Add an M3U playlist or sign in to your media service, and Sofalark turns it into
 - Sends films to your TV with AirPlay while you keep browsing
 - No account, no ads, no tracking
 
-Sofalark Pro, bought once: more than one source, the whole TV guide, a small window over other apps, and groups locked with a code.
+Sofalark Pro, bought once and usable on up to 5 of your devices at a time: more than one source, the whole TV guide, a small window over other apps, and groups locked with a code.
 
 Sofalark comes with no channels, playlists or subscriptions. Only add sources you have the right to watch.
 
@@ -25,9 +25,12 @@ Sofalark comes with no channels, playlists or subscriptions. Only add sources yo
 Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. It contains no channels and we offer none.
 To try it, tap "Try it with free films" on the first screen: four open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
 The app allows http because people add their own servers, many of them at home, without https.
+Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, which the purchase screen says before buying. Settings > Pro lists the devices and frees a place for a new one, any time and without contacting us.
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film plays over AirPlay.
 
 ## Before sending it in
+- [ ] App ID: iCloud capability on (key-value storage), needed for the device list.
+- [ ] Own terms of use instead of Apple's standard ones: those allow any device the buyer owns, Pro is limited to 5. Apple's minimum terms: apple.com/legal/internet-services/itunes/dev/minterms
 - Seller at launch: the owner as an individual (their legal name). Later: a registered company, then ask Apple to change the membership to an organization.
 - [ ] Countries: decide about the EU. Sellers there have to show a contact address, phone and email in the store.
 - [ ] sofalark.com (or another page) online with privacy and support; `Links` in `App/Sources/Views/SettingsView.swift` fits it

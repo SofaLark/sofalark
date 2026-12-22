@@ -29,7 +29,11 @@ struct SettingsView: View {
                     Button { if pro.owned || model.sources.allSatisfy({ $0.place == .demo }) { add = true } else { offer = true } } label: { Label("Add a source", systemImage: "plus") }
                 }
                 Section {
-                    if pro.owned { Label("You have Pro. Thank you!", systemImage: "heart.fill") }
+                    if pro.bought {
+                        NavigationLink { DevicesView() } label: {
+                            Label(pro.owned ? "Pro, on \(pro.devices.count) of \(Seats.limit) devices" : "Pro isn't on for this device", systemImage: pro.owned ? "heart.fill" : "exclamationmark.triangle.fill")
+                        }
+                    }
                     else { Button { offer = true } label: { Label("Get Sofalark Pro", systemImage: "sparkles") } }
                 }
                 Section {
@@ -188,6 +192,17 @@ struct LockView: View {
 struct ProView: View {
     @EnvironmentObject var pro: Pro
     @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        if pro.bought, !pro.owned {
+            NavigationStack { DevicesView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
+                .onChange(of: pro.owned) { if $0 { dismiss() } }
+        } else { ProOffer() }
+    }
+}
+
+struct ProOffer: View {
+    @EnvironmentObject var pro: Pro
+    @Environment(\.dismiss) private var dismiss
     private let parts: [(String, String, String)] = [
         ("square.stack.3d.up.fill", "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
         ("calendar", "The whole TV guide", "Everything on a channel for the next two days."),
@@ -201,7 +216,7 @@ struct ProView: View {
                     Image("Lark").resizable().scaledToFit().frame(width: 150).frame(maxWidth: .infinity).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Sofalark Pro").font(.largeTitle.weight(.heavy))
-                        Text("Pay once and keep it. No subscription.").foregroundStyle(Color.quiet)
+                        Text("Pay once and keep it. No subscription. Use it on up to \(Seats.limit) of your devices at a time.").foregroundStyle(Color.quiet)
                     }
                     ForEach(parts, id: \.1) { p in
                         HStack(alignment: .top, spacing: 14) {
@@ -226,6 +241,58 @@ struct ProView: View {
             .task { pro.message = nil; await pro.load() }
             .onChange(of: pro.owned) { if $0 { dismiss() } }
         }
+    }
+}
+
+/// The devices Pro is on, and a way to free a place for a new one.
+struct DevicesView: View {
+    @EnvironmentObject var pro: Pro
+    @State private var going: Seats.Device?
+    @State private var naming: Seats.Device?
+    @State private var name = ""
+
+    var body: some View {
+        List {
+            SwiftUI.Group {
+                if !pro.owned {
+                    Section {
+                        Text(pro.devices.count >= Seats.limit ? "Pro is already on \(Seats.limit) devices. Remove one you don't use anymore and Pro turns on here."
+                                                              : "Pro is off on this device. There is room for it.")
+                        if pro.devices.count < Seats.limit { Button("Turn Pro on here") { pro.useHere() } }
+                    }
+                }
+                Section {
+                    ForEach(pro.devices) { d in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.name).fontWeight(.semibold)
+                                Text(d.id == pro.me ? "This device" : "Last used \(d.seen.formatted(date: .abbreviated, time: .omitted))").font(.footnote).foregroundStyle(Color.quiet)
+                            }
+                            Spacer()
+                            Button { name = d.name; naming = d } label: { Image(systemName: "pencil").frame(width: 44, height: 44) }
+                                .accessibilityLabel("Rename \(d.name)")
+                            Button { going = d } label: { Image(systemName: "minus.circle.fill").frame(width: 44, height: 44) }
+                                .foregroundStyle(Color.beak).accessibilityLabel("Remove \(d.name)")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                } header: { Text("\(pro.devices.count) of \(Seats.limit) devices") } footer: {
+                    Text("Removing a device turns Pro off there and makes room for another. The list is kept in your own iCloud, so changes can take a few minutes to reach your other devices.")
+                }
+            }
+            .listRowBackground(Color.panel)
+        }
+        .scrollContentBackground(.hidden).nightBackground()
+        .navigationTitle("Your devices").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(going.map { $0.id == pro.me ? "Turn Pro off on this device?" : "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { d in
+            Button("Remove", role: .destructive) { pro.remove(d) }
+        }
+        .alert("Name", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { d in
+            TextField("Name", text: $name)
+            Button("Save") { if !name.trimmingCharacters(in: .whitespaces).isEmpty { pro.rename(d, name) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .task { await pro.refresh() }
     }
 }
 

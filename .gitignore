@@ -1,5 +1,6 @@
 .build/
 *.xcodeproj/
 App/Info.plist
+App/Sofalark.entitlements
 DerivedData/
 .swiftpm/

@@ -3,8 +3,8 @@
   "nonRenewingSubscriptions" : [],
   "products" : [
     {
-      "displayPrice" : "9.99",
-      "familyShareable" : true,
+      "displayPrice" : "29.99",
+      "familyShareable" : false,
       "internalID" : "6C0A11E1",
       "localizations" : [ { "description" : "More sources, the whole guide, small window, locked groups.", "displayName" : "Sofalark Pro", "locale" : "en_US" } ],
       "productID" : "com.sofalark.app.pro",

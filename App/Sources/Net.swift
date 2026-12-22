@@ -54,12 +54,12 @@ struct WebFetcher: Fetcher {
 
 /// Passwords and the lock's code, on this phone only.
 enum Keychain {
-    private static let service = "sofalark"
-    private static func query(_ name: String) -> [CFString: Any] {
+    static let service = "sofalark"
+    private static func query(_ name: String, _ service: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: name]
     }
-    static func get(_ name: String) -> String? {
-        var q = query(name)
+    static func get(_ name: String, in s: String = service) -> String? {
+        var q = query(name, s)
         q[kSecReturnData] = true
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
@@ -68,10 +68,10 @@ enum Keychain {
     /// iOS keeps these when the app is deleted: a fresh start must not find old ones.
     static func clear() { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
     @discardableResult
-    static func set(_ name: String, _ value: String?) -> Bool {
-        SecItemDelete(query(name) as CFDictionary)
+    static func set(_ name: String, _ value: String?, in s: String = service) -> Bool {
+        SecItemDelete(query(name, s) as CFDictionary)
         guard let v = value else { return true }
-        var q = query(name)
+        var q = query(name, s)
         q[kSecValueData] = Data(v.utf8)
         q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess

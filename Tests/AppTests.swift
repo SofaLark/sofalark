@@ -1,5 +1,6 @@
 import AVFoundation
 import SofalarkCore
+import StoreKitTest
 import XCTest
 @testable import Sofalark
 
@@ -49,6 +50,23 @@ final class AppTests: XCTestCase {
         m.toggleLock(m.allGroups[0])
         try await wait(5, "lock") { m.shelves.byID[film.id] == nil }
         m.sources.forEach(m.remove); XCTAssertTrue(m.sources.isEmpty); XCTAssertEqual(m.history, History())
+    }
+
+    func testBuyAndDevices() async throws {
+        let shop = try SKTestSession(configurationFileNamed: "Sofalark")
+        shop.resetToDefaultState(); shop.disableDialogs = true; shop.clearTransactions()
+        let pro = Pro()
+        pro.devices.forEach(pro.remove); UserDefaults.standard.set(false, forKey: "seat.removed")
+        await pro.refresh(); XCTAssertFalse(pro.bought); XCTAssertFalse(pro.owned)
+        await pro.load(); print("DEMO price \(pro.product?.displayPrice ?? "no product")")
+        await pro.buy()
+        try await wait(15, "buying") { pro.owned }
+        print("DEMO devices \(pro.devices.map(\.name))")
+        XCTAssertEqual(pro.devices.map(\.id), [pro.me])
+        pro.remove(try XCTUnwrap(pro.devices.first)); XCTAssertFalse(pro.owned); XCTAssertTrue(pro.bought)
+        await pro.refresh(); XCTAssertFalse(pro.owned, "came back by itself")
+        pro.useHere(); XCTAssertTrue(pro.owned)
+        shop.clearTransactions()
     }
 
     func testKeychain() {
