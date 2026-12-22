@@ -34,7 +34,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 - Terms: keep Apple's standard ones at launch. Own terms must still allow any Apple device the buyer owns (Apple's minimum terms, point 2), so they wouldn't settle the 5-device limit, and they must show the seller's address, phone and email. The limit is said in the description, on the purchase screen and to the reviewer instead. Look at this again once a company is registered.
 - Seller at launch: the owner as an individual (their legal name). Later: a registered company, then ask Apple to change the membership to an organization.
 - Countries: all except the 27 EU countries at launch (owner, 2026-12-22). Sellers there have to show a contact address, phone and email in the store. The UK, Norway and Switzerland aren't in the EU.
-- [ ] The owner's name on the website (footer, privacy page): waiting for the exact spelling.
+- Seller name on the website: Owen Houle (added 2026-12-22). Has to match the Apple developer account.
 - [ ] sofalark.com (or another page) online with privacy and support; `Links` in `App/Sources/Views/SettingsView.swift` fits it
 - [ ] Trademark check (CIPO, USPTO) and the name reserved here
 - [ ] The free-film links answer (the `DEMO` lines of the Mac test)
