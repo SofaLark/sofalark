@@ -65,6 +65,8 @@ enum Keychain {
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return String(data: d, encoding: .utf8)
     }
+    /// iOS keeps these when the app is deleted: a fresh start must not find old ones.
+    static func clear() { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
     @discardableResult
     static func set(_ name: String, _ value: String?) -> Bool {
         SecItemDelete(query(name) as CFDictionary)

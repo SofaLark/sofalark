@@ -46,6 +46,7 @@ final class AppModel: ObservableObject {
     private let historyFile = Disk.support.appendingPathComponent("history.json")
 
     init() {
+        if !UserDefaults.standard.bool(forKey: "begun") { Keychain.clear(); UserDefaults.standard.set(true, forKey: "begun") }
         sources = Disk.read([Source].self, sourcesFile) ?? []
         history = Disk.read(History.self, historyFile) ?? History()
         Playback.shared.onStopped = { [weak self] p, at, length in

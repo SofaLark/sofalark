@@ -47,7 +47,9 @@ struct HomeView: View {
     }
 
     private func posters(_ e: [Entry]) -> some View {
-        ForEach(e) { x in NavigationLink(value: x) { Poster(entry: x) }.buttonStyle(.plain).frame(width: 112) }
+        ForEach(e) { x in
+            NavigationLink(value: x) { Poster(entry: x).frame(width: 112) }.buttonStyle(.plain)
+        }
     }
     private func unique(_ e: [Entry]) -> [Entry] { var seen = Set<String>(); return e.filter { seen.insert($0.id).inserted } }
 }
