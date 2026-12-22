@@ -20,7 +20,9 @@ final class AppTests: XCTestCase {
             var last: (Double, Double)?
             Playback.shared.onStopped = { last = ($1, $2) }
             Playback.shared.play(film(name), from: 20)
-            try await Task.sleep(nanoseconds: 12_000_000_000)
+            let asked = Date()
+            try await wait(60, name) { (Playback.shared.position ?? 0) > 24 }
+            print("FILM \(name) 4 s in after \(Date().timeIntervalSince(asked)) s")
             Playback.shared.stop()
             try await Task.sleep(nanoseconds: 2_000_000_000)
             let l = try XCTUnwrap(last, "\(name) never played")

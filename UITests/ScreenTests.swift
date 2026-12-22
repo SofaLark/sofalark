@@ -5,7 +5,7 @@ final class ScreenTests: XCTestCase {
     func testWalk() {
         let app = XCUIApplication()
         app.launch()
-        func shot(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+        func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
         XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); shot("1 welcome")
         app.buttons["Add your source"].tap()
         XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 10)); shot("2 add source")

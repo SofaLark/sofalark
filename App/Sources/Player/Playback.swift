@@ -107,6 +107,12 @@ final class Playback: NSObject, ObservableObject {
         refreshBar()
     }
 
+    /// Seconds into what is playing; nil until it plays.
+    var position: Double? {
+        guard let p = player, loaded != nil, p.currentItem?.status == .readyToPlay, p.timeControlStatus == .playing else { return nil }
+        return p.currentTime().seconds
+    }
+
     func toggle() {
         guard let p = player else { return }
         if p.timeControlStatus == .paused { p.play() } else { p.pause() }
