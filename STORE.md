@@ -28,6 +28,8 @@ The app allows http because people add their own servers, many of them at home, 
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film plays over AirPlay.
 
 ## Before sending it in
+- Seller at launch: the owner as an individual (their legal name). Later: a registered company, then ask Apple to change the membership to an organization.
+- [ ] Countries: decide about the EU. Sellers there have to show a contact address, phone and email in the store.
 - [ ] sofalark.com (or another page) online with privacy and support; `Links` in `App/Sources/Views/SettingsView.swift` fits it
 - [ ] Trademark check (CIPO, USPTO) and the name reserved here
 - [ ] The free-film links answer (the `DEMO` lines of the Mac test)
