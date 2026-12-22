@@ -1,0 +1,12 @@
+name: Free film links
+# Looks for the addresses of the free films. Linux only.
+on:
+  push:
+    paths: [".github/workflows/links.yml"]
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for d in demo/movies/ demo/movies/BBB/ demo/movies/ToS/ demo/movies/Sintel/ durian/ durian/movies/ durian/movie/ peach/ peach/bigbuckbunny_movies/ ED/ mango/; do
+            echo "== $d"; curl -sL -m 30 "https://download.blender.org/$d" | grep -oE 'href="[^"?]+"' | cut -d'"' -f2 | head -40 | tr '\n' ' '; echo; done
