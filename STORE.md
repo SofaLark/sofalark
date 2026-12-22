@@ -3,7 +3,7 @@
 - **Name:** Sofalark. **Subtitle:** Player for your own sources. **Bundle ID:** `com.sofalark.app`. **SKU:** `sofalark-iphone`.
 - **Category:** Photo & Video (second: Entertainment). **Price:** free.
 - **In-app purchase:** non-consumable `com.sofalark.app.pro`, "Sofalark Pro", CA$29.99 with Canada as the base country, other countries follow from that (owner, 2026-12-22), family sharing OFF. Works on up to 5 of the buyer's devices at a time; the list is in the buyer's own iCloud, managed under Settings > Pro.
-- **Keywords:** m3u,playlist,player,mkv,iptv,video,tv guide,airplay,epg,media
+- **Keywords:** m3u,playlist,player,mkv,video,tv guide,airplay,epg,media
 - **App privacy:** Data Not Collected. **Encryption:** only what iOS has built in.
 - **Age rating:** answer that the app gives access to content users add themselves.
 
