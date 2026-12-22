@@ -3,7 +3,7 @@
 - **Name:** Sofalark. **Subtitle:** Player for your own sources. **Bundle ID:** `com.sofalark.app`. **SKU:** `sofalark-iphone`.
 - **Category:** Photo & Video (second: Entertainment). **Price:** free.
 - **In-app purchase:** non-consumable `com.sofalark.app.pro`, "Sofalark Pro", CA$29.99 with Canada as the base country, other countries follow from that (owner, 2026-12-22), family sharing OFF. Works on up to 5 of the buyer's devices at a time; the list is in the buyer's own iCloud, managed under Settings > Pro.
-- **Keywords:** m3u,playlist,player,mkv,xtream,video,tv guide,airplay,epg,media
+- **Keywords:** m3u,playlist,player,mkv,iptv,video,tv guide,airplay,epg,media
 - **App privacy:** Data Not Collected. **Encryption:** only what iOS has built in.
 - **Age rating:** answer that the app gives access to content users add themselves.
 
@@ -31,9 +31,10 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 ## Before sending it in
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.
 - [ ] App ID: iCloud capability on (key-value storage), needed for the device list.
-- [ ] Own terms of use instead of Apple's standard ones: those allow any device the buyer owns, Pro is limited to 5. Apple's minimum terms: apple.com/legal/internet-services/itunes/dev/minterms
+- Terms: keep Apple's standard ones at launch. Own terms must still allow any Apple device the buyer owns (Apple's minimum terms, point 2), so they wouldn't settle the 5-device limit, and they must show the seller's address, phone and email. The limit is said in the description, on the purchase screen and to the reviewer instead. Look at this again once a company is registered.
 - Seller at launch: the owner as an individual (their legal name). Later: a registered company, then ask Apple to change the membership to an organization.
-- [ ] Countries: decide about the EU. Sellers there have to show a contact address, phone and email in the store.
+- Countries: all except the 27 EU countries at launch (owner, 2026-12-22). Sellers there have to show a contact address, phone and email in the store. The UK, Norway and Switzerland aren't in the EU.
+- [ ] The owner's name on the website (footer, privacy page): waiting for the exact spelling.
 - [ ] sofalark.com (or another page) online with privacy and support; `Links` in `App/Sources/Views/SettingsView.swift` fits it
 - [ ] Trademark check (CIPO, USPTO) and the name reserved here
 - [ ] The free-film links answer (the `DEMO` lines of the Mac test)
