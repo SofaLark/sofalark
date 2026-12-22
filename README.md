@@ -7,7 +7,7 @@ It comes with no channels, no servers and no accounts. Free with one source; **P
 - `App/`: the SwiftUI app. `project.yml` makes the Xcode project (`xcodegen generate`).
 - `Tests/`, `UITests/`: tried in the iPhone simulator with made-up films. `Tests/mkv/run.sh` compares repackaged films picture by picture.
 - `brand/`: the logo, icon and head as drawings (SVG).
-- `site/`: the web page Apple asks for (privacy, support). Fill in the parts in [SQUARE BRACKETS].
+- The website is in its own repository, SofaLark/website.
 - `STORE.md`: what goes into App Store Connect.
 - Change the `MACTEST` file to try the app on a Mac, the `TESTFLIGHT` file to send a build.
 
