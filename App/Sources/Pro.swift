@@ -98,10 +98,11 @@ final class Pro: ObservableObject {
     }()
 
     func buy() async {
-        await load()
-        guard let p = product else { message = "The App Store didn't answer. Check your connection and try again."; return }
+        guard !busy else { return }
         busy = true
         defer { busy = false }
+        await load()
+        guard let p = product else { message = "The App Store didn't answer. Check your connection and try again."; return }
         do {
             switch try await p.purchase() {
             case .success(.verified(let t)): await t.finish(); await refresh()
