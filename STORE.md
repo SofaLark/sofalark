@@ -33,7 +33,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 
 ## Before sending it in
 - Platform shelves (Netflix, Disney+ ...) are put together on the phone from the source's own group names (`Platforms.swift`): plain names, no logos, no outside data. Say so in the reviewer notes. Later: Wikidata (free for any use) for who a title was made for; TMDB's lists need a commercial agreement.
-- Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 5. Number 4 stays out while the app says "Xtream Codes compatible" on that screen: Apple wants no references to other platforms.
+- Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 4, 5.
 - "Xtream Codes" is out of the app's texts (owner agreed 2026-12-22), goes out with build 3. Build 2 still says it: don't send build 2 in. Screenshot 4 needs a new picture after that.
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.
 - [ ] App ID: iCloud capability on (key-value storage), needed for the device list.
