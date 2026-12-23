@@ -305,7 +305,10 @@ struct AboutView: View {
                 LabeledContent("Version", value: "\(i?["CFBundleShortVersionString"] as? String ?? "?") (\(i?["CFBundleVersion"] as? String ?? "?"))")
             }
             Section("What Sofalark is") {
-                Text("Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions, and isn't connected to any service that offers them.")
+                Text("Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions.")
+            }
+            Section("Platform shelves") {
+                Text("Which platform a title was made for comes from Wikidata (wikidata.org) and from how your source names its groups. Sofalark isn't connected to these platforms and plays only what your source has.")
             }
             Section("Free films") {
                 Text("Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.")

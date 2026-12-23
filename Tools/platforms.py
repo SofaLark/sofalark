@@ -43,6 +43,11 @@ for name, (items, since) in ITEMS.items():
             time.sleep(1)
     print("COUNT", name, dict(tally), "lines", sum(l[0] == name for l in lines), flush=True)
     if sum(tally[p] for p in ("P449", "P750")) < 5: raise SystemExit(f"{name}: next to nothing, the item must have changed")
+# Known ones the strict rule leaves out (they were in cinemas too, or have a second distributor), put in by hand.
+import os
+for l in open(os.path.join(os.path.dirname(__file__), "platforms-extra.tsv"), encoding="utf-8"):
+    l = tuple(l.rstrip("\n").split("\t"))
+    if l[4].casefold() not in have[l[0]]: lines.add(l); have[l[0]].add(l[4].casefold())
 order = list(ITEMS)
 with open(OUT + "/platforms.tsv", "w", encoding="utf-8") as f:
     for l in sorted(lines, key=lambda l: (order.index(l[0]), l[1], int(l[2] or 0), l[4])): f.write("\t".join(l) + "\n")

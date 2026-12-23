@@ -349,17 +349,48 @@ final class StreamsTests: XCTestCase {
 final class PlatformsTests: XCTestCase {
     func testNames() {
         for (g, n) in ["EN | NETFLIX KIDS 4K": "Netflix", "NF - Drama": "Netflix", "Disney Plus": "Disney+", "|EN| DISNEY+ MOVIES": "Disney+", "D+ Kids 4K": "Disney+", "EN - Amazon Prime": "Prime Video",
-                       "Prime Video": "Prime Video", "PRIME SERIES": "Prime Video", "Apple TV+": "Apple TV+", "APPLE TV PLUS": "Apple TV+", "EN | HBO MAX": "HBO Max", "MAX ORIGINALS": "HBO Max",
+                       "Prime Video": "Prime Video", "PRIME SERIES": "Prime Video", "Apple TV+": "Apple TV", "APPLE TV PLUS": "Apple TV", "EN | HBO MAX": "HBO Max", "MAX ORIGINALS": "HBO Max",
                        "Paramount +": "Paramount+", "FR ┃ PARAMOUNT+": "Paramount+", "HULU": "Hulu", "Peacock TV": "Peacock", "Crave": "Crave"] { XCTAssertEqual(Platforms.name(g), n, g) }
         for g in ["EN | Action", "Disney Classics", "Prime Time Crime", "Mad Max Collection", "IMAX", "Discovery", "Paramount Pictures", "Info nf", "Apple Orchard", "", "Cinemax"] { XCTAssertNil(Platforms.name(g), g) }
-        for (g, l) in ["EN | Netflix": "EN", "|FR| Netflix": "FR", "EN Netflix": "", "NF - Drama": "", "VOD - Netflix": "", "Netflix": "", "4K | Netflix": "", "HBO - EN": ""] { XCTAssertEqual(Platforms.language(g), l, g) }
+    }
+    func testKeys() {
+        for (a, b) in [("EN - Marvel's Loki (2021) [4K]", "marvels loki"), ("4K | Soul", "Soul"), ("|FR| Lupin", "Lupin"), ("EN | 4K | Dune", "dune"), ("Mr. & Mrs. Smith", "Mr and Mrs Smith"), ("Señorita 89", "senorita 89"),
+                       ("WALL-E", "walle"), ("X-Men '97", "XMen 97"), ("1883", "1883"), ("BEEF - Season", "season")] { XCTAssertEqual(PlatformList.key(a), PlatformList.key(b), a) }
+        XCTAssertEqual(PlatformList.key("9-1-1"), "911"); XCTAssertEqual(PlatformList.key("Ted Lasso - S1"), "tedlassos1"); XCTAssertFalse(PlatformList.key("Кухня").isEmpty)
+    }
+    let list = PlatformList(Data("Netflix\ts\t66732\t2016\tStranger Things\nNetflix\tm\t398978\t2019\tThe Irishman\nDisney+\tm\t\t2020\tSoul\nPrime Video\ts\t1\t2024\tThe Office\nHBO Max\ts\t2\t\tFriends of X\nHulu\ts\t66732\t2016\tStranger Things\nbroken\nNope\tm\t1\t2\t3\n".utf8))
+    func e(_ t: String, _ k: Kind, _ year: String? = nil, _ tmdb: Int? = nil, g: String = "g") -> Entry { var e = Entry(id: "\(k):\(t)\(year ?? "")\(g)", kind: k, title: t, group: g, year: year); e.tmdb = tmdb; return e }
+    func testList() {
+        XCTAssertEqual(list.platforms(e("whatever it is called here", .series, nil, 66732)), ["Netflix", "Hulu"])
+        XCTAssertEqual(list.platforms(e("EN - Stranger Things", .series)), ["Netflix", "Hulu"])
+        XCTAssertEqual(list.platforms(e("Stranger Things", .movie, "2016")), [])
+        XCTAssertEqual(list.platforms(e("Stranger Things", .series, "2016", 5)), []) // the source says it is another one
+        XCTAssertEqual(list.platforms(e("The Irishman", .movie, "2020-01-01")), ["Netflix"]); XCTAssertEqual(list.platforms(e("The Irishman", .movie, "1978")), []); XCTAssertEqual(list.platforms(e("The Irishman", .movie)), [])
+        XCTAssertEqual(list.platforms(e("Soul", .movie, "2020", 508442)), ["Disney+"]) // the list has no number for it
+        XCTAssertEqual(list.platforms(e("The Office", .series)), []); XCTAssertEqual(list.platforms(e("The Office", .series, "2005")), [])
+        XCTAssertEqual(list.platforms(e("Soul", .live)), [])
     }
     func testShelves() {
-        func g(_ i: Int, _ n: String, _ k: Kind = .movie) -> Group { Group(id: "\(k.rawValue):\(i)", name: n, kind: k) }
-        let one = Platforms.shelves([g(1, "EN | Action"), g(2, "EN | Disney+"), g(3, "EN | Netflix Drama"), g(4, "EN | Netflix Kids"), g(5, "Netflix News", .live), g(6, "EN | Netflix", .series)])
-        XCTAssertEqual(one.map(\.shelf.name), ["Netflix", "Disney+", "Netflix"]); XCTAssertEqual(one.map(\.of), [["movie:3", "movie:4"], ["movie:2"], ["series:6"]])
-        let two = Platforms.shelves([g(1, "EN | Netflix"), g(2, "DE | Netflix"), g(3, "DE | Netflix 4K")])
-        XCTAssertEqual(two.map(\.shelf.name), ["Netflix EN", "Netflix DE"]); XCTAssertEqual(Set(two.map(\.shelf.id)).count, 2)
+        func g(_ i: String, _ n: String, _ k: Kind = .movie) -> Group { Group(id: i, name: n, kind: k) }
+        let groups = [g("a", "EN | Action"), g("n", "EN | Netflix"), g("d", "DE | Netflix 4K"), g("k", "Kids")]
+        let all = [e("X", .movie, g: "n"), e("Y", .movie, g: "a"), e("The Irishman", .movie, "2019", g: "a"), e("Z", .movie, g: "d"), e("The Irishman", .movie, "2019", g: "n"), e("Soul", .movie, "2020", g: "k"), e("Stranger Things", .series)]
+        let s = Platforms.shelves(.movie, all, groups, list)
+        XCTAssertEqual(s.map(\.group.name), ["Netflix"]) // one Disney film is not a shelf
+        XCTAssertEqual(s[0].entries.map(\.title), ["X", "The Irishman", "Z", "The Irishman"]); XCTAssertEqual(s[0].inside.map(\.id), ["n", "a", "d"]); XCTAssertEqual(s[0].group.id, "movie:platform:Netflix")
+        XCTAssertTrue(Platforms.shelves(.series, all, groups, list).isEmpty)
+    }
+    func testTheRealList() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App/Resources/platforms.tsv").standardized
+        let since = Date(), l = PlatformList(try Data(contentsOf: file)); print("PLATFORMS read \(l.count) names in \(Date().timeIntervalSince(since)) s")
+        XCTAssertGreaterThan(l.count, 7000)
+        for (t, k, y, p) in [("Stranger Things", Kind.series, "2016", "Netflix"), ("Squid Game", .series, "2021", "Netflix"), ("EN - The Mandalorian (4K)", .series, "2019", "Disney+"), ("Soul", .movie, "2020", "Disney+"), ("The Boys", .series, "2019", "Prime Video"),
+                             ("Ted Lasso", .series, "2020", "Apple TV"), ("CODA", .movie, "2021", "Apple TV"), ("Game of Thrones", .series, "2011", "HBO Max"), ("Prey", .movie, "2022", "Hulu"), ("Tulsa King", .series, "2022", "Paramount+"), ("Poker Face", .series, "2023", "Peacock")] {
+            XCTAssertTrue(l.platforms(e(t, k, y)).contains(p), "\(t): \(l.platforms(e(t, k, y)))")
+        }
+        for (t, y) in [("Titanic", "1997"), ("The Matrix", "1999"), ("Frozen", "2013"), ("Inception", "2010"), ("Shrek", "2001"), ("Barbie", "2023")] { XCTAssertEqual(l.platforms(e(t, .movie, y)), [], t) }
+        for t in ["Friends", "Breaking Bad", "Seinfeld", "Suits", "Grey's Anatomy"] { XCTAssertEqual(l.platforms(e(t, .series)), [], t) }
+        let many = (0..<60_000).map { e("EN - Some Title Number \($0)", $0 % 3 == 0 ? .series : .movie, "20\(10 + $0 % 15)", g: "g\($0 % 80)") }, t0 = Date()
+        _ = Platforms.shelves(.movie, many, [], l); print("PLATFORMS 60,000 titles by name in \(Date().timeIntervalSince(t0)) s")
     }
     func testPins() throws {
         let s = UUID(); var h = History()
@@ -367,5 +398,16 @@ final class PlatformsTests: XCTestCase {
         h.togglePin(s, "movie:2"); h.togglePin(s, "movie:1"); XCTAssertTrue(h.isPinned(s, "movie:2")); XCTAssertFalse(h.isPinned(UUID(), "movie:2"))
         XCTAssertEqual(try JSONDecoder().decode(History.self, from: JSONEncoder().encode(h)), h)
         h.togglePin(s, "movie:2"); XCTAssertEqual(h.pinned, [s.uuidString + "/movie:1"]); h.forget(source: s); XCTAssertEqual(h, History())
+    }
+}
+
+extension PlatformsTests {
+    /// The same playlist the walk through the screens uses.
+    func testTheTestPlaylist() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardized
+        let c = try Playlist.read(Data(contentsOf: root.appendingPathComponent("Tests/shelves.m3u"))), l = PlatformList(try Data(contentsOf: root.appendingPathComponent("App/Resources/platforms.tsv")))
+        let m = Platforms.shelves(.movie, c.entries, c.groups, l), s = Platforms.shelves(.series, c.entries, c.groups, l)
+        XCTAssertEqual(m.map(\.group.name), ["Netflix", "Disney+"]); XCTAssertEqual(m[0].entries.count, 5); XCTAssertEqual(m[1].entries.count, 3)
+        XCTAssertEqual(s.map { "\($0.group.name) \($0.entries.count)" }, ["Netflix 3", "Disney+ 3", "Apple TV 3", "HBO Max 3"])
     }
 }

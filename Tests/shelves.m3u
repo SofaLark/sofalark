@@ -1,0 +1,79 @@
+#EXTM3U
+#EXTINF:-1 group-title="EN | Action",EN - Extraction (2020)
+http://127.0.0.1:8099/movie/0.mp4
+#EXTINF:-1 group-title="EN | Action",EN - 6 Underground (2019)
+http://127.0.0.1:8099/movie/1.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Bird Box (2018)
+http://127.0.0.1:8099/movie/2.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Titanic (1997)
+http://127.0.0.1:8099/movie/3.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Hubie Halloween (2020)
+http://127.0.0.1:8099/movie/4.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Murder Mystery (2019)
+http://127.0.0.1:8099/movie/5.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Shrek (2001)
+http://127.0.0.1:8099/movie/6.mp4
+#EXTINF:-1 group-title="EN | Family",EN - Soul (2020)
+http://127.0.0.1:8099/movie/7.mp4
+#EXTINF:-1 group-title="EN | Family",EN - Luca (2021)
+http://127.0.0.1:8099/movie/8.mp4
+#EXTINF:-1 group-title="EN | Family",EN - Hocus Pocus 2 (2022)
+http://127.0.0.1:8099/movie/9.mp4
+#EXTINF:-1 group-title="EN | Family",EN - Frozen (2013)
+http://127.0.0.1:8099/movie/10.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Prey (2022)
+http://127.0.0.1:8099/movie/11.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - The Matrix (1999)
+http://127.0.0.1:8099/movie/12.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Stranger Things S01E01
+http://127.0.0.1:8099/series/01.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Stranger Things S01E02
+http://127.0.0.1:8099/series/02.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - The Crown S01E01
+http://127.0.0.1:8099/series/11.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - The Crown S01E02
+http://127.0.0.1:8099/series/12.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Ozark S01E01
+http://127.0.0.1:8099/series/21.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Ozark S01E02
+http://127.0.0.1:8099/series/22.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - The Mandalorian S01E01
+http://127.0.0.1:8099/series/31.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - The Mandalorian S01E02
+http://127.0.0.1:8099/series/32.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Andor S01E01
+http://127.0.0.1:8099/series/41.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Andor S01E02
+http://127.0.0.1:8099/series/42.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Loki S01E01
+http://127.0.0.1:8099/series/51.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Loki S01E02
+http://127.0.0.1:8099/series/52.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Severance S01E01
+http://127.0.0.1:8099/series/61.mp4
+#EXTINF:-1 group-title="EN | Sci-Fi",EN - Severance S01E02
+http://127.0.0.1:8099/series/62.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Ted Lasso S01E01
+http://127.0.0.1:8099/series/71.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Ted Lasso S01E02
+http://127.0.0.1:8099/series/72.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Shrinking S01E01
+http://127.0.0.1:8099/series/81.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Shrinking S01E02
+http://127.0.0.1:8099/series/82.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Friends S01E01
+http://127.0.0.1:8099/series/91.mp4
+#EXTINF:-1 group-title="EN | Comedy",EN - Friends S01E02
+http://127.0.0.1:8099/series/92.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Game of Thrones S01E01
+http://127.0.0.1:8099/series/101.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Game of Thrones S01E02
+http://127.0.0.1:8099/series/102.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Succession S01E01
+http://127.0.0.1:8099/series/111.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - Succession S01E02
+http://127.0.0.1:8099/series/112.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - The Last of Us S01E01
+http://127.0.0.1:8099/series/121.mp4
+#EXTINF:-1 group-title="EN | Drama",EN - The Last of Us S01E02
+http://127.0.0.1:8099/series/122.mp4

@@ -27,12 +27,12 @@ The films in the pictures are Big Buck Bunny, Sintel, Tears of Steel and Elephan
 Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. It contains no channels and we offer none.
 To try it, tap "Try it with free films" on the first screen: four open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
 The app allows http because people add their own servers, many of them at home, without https.
-When a viewer's own source names its groups after a platform (for example "Netflix"), the app gathers those groups into one shelf with that name. The names come from the viewer's source; the app adds no content, logos or links.
+Movies and series in the viewer's own source are also shown sorted by the platform they were made for (for example "Netflix"). This comes from the source's own group names and from a list of facts from Wikidata inside the app. It is a way of sorting only: the app isn't affiliated with these platforms, shows no logos, and adds no content or links to them.
 Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, which the purchase screen says before buying. Settings > Pro lists the devices and frees a place for a new one, any time and without contacting us.
-It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film plays over AirPlay.
+It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film or a live channel plays over AirPlay (the phone fetches the channel and hands it to the TV).
 
 ## Before sending it in
-- Platform shelves (Netflix, Disney+ ...) are put together on the phone from the source's own group names (`Platforms.swift`): plain names, no logos, no outside data. Say so in the reviewer notes. Later: Wikidata (free for any use) for who a title was made for; TMDB's lists need a commercial agreement.
+- Platform shelves (Netflix, Disney+ ...): from the source's own group names, and from `App/Resources/platforms.tsv`, which says what each platform made. Made by `Tools/platforms.py` from Wikidata (CC0, free for any use) plus about 100 titles by hand; refresh it now and then by changing the PLATFORMS file, then copy it from the branch `lists`. Plain names, no logos. TMDB's own lists would need a commercial agreement.
 - Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 4, 5.
 - "Xtream Codes" is out of the app's texts (owner agreed 2026-12-22), goes out with build 3. Build 2 still says it: don't send build 2 in. Screenshot 4 needs a new picture after that.
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.

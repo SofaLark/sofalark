@@ -15,7 +15,7 @@ struct PosterView: View {
 
     private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
     private var titles: [Entry] {
-        let list = model.shelves.byGroup[group] ?? groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
+        let list = model.shelves.titles(group) ?? groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
         switch order {
         case "name": return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case "new": return list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
@@ -42,6 +42,7 @@ struct PosterView: View {
                 }
                 .padding(.horizontal, 16)
                 QuickGroups(kind: kind, chosen: $group)
+                InsidePlatform(chosen: $group)
                 Titles(entries: titles)
             }
         }

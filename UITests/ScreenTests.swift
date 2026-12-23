@@ -2,10 +2,32 @@ import XCTest
 
 /// Walks through the app and keeps a picture of every screen.
 final class ScreenTests: XCTestCase {
+    private func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+
+    /// A source that sorts by genre only: the platforms come from the list in the app.
+    func testPlatforms() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh"]; app.launch()
+        XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 10)); app.buttons["Playlist link"].tap()
+        let link = app.textFields["Link to an M3U playlist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap(); link.typeText("http://127.0.0.1:8099/shelves.m3u")
+        app.buttons["Add source"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
+        let netflix = app.buttons["Netflix"]
+        XCTAssertTrue(netflix.waitForExistence(timeout: 20)); XCTAssertTrue(app.buttons["Disney+"].exists); XCTAssertFalse(app.buttons["Hulu"].exists); shot("20 platforms")
+        netflix.tap(); sleep(1); shot("21 netflix")
+        func title(_ t: String) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.exists }
+        XCTAssertTrue(title("Bird Box")); XCTAssertFalse(title("Titanic")); XCTAssertFalse(title("Hocus Pocus 2"))
+        app.buttons["EN | Comedy"].tap(); sleep(1); shot("22 netflix comedy"); XCTAssertTrue(title("Hubie Halloween")); XCTAssertFalse(title("Bird Box"))
+        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(app.buttons["Netflix"].waitForExistence(timeout: 10)); shot("23 series")
+        app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
+    }
+
     func testWalk() {
         let app = XCUIApplication()
+        app.launchArguments = ["--fresh"]
         app.launch()
-        func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
         XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); shot("1 welcome")
         app.buttons["Add your source"].tap()
         XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 10)); shot("2 add source")

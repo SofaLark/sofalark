@@ -24,6 +24,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(("/live/", "/edge/")): return self.live()
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
+        if self.path == "/shelves.m3u": p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shelves.m3u")
         if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
         size = os.path.getsize(p); a, b = 0, size - 1
         m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))

@@ -128,6 +128,7 @@ public struct Login: Sendable {
             e.ending = kind == .movie ? Json.string(o["container_extension"])?.lowercased() : nil
             e.rating = Json.double(o["rating"]).flatMap { $0 > 0 ? $0 : nil }
             e.added = Json.double(o[kind == .movie ? "added" : "last_modified"])
+            e.tmdb = (Json.int(o["tmdb"]) ?? Json.int(o["tmdb_id"])).flatMap { $0 > 0 ? $0 : nil }
             let y = Playlist.year(e.title)
             e.title = y.title
             e.year = Json.string(o["year"]) ?? y.year ?? Json.string(o["releaseDate"]).map { String($0.prefix(4)) }

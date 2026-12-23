@@ -12,7 +12,7 @@ struct GroupPick: View {
 
     private var platforms: [SofalarkCore.Group] { model.shelves.platforms[kind] ?? [] }
     private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
-    private var name: String { (platforms + groups).first { $0.id == chosen }?.name ?? all }
+    private var name: String { (platforms + groups).first { $0.id == Shelves.parts(chosen).group }?.name ?? all }
     private func fits(_ g: SofalarkCore.Group) -> Bool { typed.isEmpty || g.name.localizedCaseInsensitiveContains(typed) }
 
     var body: some View {
@@ -69,6 +69,41 @@ struct GroupPick: View {
     }
 }
 
+struct Chip: View {
+    let name: String
+    let on: Bool
+    var body: some View {
+        Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
+            .foregroundStyle(on ? Color.night : Color.white)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background(on ? Color.lark : Color.panel, in: Capsule())
+    }
+}
+
+/// With a platform chosen: the source's own groups its titles are in ("Action", "Comedy").
+struct InsidePlatform: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var chosen: String
+    var body: some View {
+        let p = Shelves.parts(chosen), list = model.shelves.inside[p.group] ?? []
+        if list.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    word("All", p.inside == nil) { chosen = p.group }
+                    ForEach(list) { g in word(g.name, p.inside == g.id) { chosen = p.group + "|" + g.id } }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+    private func word(_ name: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(name).font(.subheadline.weight(on ? .bold : .regular)).lineLimit(1).foregroundStyle(on ? Color.lark : Color.quiet).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct PinButton: View {
     @EnvironmentObject var model: AppModel
     let group: SofalarkCore.Group
@@ -91,14 +126,10 @@ struct QuickGroups: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(list) { g in
-                        Button { chosen = chosen == g.id ? "" : g.id } label: {
-                            Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                .foregroundStyle(chosen == g.id ? Color.night : Color.white)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background(chosen == g.id ? Color.lark : Color.panel, in: Capsule())
-                        }
+                        let on = Shelves.parts(chosen).group == g.id
+                        Button { chosen = on ? "" : g.id } label: { Chip(name: g.name, on: on) }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(chosen == g.id ? .isSelected : [])
+                        .accessibilityAddTraits(on ? .isSelected : [])
                         .contextMenu {
                             Button { model.togglePin(g) } label: { Label(model.isPinned(g) ? "Unpin" : "Pin", systemImage: model.isPinned(g) ? "pin.slash" : "pin") }
                         }

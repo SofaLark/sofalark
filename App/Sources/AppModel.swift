@@ -4,8 +4,10 @@ import SwiftUI
 /// A catalogue sorted for showing. Made away from the main thread: there can be tens of thousands of titles.
 struct Shelves: Sendable {
     let groups: [Kind: [SofalarkCore.Group]]
-    /// Netflix, Disney+ and so on, put together from the source's own groups. Their titles are in `byGroup` as well.
+    /// Netflix, Disney+ and so on (see `Platforms`). Their titles are in `byGroup` as well.
     let platforms: [Kind: [SofalarkCore.Group]]
+    /// The source's groups within a platform, by the platform's id.
+    let inside: [String: [SofalarkCore.Group]]
     let byGroup: [String: [Entry]]
     let byID: [String: Entry]
     let newest: [Kind: [Entry]]
@@ -17,13 +19,14 @@ struct Shelves: Sendable {
         let seen = hidden.isEmpty ? c.entries : c.entries.filter { !hidden.contains($0.group) }
         var by: [String: [Entry]] = [:]
         for e in seen { by[e.group, default: []].append(e) }
-        var made: [SofalarkCore.Group] = []
-        for p in Platforms.shelves(c.groups) {
-            var once = Set<String>()
-            let titles = p.of.flatMap { by[$0] ?? [] }.filter { once.insert($0.id).inserted }
-            if !titles.isEmpty { by[p.shelf.id] = titles; made.append(p.shelf) }
+        var made: [Kind: [SofalarkCore.Group]] = [:], within: [String: [SofalarkCore.Group]] = [:]
+        if !c.isEmpty {
+            for k in [Kind.movie, .series] {
+                for s in Platforms.shelves(k, seen, c.groups, Self.list) { by[s.group.id] = s.entries; within[s.group.id] = s.inside; made[k, default: []].append(s.group) }
+            }
         }
-        platforms = Dictionary(grouping: made, by: \.kind)
+        platforms = made
+        inside = within
         byGroup = by
         groups = Dictionary(grouping: c.groups.filter { by[$0.id] != nil }, by: \.kind)
         byID = Dictionary(seen.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -34,6 +37,18 @@ struct Shelves: Sendable {
         newest = n
         search = Search(seen)
         empty = c.isEmpty
+    }
+
+    private static let list = Bundle.main.url(forResource: "platforms", withExtension: "tsv").flatMap { try? Data(contentsOf: $0) }.map(PlatformList.init) ?? .none
+    /// A chosen group, or one of the source's groups within a platform: "movie:platform:Netflix|movie:12".
+    static func parts(_ id: String) -> (group: String, inside: String?) {
+        guard id.contains(":platform:"), let i = id.firstIndex(of: "|") else { return (id, nil) }
+        return (String(id[..<i]), String(id[id.index(after: i)...]))
+    }
+    func titles(_ id: String) -> [Entry]? {
+        let p = Self.parts(id)
+        guard let all = byGroup[p.group] else { return nil }
+        return p.inside.map { g in all.filter { $0.group == g } } ?? all
     }
 }
 
@@ -56,6 +71,9 @@ final class AppModel: ObservableObject {
 
     init() {
         if !UserDefaults.standard.bool(forKey: "begun") { Keychain.clear(); UserDefaults.standard.set(true, forKey: "begun") }
+        #if DEBUG
+        if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile) } // each walk starts from nothing
+        #endif
         sources = Disk.read([Source].self, sourcesFile) ?? []
         history = Disk.read(History.self, historyFile) ?? History()
         Playback.shared.onStopped = { [weak self] p, at, length in
