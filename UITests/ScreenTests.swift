@@ -15,7 +15,12 @@ final class ScreenTests: XCTestCase {
         app.tabBars.buttons["Movies"].tap()
         let film = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Big Buck Bunny'")).firstMatch
         XCTAssertTrue(film.waitForExistence(timeout: 20)); sleep(3); shot("4 movies")
-        film.tap(); XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10)); sleep(2); shot("5 movie")
+        app.buttons["Group: All movies"].tap()
+        let pin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pin '")).firstMatch
+        XCTAssertTrue(pin.waitForExistence(timeout: 10)); pin.tap(); sleep(1); shot("4b groups")
+        app.buttons["Close"].firstMatch.tap(); sleep(1); shot("4c pinned")
+        app.tabBars.buttons["Home"].tap(); sleep(2); shot("4d home pinned"); app.tabBars.buttons["Movies"].tap()
+        XCTAssertTrue(film.waitForExistence(timeout: 10)); film.tap(); XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10)); sleep(2); shot("5 movie")
         app.buttons["Play"].tap(); sleep(14); shot("5b playing")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(4); shot("5c playing wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.tap(); let close = app.buttons["Close"].firstMatch

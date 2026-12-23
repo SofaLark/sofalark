@@ -21,6 +21,8 @@ public struct History: Codable, Sendable, Equatable {
     public private(set) var done: Set<String> = []
     public private(set) var channels: [String] = []
     public private(set) var locked: Set<String> = []
+    /// Groups the viewer keeps at the top, first pinned first. Optional: files written before there were any must still be read.
+    public private(set) var pinned: [String]?
     public init() {}
 
     public static func key(_ source: UUID, _ id: String) -> String { source.uuidString + "/" + id }
@@ -36,6 +38,14 @@ public struct History: Codable, Sendable, Equatable {
         if locked.remove(k) == nil { locked.insert(k) }
     }
     public func isLocked(_ s: UUID, group: String) -> Bool { locked.contains(Self.key(s, group)) }
+
+    public mutating func togglePin(_ s: UUID, _ group: String) {
+        let k = Self.key(s, group)
+        var p = pinned ?? []
+        if let i = p.firstIndex(of: k) { p.remove(at: i) } else { p.append(k) }
+        pinned = p.isEmpty ? nil : p
+    }
+    public func isPinned(_ s: UUID, _ group: String) -> Bool { pinned?.contains(Self.key(s, group)) ?? false }
 
     public mutating func tunedIn(_ s: UUID, _ e: Entry) {
         let k = Self.key(s, e.id)
@@ -76,6 +86,8 @@ public struct History: Codable, Sendable, Equatable {
         places = places.filter { !$0.key.hasPrefix(p) }
         done = done.filter { !$0.hasPrefix(p) }
         locked = locked.filter { !$0.hasPrefix(p) }
+        pinned = pinned?.filter { !$0.hasPrefix(p) }
+        if pinned?.isEmpty == true { pinned = nil }
     }
 }
 

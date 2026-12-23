@@ -1,17 +1,24 @@
 import SofalarkCore
 import SwiftUI
 
-/// Remembers the chosen group of one page.
+/// The group a page shows: what is pinned first, then the platforms, then the source's own groups.
 struct GroupPick: View {
-    let groups: [SofalarkCore.Group]
+    @EnvironmentObject var model: AppModel
+    let kind: Kind
     let all: String
     @Binding var chosen: String
     @State private var open = false
     @State private var typed = ""
+
+    private var platforms: [SofalarkCore.Group] { model.shelves.platforms[kind] ?? [] }
+    private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
+    private var name: String { (platforms + groups).first { $0.id == chosen }?.name ?? all }
+    private func fits(_ g: SofalarkCore.Group) -> Bool { typed.isEmpty || g.name.localizedCaseInsensitiveContains(typed) }
+
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 6) {
-                Text(groups.first { $0.id == chosen }?.name ?? all).lineLimit(1)
+                Text(name).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.weight(.bold))
             }
             .font(.subheadline.weight(.semibold))
@@ -19,12 +26,14 @@ struct GroupPick: View {
             .background(Color.velvet, in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Group: \(groups.first { $0.id == chosen }?.name ?? all)")
+        .accessibilityLabel("Group: \(name)")
         .sheet(isPresented: $open) {
             NavigationStack {
                 List {
-                    if typed.isEmpty { row("", all) }
-                    ForEach(groups.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }) { row($0.id, $0.name) }
+                    if typed.isEmpty { choose("", all) }
+                    section("Pinned", model.pinned(kind))
+                    section("Platforms", platforms.filter { !model.isPinned($0) })
+                    section(platforms.isEmpty && model.pinned(kind).isEmpty ? "" : "Groups of this source", groups.filter { !model.isPinned($0) })
                 }
                 .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a group")
                 .navigationTitle("Groups").navigationBarTitleDisplayMode(.inline)
@@ -33,9 +42,70 @@ struct GroupPick: View {
             .presentationDetents([.medium, .large])
         }
     }
-    private func row(_ id: String, _ name: String) -> some View {
+
+    @ViewBuilder private func section(_ title: String, _ list: [SofalarkCore.Group]) -> some View {
+        let shown = list.filter(fits)
+        if !shown.isEmpty {
+            Section {
+                ForEach(shown) { g in
+                    HStack {
+                        choose(g.id, g.name)
+                        PinButton(group: g)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            } header: { Text(title) }
+        }
+    }
+    private func choose(_ id: String, _ name: String) -> some View {
         Button { chosen = id; typed = ""; open = false } label: {
-            HStack { Text(name).foregroundStyle(.white); Spacer(); if id == chosen { Image(systemName: "checkmark") } }
+            HStack {
+                Text(name).foregroundStyle(.white)
+                Spacer()
+                if id == chosen { Image(systemName: "checkmark").foregroundStyle(Color.lark) }
+            }
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+struct PinButton: View {
+    @EnvironmentObject var model: AppModel
+    let group: SofalarkCore.Group
+    var body: some View {
+        let on = model.isPinned(group)
+        Button { model.togglePin(group) } label: { Image(systemName: on ? "pin.fill" : "pin").frame(width: 44, height: 36) }
+            .foregroundStyle(on ? Color.lark : Color.quiet)
+            .accessibilityLabel(on ? "Unpin \(group.name)" : "Pin \(group.name)")
+    }
+}
+
+/// One tap to what is pinned and to the platforms. Not there when a source has neither.
+struct QuickGroups: View {
+    @EnvironmentObject var model: AppModel
+    let kind: Kind
+    @Binding var chosen: String
+    var body: some View {
+        let first = model.pinned(kind), list = first + (model.shelves.platforms[kind] ?? []).filter { !model.isPinned($0) }
+        if !list.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(list) { g in
+                        Button { chosen = chosen == g.id ? "" : g.id } label: {
+                            Text(g.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                .foregroundStyle(chosen == g.id ? Color.night : Color.white)
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background(chosen == g.id ? Color.lark : Color.panel, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(chosen == g.id ? .isSelected : [])
+                        .contextMenu {
+                            Button { model.togglePin(g) } label: { Label(model.isPinned(g) ? "Unpin" : "Pin", systemImage: model.isPinned(g) ? "pin.slash" : "pin") }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
         }
     }
 }
@@ -47,7 +117,7 @@ struct LiveView: View {
 
     private var groups: [SofalarkCore.Group] { model.shelves.groups[.live] ?? [] }
     private var channels: [Entry] {
-        if let c = model.shelves.byGroup[group], groups.contains(where: { $0.id == group }) { return c }
+        if let c = model.shelves.byGroup[group] { return c }
         return groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
     }
 
@@ -59,8 +129,13 @@ struct LiveView: View {
             } else {
                 TimelineView(.periodic(from: .now, by: 60)) { t in
                     List {
-                        GroupPick(groups: groups, all: "All channels", chosen: $group)
+                        GroupPick(kind: .live, all: "All channels", chosen: $group)
                             .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        if !model.pinned(.live).isEmpty {
+                            QuickGroups(kind: .live, chosen: $group)
+                                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
+                                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        }
                         ForEach(channels) { c in
                             ChannelRow(entry: c, now: model.guide.now(c, at: t.date), next: model.guide.next(c, at: t.date), at: t.date) { guide = c }
                                 .listRowBackground(Color.clear)

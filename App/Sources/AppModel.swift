@@ -4,6 +4,8 @@ import SwiftUI
 /// A catalogue sorted for showing. Made away from the main thread: there can be tens of thousands of titles.
 struct Shelves: Sendable {
     let groups: [Kind: [SofalarkCore.Group]]
+    /// Netflix, Disney+ and so on, put together from the source's own groups. Their titles are in `byGroup` as well.
+    let platforms: [Kind: [SofalarkCore.Group]]
     let byGroup: [String: [Entry]]
     let byID: [String: Entry]
     let newest: [Kind: [Entry]]
@@ -15,6 +17,13 @@ struct Shelves: Sendable {
         let seen = hidden.isEmpty ? c.entries : c.entries.filter { !hidden.contains($0.group) }
         var by: [String: [Entry]] = [:]
         for e in seen { by[e.group, default: []].append(e) }
+        var made: [SofalarkCore.Group] = []
+        for p in Platforms.shelves(c.groups) {
+            var once = Set<String>()
+            let titles = p.of.flatMap { by[$0] ?? [] }.filter { once.insert($0.id).inserted }
+            if !titles.isEmpty { by[p.shelf.id] = titles; made.append(p.shelf) }
+        }
+        platforms = Dictionary(grouping: made, by: \.kind)
         byGroup = by
         groups = Dictionary(grouping: c.groups.filter { by[$0.id] != nil }, by: \.kind)
         byID = Dictionary(seen.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -266,6 +275,15 @@ final class AppModel: ObservableObject {
     }
     var watching: [History.Watched] { history.watched.filter { $0.source == current?.id && shelves.byID[$0.entry.id] != nil } }
     func forget(_ w: History.Watched) { history.forget(w) }
+
+    func isPinned(_ g: SofalarkCore.Group) -> Bool { current.map { history.isPinned($0.id, g.id) } ?? false }
+    func togglePin(_ g: SofalarkCore.Group) { if let s = current { history.togglePin(s.id, g.id) } }
+    /// In the order they were pinned. A group that is locked or gone isn't there.
+    func pinned(_ kind: Kind) -> [SofalarkCore.Group] {
+        guard let s = current, let all = history.pinned else { return [] }
+        let p = s.id.uuidString + "/", here = (shelves.platforms[kind] ?? []) + (shelves.groups[kind] ?? [])
+        return all.compactMap { k in k.hasPrefix(p) ? here.first { $0.id == k.dropFirst(p.count) } : nil }
+    }
 
     var allGroups: [SofalarkCore.Group] { catalogue.groups }
     func isLocked(_ g: SofalarkCore.Group) -> Bool { current.map { history.isLocked($0.id, group: g.id) } ?? false }

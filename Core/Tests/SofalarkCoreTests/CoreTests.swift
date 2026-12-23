@@ -345,3 +345,27 @@ final class StreamsTests: XCTestCase {
         if let p = ProcessInfo.processInfo.environment["TS_FILE"], let d = FileManager.default.contents(atPath: p) { print("TS", LiveRelay.streams(d)) }
     }
 }
+
+final class PlatformsTests: XCTestCase {
+    func testNames() {
+        for (g, n) in ["EN | NETFLIX KIDS 4K": "Netflix", "NF - Drama": "Netflix", "Disney Plus": "Disney+", "|EN| DISNEY+ MOVIES": "Disney+", "D+ Kids 4K": "Disney+", "EN - Amazon Prime": "Prime Video",
+                       "Prime Video": "Prime Video", "PRIME SERIES": "Prime Video", "Apple TV+": "Apple TV+", "APPLE TV PLUS": "Apple TV+", "EN | HBO MAX": "HBO Max", "MAX ORIGINALS": "HBO Max",
+                       "Paramount +": "Paramount+", "FR ┃ PARAMOUNT+": "Paramount+", "HULU": "Hulu", "Peacock TV": "Peacock", "Crave": "Crave"] { XCTAssertEqual(Platforms.name(g), n, g) }
+        for g in ["EN | Action", "Disney Classics", "Prime Time Crime", "Mad Max Collection", "IMAX", "Discovery", "Paramount Pictures", "Info nf", "Apple Orchard", "", "Cinemax"] { XCTAssertNil(Platforms.name(g), g) }
+        for (g, l) in ["EN | Netflix": "EN", "|FR| Netflix": "FR", "EN Netflix": "", "NF - Drama": "", "VOD - Netflix": "", "Netflix": "", "4K | Netflix": "", "HBO - EN": ""] { XCTAssertEqual(Platforms.language(g), l, g) }
+    }
+    func testShelves() {
+        func g(_ i: Int, _ n: String, _ k: Kind = .movie) -> Group { Group(id: "\(k.rawValue):\(i)", name: n, kind: k) }
+        let one = Platforms.shelves([g(1, "EN | Action"), g(2, "EN | Disney+"), g(3, "EN | Netflix Drama"), g(4, "EN | Netflix Kids"), g(5, "Netflix News", .live), g(6, "EN | Netflix", .series)])
+        XCTAssertEqual(one.map(\.shelf.name), ["Netflix", "Disney+", "Netflix"]); XCTAssertEqual(one.map(\.of), [["movie:3", "movie:4"], ["movie:2"], ["series:6"]])
+        let two = Platforms.shelves([g(1, "EN | Netflix"), g(2, "DE | Netflix"), g(3, "DE | Netflix 4K")])
+        XCTAssertEqual(two.map(\.shelf.name), ["Netflix EN", "Netflix DE"]); XCTAssertEqual(Set(two.map(\.shelf.id)).count, 2)
+    }
+    func testPins() throws {
+        let s = UUID(); var h = History()
+        let old = try JSONEncoder().encode(h); XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("pinned")); XCTAssertEqual(try JSONDecoder().decode(History.self, from: old), h)
+        h.togglePin(s, "movie:2"); h.togglePin(s, "movie:1"); XCTAssertTrue(h.isPinned(s, "movie:2")); XCTAssertFalse(h.isPinned(UUID(), "movie:2"))
+        XCTAssertEqual(try JSONDecoder().decode(History.self, from: JSONEncoder().encode(h)), h)
+        h.togglePin(s, "movie:2"); XCTAssertEqual(h.pinned, [s.uuidString + "/movie:1"]); h.forget(source: s); XCTAssertEqual(h, History())
+    }
+}

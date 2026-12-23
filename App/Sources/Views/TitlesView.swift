@@ -15,7 +15,7 @@ struct PosterView: View {
 
     private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
     private var titles: [Entry] {
-        let list = groups.contains { $0.id == group } ? model.shelves.byGroup[group] ?? [] : groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
+        let list = model.shelves.byGroup[group] ?? groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
         switch order {
         case "name": return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case "new": return list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
@@ -31,7 +31,7 @@ struct PosterView: View {
                 else { EmptyPlace(title: kind == .movie ? "No movies" : "No series", text: model.problem ?? "This source has no \(kind == .movie ? "movies" : "series").") }
             } else {
                 HStack {
-                    GroupPick(groups: groups, all: kind == .movie ? "All movies" : "All series", chosen: $group)
+                    GroupPick(kind: kind, all: kind == .movie ? "All movies" : "All series", chosen: $group)
                     Spacer()
                     Menu {
                         Picker("Order", selection: $order) {
@@ -41,6 +41,7 @@ struct PosterView: View {
                     .accessibilityLabel("Order")
                 }
                 .padding(.horizontal, 16)
+                QuickGroups(kind: kind, chosen: $group)
                 Titles(entries: titles)
             }
         }

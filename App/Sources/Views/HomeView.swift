@@ -18,6 +18,9 @@ struct HomeView: View {
                 if !channels.isEmpty { Shelf("Your channels") { ForEach(channels) { ChannelCard(entry: $0) } } }
                 let favourites = model.favourites([.movie, .series])
                 if !favourites.isEmpty { Shelf("Favourites") { posters(favourites) } }
+                ForEach(model.pinned(.live)) { g in Shelf(g.name) { ForEach(some(g)) { ChannelCard(entry: $0) } } }
+                ForEach(model.pinned(.movie)) { g in Shelf(g.name + ": movies") { posters(some(g)) } }
+                ForEach(model.pinned(.series)) { g in Shelf(g.name + ": series") { posters(some(g)) } }
                 if let m = model.shelves.newest[.movie], !m.isEmpty { Shelf("New movies") { posters(m) } }
                 if let s = model.shelves.newest[.series], !s.isEmpty { Shelf("New episodes") { posters(s) } }
 
@@ -46,6 +49,7 @@ struct HomeView: View {
         }
     }
 
+    private func some(_ g: SofalarkCore.Group) -> [Entry] { Array((model.shelves.byGroup[g.id] ?? []).prefix(30)) }
     private func posters(_ e: [Entry]) -> some View {
         ForEach(e) { x in
             NavigationLink(value: x) { Poster(entry: x).frame(width: 112) }.buttonStyle(.plain)
