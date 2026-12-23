@@ -1,19 +1,28 @@
 import Foundation
 import Network
+import SofalarkCore
 
 struct HttpResponse {
     var status: Int
     var contentType: String
     var body: Data
+    var contentRange: String?
     static func text(_ status: Int, _ s: String) -> HttpResponse { HttpResponse(status: status, contentType: "text/plain; charset=utf-8", body: Data(s.utf8)) }
 }
 
-/// Hands the pieces of the .mkv being watched to Apple's player, and only those (/hls/<random id>/…). It listens on this phone
+/// Hands the pieces of the .mkv being watched to Apple's player, or a live channel to the TV, and only those (/hls/<random id>/…). It listens on this phone
 /// alone; for a TV (AirPlay), which fetches the film itself, a second listener opens on the Wi-Fi.
 final class FilmServer {
     static let shared = FilmServer()
     private var own: NWListener?, wifi: NWListener?
     private let queue = DispatchQueue(label: "sofalark.films", attributes: .concurrent)
+    private let lock = NSLock()
+    private var relay: LiveRelay?
+    /// The live channel a TV may fetch from here.
+    var live: LiveRelay? {
+        get { lock.lock(); defer { lock.unlock() }; return relay }
+        set { lock.lock(); let old = relay; relay = newValue; lock.unlock(); if old !== newValue { old?.close() } }
+    }
 
     /// Calls back on the main queue with the address to use, nil when it can't listen.
     func start(forTV: Bool, ready: @escaping (String?) -> Void) {
@@ -48,7 +57,7 @@ final class FilmServer {
     }
 
     /// Nothing is playing: stop listening.
-    func stop() { own?.cancel(); wifi?.cancel(); own = nil; wifi = nil }
+    func stop() { live = nil; own?.cancel(); wifi?.cancel(); own = nil; wifi = nil }
 
     static func wifiAddress() -> String? {
         var list: UnsafeMutablePointer<ifaddrs>?
@@ -69,16 +78,28 @@ final class FilmServer {
             var buf = so
             if let d = data { buf.append(d) }
             if let r = buf.range(of: Data("\r\n\r\n".utf8)) {
-                let first = String(decoding: buf[buf.startIndex..<r.lowerBound], as: UTF8.self).split(separator: " ", maxSplits: 2)
-                guard first.count >= 2, first[0] == "GET", first[1].hasPrefix("/hls/") else { Self.send(c, .text(404, "not here")); return }
-                MkvHub.shared.handle(String(first[1].prefix { $0 != "?" })) { Self.send(c, $0) }
+                let lines = String(decoding: buf[buf.startIndex..<r.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+                let first = lines[0].split(separator: " ")
+                guard first.count >= 2, first[0] == "GET" || first[0] == "HEAD", first[1].hasPrefix("/hls/") else { Self.send(c, .text(404, "not here")); return }
+                let path = String(first[1].prefix { $0 != "?" }), onlyHead = first[0] == "HEAD"
+                let parts = path.split(separator: "/").map(String.init) // hls, id, name
+                if let l = self?.live, parts.count == 3, parts[1] == l.id {
+                    let range = lines.first { $0.lowercased().hasPrefix("range:") }.map { $0.dropFirst(6).trimmingCharacters(in: .whitespaces) }
+                    l.handle(parts[2], range: range) { a in
+                        Self.send(c, HttpResponse(status: a.status, contentType: a.type, body: a.body, contentRange: a.contentRange), onlyHead: onlyHead)
+                    }
+                    return
+                }
+                MkvHub.shared.handle(path) { Self.send(c, $0, onlyHead: onlyHead) }
             } else if error != nil || end || buf.count > 32 * 1024 { c.cancel() } else { self?.receive(c, buf) }
         }
     }
 
-    private static func send(_ c: NWConnection, _ r: HttpResponse) {
-        var out = Data("HTTP/1.1 \(r.status) \(r.status == 200 ? "OK" : "Error")\r\nContent-Type: \(r.contentType)\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n\r\n".utf8)
-        out.append(r.body)
+    private static func send(_ c: NWConnection, _ r: HttpResponse, onlyHead: Bool = false) {
+        let range = r.contentRange.map { "Content-Range: \($0)\r\n" } ?? ""
+        let word = r.status == 200 ? "OK" : r.status == 206 ? "Partial Content" : "Error"
+        var out = Data("HTTP/1.1 \(r.status) \(word)\r\nContent-Type: \(r.contentType)\r\nContent-Length: \(r.body.count)\r\n\(range)Connection: close\r\n\r\n".utf8)
+        if !onlyHead { out.append(r.body) }
         c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
     }
 }

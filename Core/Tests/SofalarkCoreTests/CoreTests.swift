@@ -1,5 +1,8 @@
 import MkvHLS
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import SofalarkCore
 
 final class Answers: Fetcher, @unchecked Sendable {
@@ -258,5 +261,75 @@ final class SeatsTests: XCTestCase {
         a.s.checkIn(now: t + 90_000); XCTAssertEqual(a.s.devices[0].seen, t + 90_000); XCTAssertEqual(a.s.devices[0].added, t)
         a.s.remove("a"); XCTAssertEqual(a.s.state, .removed); XCTAssertTrue(a.s.devices.isEmpty)
         c.d = [:]; a.s.changed(keys: [], account: true, now: t + 5); XCTAssertEqual(a.s.state, .active)
+    }
+}
+
+final class LiveRelayTests: XCTestCase {
+    /// A server that sends the channel on to another address, wants the app's own name, and turns away the first `busy` requests.
+    final class Server {
+        var busy = 0, asked: [String] = []
+        let lock = NSLock()
+        func fetch(_ r: URLRequest, _ done: @escaping (Data?, HTTPURLResponse?) -> Void) {
+            lock.lock(); defer { lock.unlock() }
+            let u = r.url!.absoluteString; asked.append(u)
+            func say(_ s: Int, _ b: Data, _ at: String? = nil, _ h: [String: String] = [:]) { done(b, HTTPURLResponse(url: URL(string: at ?? u)!, statusCode: s, httpVersion: nil, headerFields: h)) }
+            guard r.value(forHTTPHeaderField: "User-Agent") == "App/1" else { say(403, Data()); return }
+            if busy > 0 { busy -= 1; say(407, Data()); return }
+            switch u {
+            case "http://front.test/live/me/secret/7.m3u8", "http://edge.test/hls/7.m3u8?token=abc":
+                say(200, Data("#EXTM3U\r\n#EXT-X-VERSION:3\r\n#EXT-X-TARGETDURATION:10\r\n#EXT-X-MEDIA-SEQUENCE:41\r\n#EXT-X-KEY:METHOD=AES-128,URI=\"/k?id=1\",IV=0x01\r\n#EXTINF:10.0,\r\n/hls/abc/7_41.ts\r\n#EXTINF:10.0,\r\nhttp://cdn.test/7_42.ts?x=1\r\n".utf8), "http://edge.test/hls/7.m3u8?token=abc")
+            case "http://edge.test/hls/abc/7_41.ts":
+                if let g = r.value(forHTTPHeaderField: "Range") { say(206, Data([0x47, 1]), nil, ["Content-Range": "bytes 0-1/189"]); XCTAssertEqual(g, "bytes=0-1") }
+                else { say(200, Data([0x47]) + Data(count: 188)) }
+            case "http://edge.test/k?id=1": say(200, Data(count: 16))
+            default: say(404, Data())
+            }
+        }
+    }
+    func get(_ r: LiveRelay, _ n: String, range: String? = nil) -> LiveRelay.Answer {
+        let e = expectation(description: n); var a: LiveRelay.Answer!
+        r.handle(n, range: range) { a = $0; e.fulfill() }
+        wait(for: [e], timeout: 5); return a
+    }
+
+    func testThroughThePhone() {
+        let s = Server(), r = LiveRelay(url: URL(string: "http://front.test/live/me/secret/7.m3u8")!, agent: "App/1", pause: 0.01, fetch: s.fetch)
+        s.busy = 2 // the phone's own connection still counts
+        let list = get(r, LiveRelay.first)
+        XCTAssertEqual(list.status, 200); XCTAssertEqual(list.type, "application/vnd.apple.mpegurl"); XCTAssertEqual(r.trouble, 407)
+        let t = String(decoding: list.body, as: UTF8.self)
+        XCTAssertEqual(t, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:41\n#EXT-X-KEY:METHOD=AES-128,URI=\"s1.ts\",IV=0x01\n#EXTINF:10.0,\ns2.ts\n#EXTINF:10.0,\ns3.ts\n")
+        for secret in ["secret", "token", "test"] { XCTAssertFalse(t.contains(secret)) }
+        let seg = get(r, "s2.ts"); XCTAssertEqual(seg.type, "video/mp2t"); XCTAssertEqual(seg.body.count, 189)
+        let n = s.asked.count; XCTAssertEqual(get(r, "s2.ts"), seg); XCTAssertEqual(s.asked.count, n) // not fetched twice
+        let part = get(r, "s2.ts", range: "bytes=0-1"); XCTAssertEqual(part.status, 206); XCTAssertEqual(part.contentRange, "bytes 0-1/189")
+        XCTAssertEqual(get(r, "s1.ts").type, "application/octet-stream")
+        XCTAssertEqual(String(decoding: get(r, LiveRelay.first).body, as: UTF8.self), t) // same names after a refresh
+        XCTAssertEqual(s.asked.last, "http://edge.test/hls/7.m3u8?token=abc")
+        XCTAssertEqual(get(r, "s9.ts").status, 404); XCTAssertEqual(get(r, "../x").status, 404)
+        r.close(); XCTAssertEqual(get(r, "s2.ts").status, 404)
+    }
+    func testGivesUp() {
+        let s = Server(), r = LiveRelay(url: URL(string: "http://front.test/live/me/secret/7.m3u8")!, agent: "App/1", pause: 0.01, fetch: s.fetch)
+        s.busy = 99; XCTAssertEqual(get(r, LiveRelay.first).status, 407); XCTAssertEqual(s.asked.count, 4)
+        let dead = LiveRelay(url: URL(string: "http://x.test/a.m3u8")!, agent: "a", pause: 0.01) { _, d in d(nil, nil) }
+        XCTAssertEqual(get(dead, LiveRelay.first).status, 502); XCTAssertEqual(dead.trouble, -1)
+    }
+    func testTheOtherAddressRunsOut() {
+        var edge = true, asked: [String] = []
+        let r = LiveRelay(url: URL(string: "http://f.test/a.m3u8")!, agent: "a", pause: 0.01) { q, d in
+            let u = q.url!.absoluteString; asked.append(u)
+            if u.contains("edge1"), !edge { d(Data(), HTTPURLResponse(url: q.url!, statusCode: 404, httpVersion: nil, headerFields: nil)); return }
+            d(Data("#EXTM3U\n#EXTINF:1,\nx.ts\n".utf8), HTTPURLResponse(url: URL(string: edge ? "http://edge1.test/a.m3u8" : "http://edge2.test/a.m3u8")!, statusCode: 200, httpVersion: nil, headerFields: nil))
+        }
+        XCTAssertEqual(get(r, LiveRelay.first).status, 200); edge = false
+        XCTAssertEqual(get(r, LiveRelay.first).status, 200); XCTAssertEqual(asked, ["http://f.test/a.m3u8", "http://edge1.test/a.m3u8", "http://f.test/a.m3u8"])
+    }
+    func testVariants() {
+        let t = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"a/en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhd/index\n#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://k\"\n"
+        var seen: [String] = []
+        let o = LiveRelay.rewrite(t, base: URL(string: "https://h.test/c/m.m3u8")!) { seen.append("\($0.absoluteString) \($1)"); return "n\(seen.count)" }
+        XCTAssertEqual(seen, ["https://h.test/c/a/en.m3u8 true", "https://h.test/c/hd/index true"])
+        XCTAssertEqual(o, "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"n1\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nn2\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://k\"\n")
     }
 }

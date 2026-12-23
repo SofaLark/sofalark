@@ -35,6 +35,12 @@ final class Playback: NSObject, ObservableObject {
     private var queue: [Playable] = []
     private var mkv: MkvStream?
     private var mkvForTV = false
+    /// How a live channel gets to where it is watched, in the order they are tried when a TV is chosen.
+    enum Way: Int { case here, relay, direct, refused }
+    private var way = Way.here
+    private var liveToTV = false
+    private var refusals: [String] = []
+    private var liveTries = 0
     private var inWindow = false
     private var watch: NSKeyValueObservation?
     private var watches: [NSKeyValueObservation] = []
@@ -169,6 +175,7 @@ final class Playback: NSObject, ObservableObject {
         item = p
         controller?.showLoading(p.title)
         if let m = mkv { MkvHub.shared.remove(m); mkv = nil }
+        FilmServer.shared.live = nil
         let agent = p.entry.agent ?? Self.agent
         if p.ending == "mkv" {
             let m = MkvStream(url: p.url, agent: agent)
@@ -186,7 +193,7 @@ final class Playback: NSObject, ObservableObject {
             return
         }
         player?.allowsExternalPlayback = true
-        if p.live { start(Self.make(p.url, agent), p, from: 0); return }
+        if p.live { startLive(p); return }
         // Apple's player asks for a film in many small requests and would go through a slow redirect each time: follow it once.
         Redirect.follow(p.url, agent: agent) { [weak self] direct in
             guard let self = self, self.item == p, self.player != nil else { return }
@@ -212,8 +219,89 @@ final class Playback: NSObject, ObservableObject {
         }
     }
 
+    // MARK: live channels
+
+    static let liveSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 15; c.timeoutIntervalForResource = 60
+        return URLSession(configuration: c)
+    }()
+    static func relay(_ p: Playable) -> LiveRelay {
+        LiveRelay(url: p.url, agent: p.entry.agent ?? agent) { r, done in
+            liveSession.dataTask(with: r) { d, a, _ in done(d, a as? HTTPURLResponse) }.resume()
+        }
+    }
+
+    /// From the beginning: on the phone, or on the TV that is chosen.
+    private func startLive(_ p: Playable) {
+        liveToTV = Self.toTV
+        refusals = []; liveTries = 0
+        // Only HLS can be handed on in pieces. Anything else the TV has to fetch by itself.
+        let hls = p.url.path.lowercased().hasSuffix(".m3u8")
+        go(!liveToTV ? .here : hls ? .relay : .direct, p)
+    }
+
+    private func go(_ w: Way, _ p: Playable) {
+        way = w
+        FilmServer.shared.live = nil
+        let agent = p.entry.agent ?? Self.agent
+        guard w == .relay else {
+            // Not before the phone is ready to hand it on: a TV that is chosen meanwhile would fetch the channel by itself.
+            player?.allowsExternalPlayback = w == .direct
+            start(Self.make(p.url, agent), p, from: 0)
+            if w == .direct { giveTime(p) }
+            return
+        }
+        FilmServer.shared.start(forTV: true) { [weak self] base in
+            guard let self = self, self.item == p, self.player != nil, self.way == .relay else { return }
+            let r = Self.relay(p)
+            guard let base = base, !base.contains("127.0.0.1"), let url = URL(string: "\(base)/hls/\(r.id)/\(LiveRelay.first)") else { self.go(.direct, p); return }
+            FilmServer.shared.live = r
+            self.player?.allowsExternalPlayback = true
+            self.start(AVPlayerItem(url: url), p, from: 0)
+            self.giveTime(p)
+        }
+    }
+
+    /// Some TVs say nothing at all when they can't play something.
+    private func giveTime(_ p: Playable) {
+        let i = player?.currentItem, w = way
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self = self, let i = i, self.player?.currentItem === i, self.item == p, self.way == w, i.status == .unknown else { return }
+            self.liveFailed(p, "no answer")
+        }
+    }
+
+    /// The next way, if there is one. False: nothing left to try.
+    @discardableResult
+    private func liveFailed(_ p: Playable, _ why: String) -> Bool {
+        let seen = FilmServer.shared.live?.trouble ?? 0
+        switch way {
+        case .relay:
+            refusals.append("1: \(why)" + (seen == 0 ? "" : ", server \(seen)"))
+            go(.direct, p)
+        case .direct:
+            refusals.append("2: \(why)")
+            go(.refused, p)
+            controller?.note("Your TV didn't take this channel, so it plays here. To see it on the TV, open Control Centre and use Screen Mirroring.\n\n(\(refusals.joined(separator: "; ")))", for: 15)
+        case .here, .refused: // the server may still count the connection to the TV
+            guard liveTries < 2 else { return false }
+            liveTries += 1
+            let w = way
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self = self, self.item == p, self.loaded == p, self.player != nil, self.way == w else { return }
+                self.go(w, p)
+            }
+        }
+        return true
+    }
+
     private func routeChanged() {
         refreshBar()
+        if let p = loaded, p.live {
+            if Self.toTV != liveToTV { startLive(p) }
+            return
+        }
         guard let m = mkv, let p = loaded, let i = player?.currentItem, i.status == .readyToPlay, Self.toTV != mkvForTV else { return }
         let at = i.currentTime().seconds
         startMkv(m, p, from: at.isFinite ? at : 0)
@@ -232,6 +320,7 @@ final class Playback: NSObject, ObservableObject {
                         self.start(Self.make(url, p.entry.agent ?? Self.agent), p, from: at.isFinite ? at : seconds)
                         return
                     }
+                    if p.live, self.liveFailed(p, Self.reason(i)) { return }
                     self.fail((p.live ? "This channel isn't playing right now." : "This video couldn't be played.") + "\n\n" + Self.reason(i))
                 } else if i.status == .readyToPlay, !ready {
                     ready = true
@@ -371,7 +460,7 @@ final class PlayerController: AVPlayerViewController {
     }
     func hideLoading() { cover?.removeFromSuperview(); cover = nil }
 
-    func note(_ text: String) {
+    func note(_ text: String, for seconds: Double = 7) {
         let l = UILabel()
         l.text = text; l.numberOfLines = 0; l.textAlignment = .center; l.textColor = .white
         l.font = .preferredFont(forTextStyle: .footnote)
@@ -384,7 +473,7 @@ final class PlayerController: AVPlayerViewController {
             l.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             l.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
         ])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { l.removeFromSuperview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { l.removeFromSuperview() }
     }
 }
 

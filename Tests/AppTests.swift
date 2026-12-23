@@ -32,6 +32,33 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// The way a live channel takes to a TV: over the Wi-Fi address of this phone, from a server that only talks to the app.
+    func testLiveThroughThePhone() async throws {
+        let p = Playable(url: URL(string: "http://127.0.0.1:8099/live/me/secret/7.m3u8")!, title: "7", source: UUID(), entry: Entry(id: "l:7", kind: .live, title: "7", group: "g"))
+        // By itself, the way a TV asks: turned away.
+        let (_, bare) = try await URLSession.shared.data(from: p.url)
+        XCTAssertEqual((bare as? HTTPURLResponse)?.statusCode, 407)
+        let r = Playback.relay(p)
+        FilmServer.shared.live = r
+        defer { FilmServer.shared.stop() }
+        let base: String? = await withCheckedContinuation { c in FilmServer.shared.start(forTV: true) { c.resume(returning: $0) } }
+        let b = try XCTUnwrap(base); print("DEMO live over \(b.contains("127.0.0.1") ? "this device only" : "Wi-Fi")")
+        let item = AVPlayerItem(url: URL(string: "\(b)/hls/\(r.id)/\(LiveRelay.first)")!), player = AVPlayer(playerItem: item)
+        player.play()
+        let asked = Date()
+        try await wait(40, "live") { item.status == .failed || (item.status == .readyToPlay && player.currentTime().seconds > 0 && player.timeControlStatus == .playing) }
+        let at = player.currentTime().seconds
+        try await wait(20, "live goes on") { player.currentTime().seconds > at + 6 }
+        print("DEMO live plays after \(Date().timeIntervalSince(asked)) s, \(item.presentationSize), \(Playback.reason(item)), server \(r.trouble)")
+        XCTAssertEqual(item.status, .readyToPlay)
+        player.pause()
+        // and on the phone itself, in the app
+        Playback.shared.play(p)
+        try await wait(40, "live on the phone") { (Playback.shared.position ?? 0) > 0 }
+        Playback.shared.stop()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+    }
+
     func testDemo() async throws {
         let m = AppModel()
         m.sources.forEach(m.remove)

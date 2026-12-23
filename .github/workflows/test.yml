@@ -37,6 +37,7 @@ jobs:
           ffmpeg $SRC -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=60 -c:a eac3 -b:a 192k h265_eac3.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 50 -c:a aac h264_aac.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a aac -movflags +faststart plain.mp4
+          ffmpeg $SRC -c:v libx264 -preset veryfast -r 25 -g 100 -keyint_min 100 -sc_threshold 0 -c:a aac -f segment -segment_time 4 -segment_format mpegts live%02d.ts; ls
       - uses: actions/upload-artifact@v4
         with: { name: films, path: media, retention-days: 1 }
 
@@ -58,7 +59,9 @@ jobs:
           python3 Tests/server.py media & 
           # signed for this Mac only ("-"): an unsigned app has no Keychain
           set +e
-          xcodebuild test -project Sofalark.xcodeproj -scheme Sofalark -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+          # MACTEST may name single tests after its first line, to save time: SofalarkTests/AppTests/testX
+          ONLY="$(tail -n +2 MACTEST | sed 's/^/-only-testing:/' | tr '\n' ' ')"
+          xcodebuild test $ONLY -project Sofalark.xcodeproj -scheme Sofalark -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/r.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > "$RUNNER_TEMP/x.log" 2>&1
           STATUS=$?
           grep -E "error:|FILM |DEMO |Test Case.*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" "$RUNNER_TEMP/x.log" | sort -u | head -80
