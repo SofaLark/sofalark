@@ -36,7 +36,8 @@ final class AppTests: XCTestCase {
     func testLiveThroughThePhone() async throws {
         let p = Playable(url: URL(string: "http://127.0.0.1:8099/live/me/secret/7.m3u8")!, title: "7", source: UUID(), entry: Entry(id: "l:7", kind: .live, title: "7", group: "g"))
         // By itself, the way a TV asks: turned away.
-        let (_, bare) = try await URLSession.shared.data(from: p.url)
+        var tv = URLRequest(url: p.url); tv.setValue("AppleCoreMedia/1.0", forHTTPHeaderField: "User-Agent")
+        let (_, bare) = try await URLSession.shared.data(for: tv)
         XCTAssertEqual((bare as? HTTPURLResponse)?.statusCode, 407)
         let r = Playback.relay(p)
         FilmServer.shared.live = r
