@@ -24,7 +24,7 @@ Sofalark comes with no channels, playlists or subscriptions. Only add sources yo
 The films in the pictures are Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.
 
 ## Notes for the reviewer
-Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. It contains no channels and we offer none.
+Sofalark is a player for sources people add themselves, like a podcast or RSS app for video. The app contains no channels, playlists or subscriptions, and sells none.
 To try it, tap "Try it with free films" on the first screen: four open films by the Blender Foundation (Creative Commons Attribution) and Apple's own HLS sample stream. No login is needed.
 The app allows http because people add their own servers, many of them at home, without https.
 Movies and series in the viewer's own source are also shown sorted by the platform they were made for (for example "Netflix"). This comes from the source's own group names and from a list of facts from Wikidata inside the app. It is a way of sorting only: the app isn't affiliated with these platforms, shows no logos, and adds no content or links to them.
