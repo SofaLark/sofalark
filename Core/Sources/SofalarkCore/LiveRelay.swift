@@ -31,6 +31,13 @@ public final class LiveRelay {
     /// The server's last refusal (a status, -1 for no answer), 0 when there was none.
     public var trouble: Int { lock.lock(); defer { lock.unlock() }; return lastTrouble }
 
+    private var lists = 0, pieces = 0, format = ""
+    /// How far the TV got, for the note when it refuses a channel: no address, no name.
+    public var story: String {
+        lock.lock(); defer { lock.unlock() }
+        return "list \(lists), pieces \(pieces)" + (format.isEmpty ? "" : ", " + format) + (lastTrouble == 0 ? "" : ", server \(lastTrouble)")
+    }
+
     public init(url: URL, agent: String, pause: Double = 1.2, fetch: @escaping Fetch) {
         start = url; self.agent = agent; self.pause = pause; self.fetch = fetch
     }
@@ -74,12 +81,17 @@ public final class LiveRelay {
             if Self.isPlaylist(body) {
                 self.lock.lock()
                 if name == Self.first { self.settled = from }
+                self.lists += 1
                 let text = Self.rewrite(String(decoding: body, as: UTF8.self), base: from) { self.name(for: $0, playlist: $1) }
                 self.lock.unlock()
                 done(Answer(status: 200, type: "application/vnd.apple.mpegurl", contentRange: nil, body: Data(text.utf8)))
                 return
             }
             let a = Answer(status: status, type: Self.type(name, body), contentRange: response?.value(forHTTPHeaderField: "Content-Range"), body: body)
+            self.lock.lock()
+            self.pieces += 1
+            if self.format.isEmpty { self.format = Self.streams(body) }
+            self.lock.unlock()
             if status == 200 {
                 self.lock.lock()
                 self.kept.append((name, a)); if self.kept.count > 3 { self.kept.removeFirst() }
@@ -100,6 +112,44 @@ public final class LiveRelay {
         if !playlist { order.append(n) }
         if order.count > 600, let u = addresses.removeValue(forKey: order.removeFirst()) { names[u] = nil }
         return n
+    }
+
+    /// What a piece of MPEG-TS holds, from its own table of contents: "h264+aac". Empty when it isn't one.
+    static func streams(_ d: Data) -> String {
+        let b = [UInt8](d.prefix(188 * 400))
+        guard b.count >= 188, b[0] == 0x47 else { return "" }
+        var table = -1
+        for p in stride(from: 0, to: b.count - 187, by: 188) where b[p] == 0x47 && b[p + 1] & 0x40 != 0 && b[p + 3] & 0x10 != 0 {
+            let pid = Int(b[p + 1] & 0x1F) << 8 | Int(b[p + 2])
+            guard pid == 0 || pid == table else { continue }
+            var i = p + 4
+            if b[p + 3] & 0x20 != 0 { i += 1 + Int(b[i]) }
+            guard i < p + 187 else { continue }
+            i += 1 + Int(b[i])
+            guard i + 12 < p + 188 else { continue }
+            let end = min(p + 188, i + 3 + (Int(b[i + 1] & 0x0F) << 8 | Int(b[i + 2])) - 4)
+            if pid == 0 {
+                var e = i + 8
+                while e + 4 <= end { if b[e] != 0 || b[e + 1] != 0 { table = Int(b[e + 2] & 0x1F) << 8 | Int(b[e + 3]); break }; e += 4 }
+            } else {
+                var e = i + 12 + (Int(b[i + 10] & 0x0F) << 8 | Int(b[i + 11])), found: [String] = []
+                while e + 5 <= end {
+                    switch b[e] {
+                    case 0x1B: found.append("h264")
+                    case 0x24: found.append("h265")
+                    case 0x01, 0x02: found.append("mpeg2")
+                    case 0x03, 0x04: found.append("mp2")
+                    case 0x0F, 0x11: found.append("aac")
+                    case 0x81: found.append("ac3")
+                    case 0x87: found.append("eac3")
+                    default: found.append(String(format: "x%02x", b[e]))
+                    }
+                    e += 5 + (Int(b[e + 3] & 0x0F) << 8 | Int(b[e + 4]))
+                }
+                return found.joined(separator: "+")
+            }
+        }
+        return ""
     }
 
     static func isPlaylist(_ d: Data) -> Bool {

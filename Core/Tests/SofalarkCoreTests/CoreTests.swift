@@ -333,3 +333,15 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertEqual(o, "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"n1\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nn2\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://k\"\n")
     }
 }
+
+final class StreamsTests: XCTestCase {
+    func testTableOfContents() {
+        func packet(_ pid: Int, _ s: [UInt8]) -> Data { var d = Data([0x47, 0x40 | UInt8(pid >> 8), UInt8(pid & 255), 0x10, 0] + s); d.append(Data(repeating: 0xFF, count: 188 - d.count)); return d }
+        let pat = packet(0, [0, 0xB0, 13, 0, 1, 0xC1, 0, 0, 0, 1, 0xF0, 0x00, 1, 2, 3, 4])
+        let pmt = packet(0x1000, [2, 0xB0, 23, 0, 1, 0xC1, 0, 0, 0xE1, 0, 0xF0, 0, 0x1B, 0xE1, 0, 0xF0, 0, 0x81, 0xE1, 1, 0xF0, 0, 1, 2, 3, 4])
+        XCTAssertEqual(LiveRelay.streams(pat + pmt), "h264+ac3")
+        XCTAssertEqual(LiveRelay.streams(Data(count: 500)), ""); XCTAssertEqual(LiveRelay.streams(Data([0x47])), ""); XCTAssertEqual(LiveRelay.streams(pat), "")
+        XCTAssertEqual(LiveRelay.streams(Data(repeating: 0x47, count: 4000)).count < 4000, true)
+        if let p = ProcessInfo.processInfo.environment["TS_FILE"], let d = FileManager.default.contents(atPath: p) { print("TS", LiveRelay.streams(d)) }
+    }
+}

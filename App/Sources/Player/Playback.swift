@@ -275,10 +275,9 @@ final class Playback: NSObject, ObservableObject {
     /// The next way, if there is one. False: nothing left to try.
     @discardableResult
     private func liveFailed(_ p: Playable, _ why: String) -> Bool {
-        let seen = FilmServer.shared.live?.trouble ?? 0
         switch way {
         case .relay:
-            refusals.append("1: \(why)" + (seen == 0 ? "" : ", server \(seen)"))
+            refusals.append("1: \(why), \(FilmServer.shared.live?.story ?? "not started")")
             go(.direct, p)
         case .direct:
             refusals.append("2: \(why)")
