@@ -31,6 +31,10 @@ Movies and series in the viewer's own source are also shown sorted by the platfo
 Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, which the purchase screen says before buying. Settings > Pro lists the devices and frees a place for a new one, any time and without contacting us.
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film or a live channel plays over AirPlay (the phone fetches the channel and hands it to the TV).
 
+## Deadline: April 2027, build with Xcode 27
+Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.
+To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).
+
 ## Before sending it in
 - Platform shelves (Netflix, Disney+ ...): from the source's own group names, and from `App/Resources/platforms.tsv`, which says what each platform made. Made by `Tools/platforms.py` from Wikidata (CC0, free for any use) plus about 100 titles by hand; refresh it now and then by changing the PLATFORMS file, then copy it from the branch `lists`. Plain names, no logos. TMDB's own lists would need a commercial agreement.
 - Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 4, 5.
