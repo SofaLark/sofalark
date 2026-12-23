@@ -1,62 +1,58 @@
-"""Which platform films and series were made for, from Wikidata (CC0: free for any use). Prints how much there is.
-Run by .github/workflows/platforms.yml; python3 Tools/platforms.py <output folder>"""
+"""Makes App/Resources/platforms.tsv: which platform films and series were made for, from Wikidata (CC0: free for any use).
+Run by .github/workflows/platforms.yml. One line each: platform, m/s/? (film, series, not known), TMDB number or empty, year or empty, name."""
 import collections, json, sys, time, urllib.parse, urllib.request
 OUT = sys.argv[1]
-# Found by name, so that a wrong number can't slip in: the item's English label has to be one of these.
-WANT = {"Netflix": ["Netflix"], "Disney+": ["Disney+"], "Prime Video": ["Amazon Prime Video", "Prime Video"], "Apple TV+": ["Apple TV+", "Apple TV"],
-        "HBO Max": ["HBO", "HBO Max", "Max"], "Paramount+": ["Paramount+", "CBS All Access"], "Hulu": ["Hulu"], "Peacock": ["Peacock"], "Crave": ["Crave"],
-        "Discovery+": ["Discovery+", "discovery+"], "Crunchyroll": ["Crunchyroll"], "Starz": ["Starz"], "Showtime": ["Showtime"], "AMC+": ["AMC+"], "Shudder": ["Shudder"], "BritBox": ["BritBox"]}
+# Platform: its items, checked by hand on 2026-12-23, and the year of its first own films. "Distributed by" in Wikidata also
+# means "was to be seen there for a while" (Titanic: Netflix, Disney+). It counts only for a title of that time or later that
+# has no other distributor.
+ITEMS = {"Netflix": (["Q907311"], 2015), "Disney+": (["Q54958752"], 2019), "Prime Video": (["Q4740856"], 2015), "Apple TV": (["Q62446736"], 2019),
+         "HBO Max": (["Q23633", "Q65359104"], 2020), "Paramount+": (["Q27903045"], 2020), "Hulu": (["Q1630304"], 2017), "Peacock": (["Q67765302"], 2020),
+         "Crave": (["Q1325985", "Q18643693"], 2018), "Discovery+": (["Q103813557"], 2020), "Crunchyroll": (["Q1142035"], 9999), "Starz": (["Q2422698"], 9999),
+         "Showtime": (["Q23589", "Q7503313"], 9999), "AMC+": (["Q105623640"], 2020), "Shudder": (["Q28137015"], 2016), "BritBox": (["Q30681965"], 2017)}
 def ask(q):
-    for n in range(5):
+    for n in range(6):
         try:
             r = urllib.request.Request("https://query.wikidata.org/sparql", data=urllib.parse.urlencode({"query": q, "format": "json"}).encode(),
                                        headers={"User-Agent": "SofalarkLists/1.0 (support@sofalark.com)", "Accept": "application/sparql-results+json"})
             with urllib.request.urlopen(r, timeout=90) as a: return json.load(a)["results"]["bindings"]
         except Exception as e:
-            print("again:", type(e).__name__, str(e)[:120], flush=True); time.sleep(10 * (n + 1))
+            print("again:", type(e).__name__, str(e)[:120], flush=True); time.sleep(12 * (n + 1))
     raise SystemExit("Wikidata did not answer")
 v = lambda b, k: b[k]["value"] if k in b else ""
-labels = " ".join(f'"{l}"@{t}' for ls in WANT.values() for l in ls for t in ("en", "mul", "en-us", "en-gb", "en-ca"))
-used = ask(f"""SELECT ?p (STR(?l0) AS ?l) (COUNT(DISTINCT ?i) AS ?n) WHERE {{ VALUES ?l0 {{ {labels} }} ?p rdfs:label ?l0 .
-  ?i (wdt:P449|wdt:P750) ?p }} GROUP BY ?p ?l0 ORDER BY DESC(?n)""")
-of = {l: name for name, ls in WANT.items() for l in ls}
-ids = collections.defaultdict(list)
-for b in used:
-    print("item", v(b, "p").rsplit("/", 1)[1], v(b, "l"), v(b, "n"))
-    q = v(b, "p").rsplit("/", 1)[1]
-    if int(v(b, "n")) >= 10 and q not in ids[of[v(b, "l")]]: ids[of[v(b, "l")]].append(q)
-out = {}
-for name, items in ids.items():
-    rows = {}
-    for prop, how in (("P449", "made"), ("P750", "distributed")):
+lines, have = set(), collections.defaultdict(set)
+for name, (items, since) in ITEMS.items():
+    seen, tally = set(), collections.Counter()
+    for prop in ("P449", "P750"):
         for q in items:
-            for b in ask(f"""SELECT ?i ?movie ?tv ?imdb (SAMPLE(?lab) AS ?label) (MIN(YEAR(?d)) AS ?y) (COUNT(DISTINCT ?other) AS ?others) WHERE {{ ?i wdt:{prop} wd:{q} .
-              OPTIONAL {{ ?i wdt:P4947 ?movie }} OPTIONAL {{ ?i wdt:P4983 ?tv }} OPTIONAL {{ ?i wdt:P345 ?imdb }}
+            for b in ask(f"""SELECT ?i ?movie ?tv (SAMPLE(?lab) AS ?label) (MIN(YEAR(?d)) AS ?y) (COUNT(DISTINCT ?other) AS ?others) WHERE {{ ?i wdt:{prop} wd:{q} .
+              FILTER NOT EXISTS {{ ?i wdt:P4908 [] }} FILTER NOT EXISTS {{ ?i wdt:P31 ?t . VALUES ?t {{ wd:Q21191270 wd:Q3464665 wd:Q1983062 wd:Q21664088 wd:Q7889 wd:Q100269041 }} }}
+              OPTIONAL {{ ?i wdt:P4947 ?movie }} OPTIONAL {{ ?i wdt:P4983 ?tv }}
               OPTIONAL {{ ?i rdfs:label ?lab FILTER(LANG(?lab) IN ("en", "mul")) }} OPTIONAL {{ ?i wdt:P750 ?other }} OPTIONAL {{ ?i wdt:P577|wdt:P580 ?d }}
-              }} GROUP BY ?i ?movie ?tv ?imdb"""):
-                r = rows.setdefault(v(b, "i"), {"how": how, "movie": v(b, "movie"), "tv": v(b, "tv"), "imdb": v(b, "imdb"), "label": v(b, "label"), "year": v(b, "y"), "others": int(v(b, "others") or 0)})
+              }} GROUP BY ?i ?movie ?tv"""):
+                i, y, label = v(b, "i"), v(b, "y"), " ".join(v(b, "label").split())
+                if prop == "P750":
+                    if (i, "P449") in seen: continue
+                    if not y or int(y) < since or int(v(b, "others") or 0) != 1: tally["left out"] += 1; continue
+                seen.add((i, prop))
+                if not label and not v(b, "movie") and not v(b, "tv"): continue
+                have[name].add(label.casefold())
+                if v(b, "movie"): lines.add((name, "m", v(b, "movie"), y, label))
+                if v(b, "tv"): lines.add((name, "s", v(b, "tv"), y, label))
+                if not v(b, "movie") and not v(b, "tv") and y: lines.add((name, "?", "", y, label))
+                tally[prop] += 1
             time.sleep(1)
-    out[name] = list(rows.values())
-    m = [r for r in rows.values() if r["movie"]]; t = [r for r in rows.values() if r["tv"]]
-    print(f"COUNT {name}: {len(rows)} titles, {len(m)} films with an ID, {len(t)} series with an ID, {sum(1 for r in rows.values() if not r['movie'] and not r['tv'] and r['label'] and r['year'])} only name and year; made for {sum(r['how'] == 'made' for r in rows.values())}", flush=True)
-json.dump(out, open(OUT + "/platforms-raw.json", "w"), ensure_ascii=False)
-KNOWN = {"Netflix": ["Stranger Things", "Bridgerton", "Squid Game", "Wednesday", "The Irishman", "Bird Box", "Extraction", "The Crown", "Ozark", "Glass Onion: A Knives Out Mystery", "Red Notice", "Our Planet"],
-         "Disney+": ["The Mandalorian", "Loki", "WandaVision", "Andor", "Ahsoka", "Soul", "Luca", "Hocus Pocus 2"], "Prime Video": ["The Boys", "Reacher", "Fallout", "Jack Ryan", "The Summer I Turned Pretty", "Air", "Road House"],
-         "Apple TV+": ["Ted Lasso", "Severance", "The Morning Show", "Slow Horses", "CODA", "Silo"], "HBO Max": ["Game of Thrones", "The Last of Us", "Succession", "The White Lotus", "Euphoria", "The Sopranos"],
-         "Hulu": ["The Handmaid's Tale", "Only Murders in the Building", "Prey", "The Bear"], "Paramount+": ["Star Trek: Discovery", "1883", "Tulsa King", "Halo"], "Peacock": ["Poker Face", "Bel-Air", "Twisted Metal"]}
-for n, ts in KNOWN.items():
-    have = {r["label"].casefold() for r in out.get(n, [])}
-    print("KNOWN", n, f"{sum(t.casefold() in have for t in ts)}/{len(ts)}, missing:", [t for t in ts if t.casefold() not in have])
-
-# Do films land there that were made for someone else?
-NOT = {"Titanic", "The Matrix", "Frozen", "Inception", "Pulp Fiction", "Shrek", "Jaws", "The Godfather", "Forrest Gump", "Gladiator", "Mean Girls", "The Notebook", "Twilight", "Avatar", "The Dark Knight", "Toy Story", "Die Hard", "Back to the Future",
-       "Friends", "Breaking Bad", "The Office", "Seinfeld", "Grey's Anatomy", "Suits", "The Walking Dead", "Peaky Blinders"}
-for n, rows in out.items():
-    print("WRONG", n, sorted({(r["label"], r["how"], r["others"]) for r in rows if r["label"] in NOT}))
-import random
-random.seed(1)
-nf = out.get("Netflix", [])
-for how, few in (("made", None), ("distributed", 1), ("distributed", 2)):
-    some = [r for r in nf if r["how"] == how and r["label"] and (few is None or (r["others"] == 1 if few == 1 else r["others"] > 1))]
-    print("SAMPLE", how, few, len(some), [f'{r["label"]} ({r["year"]})' for r in random.sample(some, min(25, len(some)))])
-print("YEARS", collections.Counter((int(r["year"]) // 5 * 5) for r in nf if r["how"] == "distributed" and r["others"] == 1 and r["year"]).most_common(14))
+    print("COUNT", name, dict(tally), "lines", sum(l[0] == name for l in lines), flush=True)
+    if sum(tally[p] for p in ("P449", "P750")) < 5: raise SystemExit(f"{name}: next to nothing, the item must have changed")
+order = list(ITEMS)
+with open(OUT + "/platforms.tsv", "w", encoding="utf-8") as f:
+    for l in sorted(lines, key=lambda l: (order.index(l[0]), l[1], int(l[2] or 0), l[4])): f.write("\t".join(l) + "\n")
+KNOWN = {"Netflix": ["Stranger Things", "Bridgerton", "Squid Game", "Wednesday", "The Irishman", "Bird Box", "Extraction", "The Crown", "Ozark", "Glass Onion: A Knives Out Mystery", "Red Notice", "Our Planet", "Roma", "The Witcher", "Don't Look Up", "KPop Demon Hunters"],
+         "Disney+": ["The Mandalorian", "Loki", "WandaVision", "Andor", "Ahsoka", "Soul", "Luca", "Hocus Pocus 2", "Moon Knight"], "Prime Video": ["The Boys", "Reacher", "Fallout", "Jack Ryan", "The Summer I Turned Pretty", "Road House", "The Tomorrow War"],
+         "Apple TV": ["Ted Lasso", "Severance", "The Morning Show", "Slow Horses", "CODA", "Silo", "Pluribus"], "HBO Max": ["Game of Thrones", "The Last of Us", "Succession", "The White Lotus", "Euphoria", "The Sopranos", "Hacks"],
+         "Hulu": ["The Handmaid's Tale", "Only Murders in the Building", "Prey", "Palm Springs"], "Paramount+": ["Star Trek: Discovery", "1883", "Tulsa King", "Halo"], "Peacock": ["Poker Face", "Bel-Air", "Twisted Metal"]}
+for n, ts in KNOWN.items(): print("KNOWN", n, f"{sum(t.casefold() in have[n] for t in ts)}/{len(ts)}, missing:", [t for t in ts if t.casefold() not in have[n]])
+NOT = {t.casefold() for t in ["Titanic", "The Matrix", "Frozen", "Inception", "Pulp Fiction", "Shrek", "Jaws", "The Godfather", "Forrest Gump", "Gladiator", "Mean Girls", "The Notebook", "Avatar", "The Dark Knight", "Toy Story", "Die Hard", "Back to the Future", "Friends",
+       "Breaking Bad", "The Office", "Seinfeld", "Grey's Anatomy", "Suits", "The Walking Dead", "Peaky Blinders", "Barbie", "Oppenheimer", "Top Gun: Maverick", "Dune", "John Wick", "Get Out", "Joker"]}
+for n in ITEMS: print("WRONG", n, [l for l in sorted(lines) if l[0] == n and l[4].casefold() in NOT])
+import random; random.seed(2)
+for n in ("Netflix", "Hulu", "Disney+", "Prime Video"): s = [l for l in sorted(lines) if l[0] == n and l[1] == "m"]; print("FILMS", n, len(s), [f"{l[4]} ({l[3]})" for l in random.sample(s, min(30, len(s)))])

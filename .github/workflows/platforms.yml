@@ -9,8 +9,11 @@ jobs:
   lists:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v7
       - run: mkdir out && python3 Tools/platforms.py out && ls -la out
-      - uses: actions/upload-artifact@v4
-        with: { name: platforms, path: out, retention-days: 7 }
+      - name: Keep the list on the branch "lists"
+        run: |
+          git config user.name build; git config user.email build@localhost
+          git checkout -q --orphan lists; git rm -rfq --cached .; git add -f out; git commit -qm "Lists of $GITHUB_SHA"; git push -qf origin lists
