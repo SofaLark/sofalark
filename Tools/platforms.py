@@ -4,10 +4,10 @@ import collections, json, sys, time, urllib.parse, urllib.request
 OUT = sys.argv[1]
 # Platform: its items, checked by hand on 2026-12-23, and the year of its first own films. "Distributed by" in Wikidata also
 # means "was to be seen there for a while" (Titanic: Netflix, Disney+). It counts only for a title of that time or later that
-# has no other distributor.
+# has no other distributor. (Crunchyroll makes next to nothing itself: there it is the anime only Crunchyroll has.)
 ITEMS = {"Netflix": (["Q907311"], 2015), "Disney+": (["Q54958752"], 2019), "Prime Video": (["Q4740856"], 2015), "Apple TV": (["Q62446736"], 2019),
          "HBO Max": (["Q23633", "Q65359104"], 2020), "Paramount+": (["Q27903045"], 2020), "Hulu": (["Q1630304"], 2017), "Peacock": (["Q67765302"], 2020),
-         "Crave": (["Q1325985", "Q18643693"], 2018), "Discovery+": (["Q103813557"], 2020), "Crunchyroll": (["Q1142035"], 9999), "Starz": (["Q2422698"], 9999),
+         "Crave": (["Q1325985", "Q18643693"], 2018), "Discovery+": (["Q103813557"], 2020), "Crunchyroll": (["Q1142035"], 1960), "Starz": (["Q2422698"], 9999),
          "Showtime": (["Q23589", "Q7503313"], 9999), "AMC+": (["Q105623640"], 2020), "Shudder": (["Q28137015"], 2016), "BritBox": (["Q30681965"], 2017)}
 def ask(q):
     for n in range(6):
@@ -25,7 +25,7 @@ for name, (items, since) in ITEMS.items():
     for prop in ("P449", "P750"):
         for q in items:
             for b in ask(f"""SELECT ?i ?movie ?tv (SAMPLE(?lab) AS ?label) (MIN(YEAR(?d)) AS ?y) (COUNT(DISTINCT ?other) AS ?others) WHERE {{ ?i wdt:{prop} wd:{q} .
-              FILTER NOT EXISTS {{ ?i wdt:P4908 [] }} FILTER NOT EXISTS {{ ?i wdt:P31 ?t . VALUES ?t {{ wd:Q21191270 wd:Q3464665 wd:Q1983062 wd:Q21664088 wd:Q7889 wd:Q100269041 }} }}
+              FILTER NOT EXISTS {{ ?i wdt:P4908 [] }} FILTER NOT EXISTS {{ ?i wdt:P31 ?t . VALUES ?t {{ wd:Q21191270 wd:Q3464665 wd:Q1983062 wd:Q21664088 wd:Q7889 }} }}
               OPTIONAL {{ ?i wdt:P4947 ?movie }} OPTIONAL {{ ?i wdt:P4983 ?tv }}
               OPTIONAL {{ ?i rdfs:label ?lab FILTER(LANG(?lab) IN ("en", "mul")) }} OPTIONAL {{ ?i wdt:P750 ?other }} OPTIONAL {{ ?i wdt:P577|wdt:P580 ?d }}
               }} GROUP BY ?i ?movie ?tv"""):
