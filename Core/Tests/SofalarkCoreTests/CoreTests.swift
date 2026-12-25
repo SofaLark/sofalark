@@ -9,8 +9,10 @@ final class Answers: Fetcher, @unchecked Sendable {
     var made: [String: String]
     var asked: [String] = []
     init(_ m: [String: String]) { made = m }
+    private let lock = NSLock() // two parts of a source are asked for at the same time
+    private func note(_ s: String) { lock.lock(); asked.append(s); lock.unlock() }
     func data(_ url: URL) async throws -> Data {
-        asked.append(url.absoluteString)
+        note(url.absoluteString)
         let action = URLComponents(string: url.absoluteString)?.queryItems?.first { $0.name == "action" }?.value ?? ""
         guard let a = made[action] else { throw SourceError.server(404) }
         return Data(a.utf8)
