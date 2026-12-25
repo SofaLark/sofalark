@@ -28,7 +28,7 @@ class H(http.server.BaseHTTPRequestHandler):
             subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", "shots/" + os.path.basename(self.path) + ".png"])
             self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers(); return
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
-        if self.path == "/shelves.m3u": p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shelves.m3u")
+        if self.path in ("/shelves.m3u", "/free.m3u"): p = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.path[1:])
         if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
         size = os.path.getsize(p); a, b = 0, size - 1
         m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))

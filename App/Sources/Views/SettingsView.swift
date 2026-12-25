@@ -192,21 +192,25 @@ struct LockView: View {
 // MARK: Pro, about
 
 struct ProView: View {
+    var reason: String?
     @EnvironmentObject var pro: Pro
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         if !pro.owned, pro.bought || (pro.signIn != nil && pro.signIn?.state != .nopro) {
             NavigationStack { DevicesView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
                 .onChange(of: pro.owned) { if $0 { dismiss() } }
-        } else { ProOffer() }
+        } else { ProOffer(reason: reason) }
     }
 }
 
 struct ProOffer: View {
+    /// What somebody just wanted to do, when that is why they are here.
+    var reason: String?
     @EnvironmentObject var pro: Pro
     @Environment(\.dismiss) private var dismiss
     @State private var signIn = false
     private let parts: [(String, String, String)] = [
+        ("film.fill", "Every movie and series", "Without Pro: \(FreeTitles.movies) movies and \(FreeTitles.episodes) episodes. Live channels are always free."),
         ("square.stack.3d.up.fill", "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
         ("calendar", "The whole TV guide", "Everything on a channel for the next two days."),
         ("pip.fill", "Small window", "Keep watching while you use other apps."),
@@ -221,6 +225,7 @@ struct ProOffer: View {
                         Text("Sofalark Pro").font(.largeTitle.weight(.heavy))
                         Text("Pay once and keep it. No subscription. Use it on up to \(Seats.limit) devices at a time.").foregroundStyle(Color.quiet)
                     }
+                    if let r = reason { Text(r).font(.headline).foregroundStyle(Color.lark).fixedSize(horizontal: false, vertical: true) }
                     ForEach(parts, id: \.1) { p in
                         HStack(alignment: .top, spacing: 14) {
                             Image(systemName: p.0).font(.title3).foregroundStyle(Color.lark).frame(width: 30)

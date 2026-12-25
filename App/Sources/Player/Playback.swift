@@ -26,6 +26,9 @@ final class Playback: NSObject, ObservableObject {
 
     /// Set by the app: where playback stopped (seconds, length).
     var onStopped: ((Playable, Double, Double) -> Void)?
+    /// Whether the next episode may start by itself, and what to do when it may not.
+    var allows: (Playable) -> Bool = { _ in true }
+    var onRefused: ((Playable) -> Void)?
     var smallWindow = false // picture in picture, Pro
 
     private(set) var player: AVPlayer?
@@ -375,12 +378,18 @@ final class Playback: NSObject, ObservableObject {
         loaded = nil
         if !queue.isEmpty {
             let next = queue.removeFirst()
+            guard allows(next) else {
+                queue = []
+                if controller == nil || inWindow { stop() } else { dismissForGood() }
+                onRefused?(next)
+                return
+            }
             if inBar != nil { inBar = next }
             open(next, from: 0)
         } else if controller == nil || inWindow { stop() } else { dismissForGood() }
     }
 
-    private func report() {
+    func report() {
         guard let p = loaded, !p.live, let i = player?.currentItem, i.status == .readyToPlay else { return }
         let t = i.currentTime().seconds, d = i.duration.seconds
         if t.isFinite, d.isFinite, d > 0 { onStopped?(p, t, d) }

@@ -24,6 +24,29 @@ final class ScreenTests: XCTestCase {
         app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
     }
 
+    /// The free movies and episodes are used up.
+    func testLimit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh", "--free-used"]; app.launch()
+        XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 10)); app.buttons["Playlist link"].tap()
+        let link = app.textFields["Link to an M3U playlist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap(); link.typeText("http://127.0.0.1:8099/free.m3u")
+        app.buttons["Add source"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
+        func tile(_ t: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 20)); tile("Snow Road").tap()
+        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 10)); sleep(1); shot("40 locked film"); app.buttons["Watch with Pro"].tap()
+        XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 10)); sleep(1); shot("41 offer"); app.buttons["Close"].firstMatch.tap()
+        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(tile("The Long Road").waitForExistence(timeout: 10)); tile("The Long Road").tap()
+        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 10)); sleep(1); shot("42 locked series")
+        // with the free ones still there
+        app.terminate(); app.launchArguments = []; app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
+        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 20)); tile("Snow Road").tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10)); sleep(1); shot("43 free left")
+    }
+
     /// Pro on a phone that didn't buy it: sign in with the buyer's email, see the list, change it with a second code, leave.
     func testSignIn() throws {
         func get(_ path: String) throws -> String { try String(contentsOf: URL(string: "http://127.0.0.1:8789/" + path)!, encoding: .utf8) }

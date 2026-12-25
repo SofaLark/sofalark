@@ -68,9 +68,9 @@ jobs:
           set +e
           # MACTEST may name single tests after its first line, to save time: SofalarkTests/AppTests/testX
           ONLY="$(tail -n +2 MACTEST | sed 's/^/-only-testing:/' | tr '\n' ' ')"
-          xcodebuild test $ONLY -project Sofalark.xcodeproj -scheme Sofalark -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
-            -resultBundlePath "$RUNNER_TEMP/r.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > "$RUNNER_TEMP/x.log" 2>&1
-          STATUS=$?
+          xcodebuild test $ONLY -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 -project Sofalark.xcodeproj -scheme Sofalark -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/r.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | tee "$RUNNER_TEMP/x.log" | grep --line-buffered -E "error:|FILM |DEMO |Test Case|Sofalark: |TEST (SUCCEEDED|FAILED)" | while IFS= read -r l; do echo "$(date +%T) ${l:0:900}"; done
+          STATUS=${PIPESTATUS[0]}
           grep -E "error:|FILM |DEMO |Test Case.*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" "$RUNNER_TEMP/x.log" | sort -u | head -80
           mkdir -p shots && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path shots; ls shots
           echo "STATUS=$STATUS" >> "$GITHUB_ENV"

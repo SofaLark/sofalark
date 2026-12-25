@@ -32,6 +32,48 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// Two movies and three episodes without Pro, also when the next episode starts by itself.
+    func testFreeTitles() async throws {
+        Keychain.set("titles", nil, in: "sofalark.free")
+        let m = AppModel(), player = Playback.shared
+        m.sources.forEach(m.remove)
+        defer { player.stop(); player.allows = { _ in true }; player.onRefused = nil; m.sources.forEach(m.remove); Keychain.set("titles", nil, in: "sofalark.free") }
+        try await m.add(Source(name: "Free", place: .playlist(address: "http://127.0.0.1:8099/free.m3u")))
+        try await wait(20, "the list") { m.shelves.byID.count == 4 }
+        m.hasPro = false
+        func film(_ t: String) throws -> Entry { try XCTUnwrap(m.shelves.byID.values.first { $0.title == t }, t) }
+        func jump(_ s: Double) async throws {
+            try await wait(40, "playing") { player.position != nil }
+            player.player?.currentItem?.seek(to: CMTime(seconds: s, preferredTimescale: 600)) { _ in }
+        }
+        let a = try film("Night Train"), b = try film("Harbour Lights"), c = try film("Snow Road"), show = try film("The Long Road")
+        m.play(a); try await wait(40, "a") { (player.position ?? 0) > 1 }; player.stop(); try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(m.free.left(.movie), 2, "a second of a film counted")
+        for (n, f) in [a, b].enumerated() {
+            m.play(f); try await jump(40); try await wait(20, f.title) { (player.position ?? 0) > 41 }
+            player.stop(); try await Task.sleep(nanoseconds: 1_500_000_000)
+            XCTAssertEqual(m.free.left(.movie), 1 - n)
+        }
+        XCTAssertNil(m.offer); m.play(c); XCTAssertNotNil(m.offer); XCTAssertNil(player.player); print("DEMO third film: \(m.offer?.reason ?? "-")")
+        m.offer = nil; m.play(a, fromStart: true); XCTAssertNil(m.offer); try await wait(40, "a again") { (player.position ?? 0) > 0 }
+        player.stop(); try await Task.sleep(nanoseconds: 1_500_000_000)
+        // a new start of the app remembers
+        XCTAssertFalse(AppModel().free.allows(c)); player.onRefused = nil
+        let again = AppModel(); XCTAssertEqual(again.free, m.free)
+        try await wait(20, "the list again") { again.shelves.byID.count == 4 }
+        again.hasPro = false
+        let d = await again.details(show); XCTAssertEqual(d.episodes.count, 4)
+        again.play(show, d.episodes[0], d)
+        for n in 1...3 {
+            try await wait(60, "episode \(n)") { (player.position ?? 100) < 20 && again.free.left(.series) == 4 - n }
+            try await jump(57)
+        }
+        try await wait(30, "the offer") { again.offer != nil }
+        print("DEMO fourth episode: \(again.offer?.reason ?? "-")"); XCTAssertNil(player.position); XCTAssertEqual(again.free.left(.series), 0)
+        again.offer = nil; try await Task.sleep(nanoseconds: 1_500_000_000)
+        again.hasPro = true; again.play(show, d.episodes[3], d); XCTAssertNil(again.offer); try await wait(40, "with Pro") { (player.position ?? 0) > 1 }
+    }
+
     /// Collects what the player would write on the screen, and when.
     private final class Reader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
         var seen: [(text: String, at: Double)] = []
@@ -44,6 +86,7 @@ final class AppTests: XCTestCase {
         p.play(film("h264_subs.mkv"), from: 20, then: [film("h264_subs2.mkv")])
         defer { p.stop() }
         try await wait(60, "film with subtitles") { (p.position ?? 0) > 21 }
+        print("DEMO the film with subtitles plays")
         let i = try XCTUnwrap(p.player?.currentItem), group = try await i.asset.loadMediaSelectionGroup(for: .legible), g = try XCTUnwrap(group)
         print("DEMO subtitles \(g.options.map { "\($0.displayName) [\($0.extendedLanguageTag ?? "-")]" }), chosen by itself: \(i.currentMediaSelection.selectedMediaOption(in: g)?.displayName ?? "none")")
         XCTAssertEqual(g.options.map { $0.extendedLanguageTag }, ["en", "fr", "ja"])
@@ -65,9 +108,9 @@ final class AppTests: XCTestCase {
         i.select(g.options[0], in: g); try await check(i, "English", 3); try await shoot("subs-en")
         i.select(g.options[2], in: g); try await check(i, "SIGN", 3); try await shoot("subs-ja")
         i.select(g.options[1], in: g)
-        await i.seek(to: CMTime(seconds: 45, preferredTimescale: 600)); try await check(i, "Français", 3)
+        i.seek(to: CMTime(seconds: 45, preferredTimescale: 600)) { print("DEMO moved: \($0)") }; try await check(i, "Français", 3)
         // The next episode starts with the subtitle chosen before.
-        await i.seek(to: CMTime(seconds: 58, preferredTimescale: 600))
+        i.seek(to: CMTime(seconds: 58, preferredTimescale: 600)) { print("DEMO moved: \($0)") }
         try await wait(60, "next episode") { p.player?.currentItem !== i && (p.position ?? 100) > 2 && (p.position ?? 100) < 30 }
         let j = try XCTUnwrap(p.player?.currentItem), next = try await j.asset.loadMediaSelectionGroup(for: .legible)
         XCTAssertEqual(j.currentMediaSelection.selectedMediaOption(in: try XCTUnwrap(next))?.extendedLanguageTag, "fr")

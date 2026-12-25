@@ -48,7 +48,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - { path: Tests, excludes: [mkv, dts, server.py, subs.py] } # those are run by hand on any computer
+      - { path: Tests, excludes: [mkv, dts, server.py, subs.py, free.m3u, shelves.m3u] } # those are run by hand on any computer
       - { path: Sofalark.storekit, buildPhase: resources }
     dependencies: [{ target: Sofalark }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }

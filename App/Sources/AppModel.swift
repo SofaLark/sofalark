@@ -78,6 +78,17 @@ final class AppModel: ObservableObject {
     /// Locked groups show until the app is closed.
     @Published private(set) var unlocked = false
 
+    /// Kept up to date from Pro by SofalarkApp.
+    @Published var hasPro = UserDefaults.standard.bool(forKey: "pro")
+    @Published private(set) var free = FreeTitles(Keychain.get("titles", in: AppModel.freeService)) {
+        didSet { if free != oldValue { Keychain.set("titles", free.text, in: Self.freeService) } }
+    }
+    /// Not the one that is cleared on a fresh start: deleting the app doesn't bring the free ones back.
+    private static let freeService = "sofalark.free"
+    /// Why Pro is being offered, when somebody wanted to watch something it takes Pro for.
+    struct Offer: Identifiable { let id = UUID(); let reason: String }
+    @Published var offer: Offer?
+
     private var catalogue = Catalogue()
     private var work: Task<Void, Never>?
     private let sourcesFile = Disk.support.appendingPathComponent("sources.json")
@@ -86,12 +97,22 @@ final class AppModel: ObservableObject {
     init() {
         if !UserDefaults.standard.bool(forKey: "begun") { Keychain.clear(); UserDefaults.standard.set(true, forKey: "begun") }
         #if DEBUG
-        if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile); Vault().token = nil } // each walk starts from nothing
+        if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile); Vault().token = nil; Keychain.set("titles", nil, in: Self.freeService); free = FreeTitles() } // each walk starts from nothing
+        if CommandLine.arguments.contains("--free-used") { free = FreeTitles("m1,m2,e1,e2,e3") } // for the pictures of the screens
         #endif
         sources = Disk.read([Source].self, sourcesFile) ?? []
         history = Disk.read(History.self, historyFile) ?? History()
         Playback.shared.onStopped = { [weak self] p, at, length in
-            Task { @MainActor in self?.history.stopped(p.source, p.entry, p.episode, at: at, of: length) }
+            MainActor.assumeIsolated { // at once: the next title is weighed right after this one
+                guard let self = self else { return }
+                self.history.stopped(p.source, p.entry, p.episode, at: at, of: length)
+                if !self.hasPro, !self.isDemo(p.source) { self.free.watched(p.entry, p.episode, at: at, of: length) }
+            }
+        }
+        Playback.shared.allows = { [weak self] p in MainActor.assumeIsolated { self?.mayWatch(p.entry, p.episode, source: p.source) ?? true } }
+        Playback.shared.onRefused = { [weak self] p in
+            // once the player has gone from the screen
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self?.refuse(p.entry) } }
         }
         let last = UserDefaults.standard.string(forKey: "source")
         if let s = sources.first(where: { $0.id.uuidString == last }) ?? sources.first { select(s) }
@@ -265,6 +286,28 @@ final class AppModel: ObservableObject {
 
     // MARK: playing
 
+    private func isDemo(_ id: UUID) -> Bool { sources.first { $0.id == id }?.place == .demo }
+    /// Without Pro: live channels, the films that come with the app, and a few movies and episodes.
+    func mayWatch(_ e: Entry, _ ep: Episode? = nil, source: UUID? = nil) -> Bool {
+        hasPro || e.kind == .live || (source ?? current?.id).map(isDemo) == true || free.allows(e, ep)
+    }
+    /// A line under the Play button. nil: nothing to say.
+    func freeNote(_ e: Entry, _ ep: Episode? = nil) -> String? {
+        guard !hasPro, e.kind != .live, current.map({ isDemo($0.id) }) != true else { return nil }
+        if free.has(e, ep) { return "One of your free \(e.kind == .movie ? "movies" : "episodes")." }
+        let n = free.left(e.kind), what = e.kind == .movie ? (n == 1 ? "movie" : "movies") : (n == 1 ? "episode" : "episodes")
+        return n > 0 ? "\(n) free \(what) left. Pro has no limit." : "You've watched your free \(what). Pro has no limit."
+    }
+    private func refuse(_ e: Entry) {
+        offer = Offer(reason: e.kind == .movie ? "You've watched your \(FreeTitles.movies) free movies. With Pro you can watch them all."
+                                               : "You've watched your \(FreeTitles.episodes) free episodes. With Pro you can watch them all.")
+    }
+    private func start(_ p: Playable, from at: Double, then queue: [Playable] = []) {
+        Playback.shared.report() // what still plays on a TV counts first
+        guard mayWatch(p.entry, p.episode) else { refuse(p.entry); return }
+        Playback.shared.play(p, from: at, then: queue)
+    }
+
     func playable(_ e: Entry, _ ep: Episode? = nil, source: Source? = nil) -> Playable? {
         guard let s = source ?? current else { return nil }
         var url: URL?
@@ -277,11 +320,11 @@ final class AppModel: ObservableObject {
     func play(_ e: Entry, fromStart: Bool = false) {
         guard let s = current, let p = playable(e) else { return }
         if e.kind == .live { history.tunedIn(s.id, e) }
-        Playback.shared.play(p, from: fromStart ? 0 : history.place(s.id, e.id))
+        start(p, from: fromStart ? 0 : history.place(s.id, e.id))
     }
     func play(_ e: Entry, _ ep: Episode, _ d: Details, fromStart: Bool = false) {
         guard let s = current, let p = playable(e, ep) else { return }
-        Playback.shared.play(p, from: fromStart ? 0 : history.place(s.id, ep.id), then: d.after(ep).compactMap { playable(e, $0) })
+        start(p, from: fromStart ? 0 : history.place(s.id, ep.id), then: d.after(ep).compactMap { playable(e, $0) })
     }
     /// From the "Continue watching" row; a finished episode leads to the next one.
     func resume(_ w: History.Watched) async {

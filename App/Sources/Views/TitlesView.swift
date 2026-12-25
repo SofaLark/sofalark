@@ -150,14 +150,22 @@ struct DetailView: View {
     @ViewBuilder private var buttons: some View {
         if entry.kind == .movie {
             let at = place(entry.id)
-            Button { model.play(entry) } label: { Label(at > 0 ? "Continue from \(clock(at))" : "Play", systemImage: "play.fill") }.buttonStyle(LarkButton())
-            if at > 0 { Button { model.play(entry, fromStart: true) } label: { Label("Start from the beginning", systemImage: "arrow.counterclockwise") }.buttonStyle(LarkButton(strong: false)) }
+            let may = model.mayWatch(entry)
+            Button { model.play(entry) } label: { Label(!may ? "Watch with Pro" : at > 0 ? "Continue from \(clock(at))" : "Play", systemImage: may ? "play.fill" : "lock.fill") }.buttonStyle(LarkButton())
+            note(nil)
+            if at > 0, may { Button { model.play(entry, fromStart: true) } label: { Label("Start from the beginning", systemImage: "arrow.counterclockwise") }.buttonStyle(LarkButton(strong: false)) }
         } else if let d = details, let e = lastEpisode(d) ?? d.episodes.first {
             Button { model.play(entry, e, d) } label: {
-                Label("\(place(e.id) > 0 ? "Continue" : "Play") season \(e.season), episode \(e.number)", systemImage: "play.fill")
+                if model.mayWatch(entry, e) { Label("\(place(e.id) > 0 ? "Continue" : "Play") season \(e.season), episode \(e.number)", systemImage: "play.fill") }
+                else { Label("Watch with Pro", systemImage: "lock.fill") }
             }
             .buttonStyle(LarkButton())
+            note(e)
         }
+    }
+
+    @ViewBuilder private func note(_ e: Episode?) -> some View {
+        if let t = model.freeNote(entry, e) { Text(t).font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity) }
     }
 
     @ViewBuilder private var episodes: some View {
@@ -174,7 +182,7 @@ struct DetailView: View {
             }
             LazyVStack(alignment: .leading, spacing: 4) {
                 ForEach(d.episodes(season: season)) { e in
-                    Button { model.play(entry, e, d) } label: { EpisodeRow(e: e, place: place(e.id), done: model.current.map { model.history.isDone($0.id, e.id) } ?? false) }
+                    Button { model.play(entry, e, d) } label: { EpisodeRow(e: e, place: place(e.id), done: model.current.map { model.history.isDone($0.id, e.id) } ?? false, open: model.mayWatch(entry, e)) }
                         .buttonStyle(.plain)
                 }
             }
@@ -186,6 +194,7 @@ struct EpisodeRow: View {
     let e: Episode
     let place: Double
     let done: Bool
+    var open = true
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(e.number)").font(.headline.monospacedDigit()).foregroundStyle(Color.quiet).frame(width: 30, alignment: .trailing)
@@ -195,8 +204,8 @@ struct EpisodeRow: View {
                 if let p = e.plot { Text(p).font(.footnote).foregroundStyle(Color.quiet).lineLimit(3) }
             }
             Spacer(minLength: 0)
-            Image(systemName: done ? "checkmark.circle.fill" : "play.circle").font(.title3).foregroundStyle(done ? Color.quiet : Color.lark)
-                .accessibilityLabel(done ? "Seen" : "")
+            Image(systemName: !open ? "lock.fill" : done ? "checkmark.circle.fill" : "play.circle").font(.title3).foregroundStyle(done || !open ? Color.quiet : Color.lark)
+                .accessibilityLabel(!open ? "Needs Pro" : done ? "Seen" : "")
         }
         .frame(minHeight: 48)
         .padding(.vertical, 6)

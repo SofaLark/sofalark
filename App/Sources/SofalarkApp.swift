@@ -15,8 +15,8 @@ struct SofalarkApp: App {
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
                 .tint(.lark)
-                .onChange(of: pro.owned) { playback.smallWindow = $0 }
-                .onAppear { playback.smallWindow = pro.owned }
+                .onChange(of: pro.owned) { playback.smallWindow = $0; model.hasPro = $0 }
+                .onAppear { playback.smallWindow = pro.owned; model.hasPro = pro.owned }
                 .onChange(of: phase) { if $0 == .active { pro.lookAgain(); Task { await Shelves.renewList() } } }
         }
     }
@@ -35,6 +35,7 @@ struct Root: View {
                 tab(PosterView(kind: .series), "Series", "rectangle.stack.fill")
                 tab(SearchView(), "Search", "magnifyingglass")
             }
+            .sheet(item: $model.offer) { ProView(reason: $0.reason) }
         }
     }
 
