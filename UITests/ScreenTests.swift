@@ -9,18 +9,18 @@ final class ScreenTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--fresh"]; app.launch()
         XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
-        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 10)); app.buttons["Playlist link"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 60)); app.buttons["Playlist link"].tap()
         let link = app.textFields["Link to an M3U playlist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap(); link.typeText("http://127.0.0.1:8099/shelves.m3u")
+        XCTAssertTrue(link.waitForExistence(timeout: 60)); link.tap(); link.typeText("http://127.0.0.1:8099/shelves.m3u")
         app.buttons["Add source"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 60)); app.tabBars.buttons["Movies"].tap()
         let netflix = app.buttons["Netflix"]
-        XCTAssertTrue(netflix.waitForExistence(timeout: 20)); XCTAssertTrue(app.buttons["Disney+"].exists); XCTAssertFalse(app.buttons["Hulu"].exists); shot("20 platforms")
+        XCTAssertTrue(netflix.waitForExistence(timeout: 60)); XCTAssertTrue(app.buttons["Disney+"].exists); XCTAssertFalse(app.buttons["Hulu"].exists); shot("20 platforms")
         netflix.tap(); sleep(1); shot("21 netflix")
         func title(_ t: String) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.exists }
         XCTAssertTrue(title("Bird Box")); XCTAssertFalse(title("Titanic")); XCTAssertFalse(title("Hocus Pocus 2"))
         app.buttons["EN | Comedy"].tap(); sleep(1); shot("22 netflix comedy"); XCTAssertTrue(title("Hubie Halloween")); XCTAssertFalse(title("Bird Box"))
-        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(app.buttons["Netflix"].waitForExistence(timeout: 10)); shot("23 series")
+        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(app.buttons["Netflix"].waitForExistence(timeout: 60)); shot("23 series")
         app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
     }
 
@@ -29,22 +29,22 @@ final class ScreenTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--fresh", "--free-used"]; app.launch()
         XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
-        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 10)); app.buttons["Playlist link"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 60)); app.buttons["Playlist link"].tap()
         let link = app.textFields["Link to an M3U playlist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap(); link.typeText("http://127.0.0.1:8099/free.m3u")
+        XCTAssertTrue(link.waitForExistence(timeout: 60)); link.tap(); link.typeText("http://127.0.0.1:8099/free.m3u")
         app.buttons["Add source"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 60)); app.tabBars.buttons["Movies"].tap()
         func tile(_ t: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
-        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 20)); tile("Snow Road").tap()
-        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 10)); sleep(1); shot("40 locked film"); app.buttons["Watch with Pro"].tap()
-        XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 10)); sleep(1); shot("41 offer"); app.buttons["Close"].firstMatch.tap()
-        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(tile("The Long Road").waitForExistence(timeout: 10)); tile("The Long Road").tap()
-        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 10)); sleep(1); shot("42 locked series")
+        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 60)); tile("Snow Road").tap()
+        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 60)); sleep(1); shot("40 locked film"); app.buttons["Watch with Pro"].tap()
+        XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 60)); sleep(1); shot("41 offer"); app.buttons["Close"].firstMatch.tap()
+        app.tabBars.buttons["Series"].tap(); XCTAssertTrue(tile("The Long Road").waitForExistence(timeout: 60)); tile("The Long Road").tap()
+        XCTAssertTrue(app.buttons["Watch with Pro"].waitForExistence(timeout: 60)); sleep(1); shot("42 locked series")
         // with the free ones still there
         app.terminate(); app.launchArguments = []; app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 30)); app.tabBars.buttons["Movies"].tap()
-        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 20)); tile("Snow Road").tap()
-        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10)); sleep(1); shot("43 free left")
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 60)); app.tabBars.buttons["Movies"].tap()
+        XCTAssertTrue(tile("Snow Road").waitForExistence(timeout: 60)); tile("Snow Road").tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 60)); sleep(1); shot("43 free left")
     }
 
     /// Pro on a phone that didn't buy it: sign in with the buyer's email, see the list, change it with a second code, leave.
@@ -55,24 +55,24 @@ final class ScreenTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--fresh", "--signin", "http://127.0.0.1:8788"]; app.launch()
         XCTAssertTrue(app.buttons["Try it with free films"].waitForExistence(timeout: 60)); app.buttons["Try it with free films"].tap()
-        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 20)); app.buttons["Settings"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 10)); app.buttons["Get Sofalark Pro"].tap()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60)); app.buttons["Get Sofalark Pro"].tap()
         let start = app.buttons["Sign in to use Pro from another phone"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10)); if !start.isHittable { app.swipeUp() }; shot("30 offer"); start.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 60)); if !start.isHittable { app.swipeUp() }; shot("30 offer"); start.tap()
         let field = app.textFields["Email"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText(email); shot("31 email"); app.buttons["Send the code"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 60)); field.tap(); field.typeText(email); shot("31 email"); app.buttons["Send the code"].tap()
         let digits = app.textFields["6 digits"]
-        XCTAssertTrue(digits.waitForExistence(timeout: 15)); shot("32 code"); digits.typeText("000000")
-        XCTAssertTrue(app.staticTexts["That's not the code. Look for the newest email from Sofalark."].waitForExistence(timeout: 10)); shot("33 wrong")
+        XCTAssertTrue(digits.waitForExistence(timeout: 60)); shot("32 code"); digits.typeText("000000")
+        XCTAssertTrue(app.staticTexts["That's not the code. Look for the newest email from Sofalark."].waitForExistence(timeout: 60)); shot("33 wrong")
         digits.tap(); digits.typeText(try get("code?email=" + email))
         let row = app.buttons["Pro, on 3 of 5 devices"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20)); shot("34 on"); row.tap()
-        XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 10)); shot("35 devices"); app.buttons["Remove Living room"].tap()
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); app.buttons["Remove"].tap()
-        XCTAssertTrue(digits.waitForExistence(timeout: 15)); sleep(2); shot("36 prove"); digits.tap(); digits.typeText(try get("code?email=" + email))
-        XCTAssertTrue(app.staticTexts["2 of 5 devices"].waitForExistence(timeout: 15) || app.staticTexts["2 OF 5 DEVICES"].exists); shot("37 removed")
+        XCTAssertTrue(row.waitForExistence(timeout: 60)); shot("34 on"); row.tap()
+        XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 60)); shot("35 devices"); app.buttons["Remove Living room"].tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 60)); app.buttons["Remove"].tap()
+        XCTAssertTrue(digits.waitForExistence(timeout: 60)); sleep(2); shot("36 prove"); digits.tap(); digits.typeText(try get("code?email=" + email))
+        XCTAssertTrue(app.staticTexts["2 of 5 devices"].waitForExistence(timeout: 60) || app.staticTexts["2 OF 5 DEVICES"].exists); shot("37 removed")
         app.buttons["Sign out"].tap(); shot("38 leave"); app.sheets.buttons["Sign out"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 15) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("39 out")
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("39 out")
     }
 
     func testWalk() {
@@ -81,38 +81,38 @@ final class ScreenTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); shot("1 welcome")
         app.buttons["Add your source"].tap()
-        XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 10)); shot("2 add source")
+        XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 60)); shot("2 add source")
         app.buttons["Cancel"].tap()
         app.buttons["Try it with free films"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 20)); shot("3 home")
+        XCTAssertTrue(app.tabBars.buttons["Movies"].waitForExistence(timeout: 60)); shot("3 home")
         app.tabBars.buttons["Movies"].tap()
         let film = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Big Buck Bunny'")).firstMatch
-        XCTAssertTrue(film.waitForExistence(timeout: 20)); sleep(3); shot("4 movies")
+        XCTAssertTrue(film.waitForExistence(timeout: 60)); sleep(3); shot("4 movies")
         app.buttons["Group: All movies"].tap()
         let pin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pin '")).firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 10)); pin.tap(); sleep(1); shot("4b groups")
+        XCTAssertTrue(pin.waitForExistence(timeout: 60)); pin.tap(); sleep(1); shot("4b groups")
         app.buttons["Close"].firstMatch.tap(); sleep(1); shot("4c pinned")
         app.tabBars.buttons["Home"].tap(); sleep(2); shot("4d home pinned"); app.tabBars.buttons["Movies"].tap()
-        XCTAssertTrue(film.waitForExistence(timeout: 10)); film.tap(); XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10)); sleep(2); shot("5 movie")
+        XCTAssertTrue(film.waitForExistence(timeout: 60)); film.tap(); XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 60)); sleep(2); shot("5 movie")
         app.buttons["Play"].tap(); sleep(14); shot("5b playing")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(4); shot("5c playing wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.tap(); let close = app.buttons["Close"].firstMatch
-        if close.waitForExistence(timeout: 5) { close.tap() } else { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 10), "the player did not close"); sleep(1)
+        if close.waitForExistence(timeout: 10) { close.tap() } else { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 60), "the player did not close"); sleep(1)
         app.tabBars.buttons["Live"].tap(); sleep(2); shot("6 live")
         app.tabBars.buttons["Search"].tap(); sleep(1); shot("7 search")
         app.buttons["Settings"].firstMatch.tap(); sleep(1); shot("8 settings")
-        app.buttons["Get Sofalark Pro"].tap(); XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 10)); shot("9 pro")
+        app.buttons["Get Sofalark Pro"].tap(); XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 60)); shot("9 pro")
 
         // bought, but in use on five other devices
         app.terminate(); app.launchArguments = ["--five-others"]; app.launch()
-        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 20)); app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
         let row = app.buttons["Pro isn't on for this device"]
         XCTAssertTrue(row.waitForExistence(timeout: 60)); row.tap() // Apple's test shop can take 20 s to answer on GitHub's Mac
         let old = app.buttons["Remove Old iPhone"]
-        XCTAssertTrue(old.waitForExistence(timeout: 10)); XCTAssertFalse(app.staticTexts["This device"].exists); shot("10 devices full")
-        old.tap(); XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); shot("11 remove")
+        XCTAssertTrue(old.waitForExistence(timeout: 60)); XCTAssertFalse(app.staticTexts["This device"].exists); shot("10 devices full")
+        old.tap(); XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 60)); shot("11 remove")
         app.buttons["Remove"].tap()
-        XCTAssertTrue(app.staticTexts["This device"].waitForExistence(timeout: 5)); XCTAssertFalse(old.exists); sleep(1); shot("12 devices on")
+        XCTAssertTrue(app.staticTexts["This device"].waitForExistence(timeout: 60)); XCTAssertFalse(old.exists); sleep(1); shot("12 devices on")
     }
 }

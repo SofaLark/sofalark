@@ -78,12 +78,17 @@ final class Pro: ObservableObject {
     func refresh() async {
         looked = Date()
         var has = false, proof: String?
-        for await r in Transaction.currentEntitlements {
-            if case .verified(let t) = r, t.productID == Self.id, t.revocationDate == nil { has = true; proof = r.jwsRepresentation }
-        }
         #if DEBUG
+        let ask = !Self.fiveOthers // the test shop took 93 s to answer on a slow Mac
         if Self.fiveOthers { has = true }
+        #else
+        let ask = true
         #endif
+        if ask {
+            for await r in Transaction.currentEntitlements {
+                if case .verified(let t) = r, t.productID == Self.id, t.revocationDate == nil { has = true; proof = r.jwsRepresentation }
+            }
+        }
         bought = has
         receipt = proof
         showSeats() // what is known already, before anybody is asked
