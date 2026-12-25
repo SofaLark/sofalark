@@ -1,0 +1,20 @@
+# Sofalark's sign-in server, on Cloudflare's free plan.
+# Secrets, never in the code: RESEND_API_KEY (sends the emails), CODE_KEY (random, made at the first deploy).
+name = "sofalark-accounts"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+# Resend's free plan stops at 100 a day.
+MAILS_A_DAY = "95"
+
+[triggers]
+crons = ["17 4 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sofalark"
+database_id = "FILLED-IN-AT-DEPLOY"
+migrations_dir = "migrations"

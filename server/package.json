@@ -1,0 +1,7 @@
+{
+  "name": "sofalark-accounts",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js", "deploy": "wrangler d1 migrations apply sofalark --remote && wrangler deploy" },
+  "devDependencies": { "esbuild": "^0.25.0", "miniflare": "^5.20261217.1", "wrangler": "^4.177.0" }
+}

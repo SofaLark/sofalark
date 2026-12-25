@@ -4,3 +4,5 @@ App/Info.plist
 App/Sofalark.entitlements
 DerivedData/
 .swiftpm/
+node_modules/
+.wrangler/
