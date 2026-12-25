@@ -1,19 +1,5 @@
 #include "mkvhls.h"
-/* Sound conversion is left out of version 1: only what Apple's player takes as it is. The calls below are where a converter
- * would go; without one, every other sound format is "not supported" and the film plays with a note about it. */
-typedef struct SoundConv SoundConv;
-typedef int (*sc_frame_fn)(void *ctx, const uint8_t *data, size_t len, int64_t at);
-#define SC_RATE 48000
-#define SC_FRAME 1536
-static int sc_supported(const char *c, int d) { (void)c; (void)d; return 0; }
-static SoundConv *sc_open(const char *c, int d, const uint8_t *s, size_t sn, int r, int ch, const uint8_t *p, size_t n) {
-    (void)c; (void)d; (void)s; (void)sn; (void)r; (void)ch; (void)p; (void)n; return NULL; }
-static void sc_close(SoundConv *s) { (void)s; }
-static const uint8_t *sc_sample_frame(const SoundConv *s, size_t *n) { (void)s; *n = 0; return NULL; }
-static void sc_reset(SoundConv *s) { (void)s; }
-static int sc_packet(SoundConv *s, const uint8_t *p, size_t n, int64_t t, sc_frame_fn f, void *x) {
-    (void)s; (void)p; (void)n; (void)t; (void)f; (void)x; return 0; }
-static int sc_finish(SoundConv *s, sc_frame_fn f, void *x) { (void)s; (void)f; (void)x; return 0; }
+#include "soundconv.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -55,7 +41,7 @@ static size_t fullbox(Buf *b, const char *type, int version, uint32_t flags) {
 static void end(Buf *b, size_t at) { set32(b, at, (uint32_t)(b->n - at)); }
 
 /* ---- types ---- */
-enum { A_NONE, A_AAC, A_AC3, A_EAC3, A_FLAC, A_CONVERT /* would be turned into AC-3 by a converter */ };
+enum { A_NONE, A_AAC, A_AC3, A_EAC3, A_FLAC, A_CONVERT /* turned into AC-3 on the way (soundconv.c) */ };
 
 typedef struct {
     uint64_t number;
@@ -373,7 +359,7 @@ static int setup_audio(MkvFile *f) {
     case A_CONVERT: {
         size_t len = 0;
         sc_close(f->conv);
-        f->conv = sc_open(t->codec, t->depth, t->priv, t->privn, f->a_rate, t->channels, p, n);
+        f->conv = sc_open(t->codec, t->depth, f->a_rate, t->channels, p, n);
         const uint8_t *frame = f->conv ? sc_sample_frame(f->conv, &len) : NULL;
         uint8_t *copy = frame ? malloc(len) : NULL;
         if (!copy) return 0;

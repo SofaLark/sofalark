@@ -1,5 +1,5 @@
 /* Repackages a Matroska (.mkv) film as fragmented MP4 pieces for Apple's player (HLS).
- * Nothing is decoded or re-encoded: the picture and sound data are copied as they are. Own code, plain C, no libraries. */
+ * The picture is copied as it is, and so is the sound, except the kinds Apple does not play: those become Dolby Digital. */
 #ifndef MKVHLS_H
 #define MKVHLS_H
 

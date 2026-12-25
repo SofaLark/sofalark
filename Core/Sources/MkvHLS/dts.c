@@ -125,6 +125,7 @@ static int scale(Dts *d, Bits *b, int how, int *sum, float *out) {
 /* The next sample of a band; w: it was sent as the difference from a prediction. */
 static inline float step_on(float *past, float v, const int16_t *w) {
     if (w) v += (past[0] * w[0] + past[1] * w[1] + past[2] * w[2] + past[3] * w[3]) / 8192.f;
+    if (!(v < 3e7f && v > -3e7f)) v = 0; /* only damaged sound gets this loud: it must not ring on for ever */
     past[3] = past[2]; past[2] = past[1]; past[1] = past[0]; past[0] = v;
     return v;
 }

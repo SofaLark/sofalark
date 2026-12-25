@@ -31,6 +31,13 @@ Movies and series in the viewer's own source are also shown sorted by the platfo
 Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, which the purchase screen says before buying. Settings > Pro lists the devices and frees a place for a new one, any time and without contacting us.
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film or a live channel plays over AirPlay (the phone fetches the channel and hands it to the TV).
 
+## Version 1.1 (branch `dts-sound`, on top of `accounts`)
+1.0.0 (build 5) was approved on 2026-12-25. The next upload must have a higher version: 1.1.0 is set.
+- **DTS, MP3 and PCM sound in .mkv films** become Dolby Digital in the app. Our own decoder, from the public standard, without a licence from DTS. The owner was told on 2026-12-25 that the core patents have probably run out but nobody with a law degree has confirmed it, that the DTS-HD layer is left out on purpose, and that DTS has made player apps drop it before; he decided to put it in. Don't write "DTS" in the store texts or pictures, and never use the logo. To leave it out: `NO_DTS` in `Package.swift`, then a new build.
+- "What's New": More .mkv films play with sound.
+- **Casting picture** third (`Sofalark-63-6.png`), and in the description "Sends films and live channels to your TV with AirPlay while you keep browsing".
+- The sign-in stays invisible while `SignIn.address` is empty, so 1.1 can go out before it.
+
 ## With the sign-in update (branch `accounts`, first update after launch; owner agreed 2026-12-25)
 The buyer signs in with their email on any phone; each phone takes one of the five places. Family Sharing stays OFF: it would give every relative five places and can't be undone. Off in the app until `SignIn.address` in `App/Sources/Pro.swift` is filled in.
 Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (deploys), `SignIn.address` filled in, `MACTEST`, `TESTFLIGHT`, tried on two real phones; then together with sending it in:

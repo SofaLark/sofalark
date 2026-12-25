@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS(.v16), .macOS(.v13)],
     products: [.library(name: "SofalarkCore", targets: ["SofalarkCore", "MkvHLS", "Gunzip"])],
     targets: [
-        .target(name: "MkvHLS", path: "Core/Sources/MkvHLS"),
+        .target(name: "MkvHLS", path: "Core/Sources/MkvHLS"), // with cSettings: [.define("NO_DTS")] DTS sound is left out
         .target(name: "Gunzip", path: "Core/Sources/Gunzip", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "SofalarkCore", dependencies: ["Gunzip"], path: "Core/Sources/SofalarkCore"),
         .testTarget(name: "SofalarkCoreTests", dependencies: ["SofalarkCore", "MkvHLS"], path: "Core/Tests/SofalarkCoreTests"),
