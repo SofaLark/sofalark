@@ -40,7 +40,7 @@ struct SoundConv {
 
 static int kind_of(const char *c, int depth) {
     if (HAVE_DTS && !strncmp(c, "A_DTS", 5) && strcmp(c, "A_DTS/LOSSLESS") && strcmp(c, "A_DTS/EXPRESS")) return DTS;
-    if (!strcmp(c, "A_MPEG/L3")) return MP3;
+    if (!strcmp(c, "A_MPEG/L3") || !strcmp(c, "A_MPEG/L2")) return MP3; /* minimp3 reads both */
     if (!strcmp(c, "A_PCM/INT/LIT") && (depth == 16 || depth == 24)) return PCM;
     return 0;
 }
