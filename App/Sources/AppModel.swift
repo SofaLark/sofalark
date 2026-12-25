@@ -72,7 +72,7 @@ final class AppModel: ObservableObject {
     init() {
         if !UserDefaults.standard.bool(forKey: "begun") { Keychain.clear(); UserDefaults.standard.set(true, forKey: "begun") }
         #if DEBUG
-        if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile) } // each walk starts from nothing
+        if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile); Vault().token = nil } // each walk starts from nothing
         #endif
         sources = Disk.read([Source].self, sourcesFile) ?? []
         history = Disk.read(History.self, historyFile) ?? History()

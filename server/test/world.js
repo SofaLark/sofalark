@@ -16,7 +16,7 @@ export function fakeApple({ leafOid = "1.2.840.113635.100.6.11.1", middleOid = "
   const make = (n, ca, ext) => {
     writeFileSync(f(n + ".ext"), ext);
     run("req", "-new", "-key", f(n + ".key"), "-subj", `/CN=${cn} ${n}`, "-out", f(n + ".csr"));
-    run("x509", "-req", "-in", f(n + ".csr"), ...(ca ? ["-CA", f(ca + ".pem"), "-CAkey", f(ca + ".key")] : ["-key", f(n + ".key")]), "-set_serial", String(Date.now()) + n.length, "-days", "3000", "-sha384", "-extfile", f(n + ".ext"), "-out", f(n + ".pem"));
+    run("x509", "-req", "-in", f(n + ".csr"), ...(ca ? ["-CA", f(ca + ".pem"), "-CAkey", f(ca + ".key")] : ["-signkey", f(n + ".key")]), "-set_serial", String(Date.now()) + n.length, "-days", "3000", "-sha384", "-extfile", f(n + ".ext"), "-out", f(n + ".pem"));
     run("x509", "-in", f(n + ".pem"), "-outform", "der", "-out", f(n + ".der"));
     return readFileSync(f(n + ".der")).toString("base64");
   };

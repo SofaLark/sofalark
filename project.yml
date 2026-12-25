@@ -55,9 +55,10 @@ targets:
   SofalarkUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [{ path: UITests, excludes: [Info.plist] }]
     dependencies: [{ target: Sofalark }]
-    settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }
+    settings: { base: { CODE_SIGNING_ALLOWED: NO } }
+    info: { path: UITests/Info.plist, properties: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: true } } } # the test talks to a server on the same computer
 schemes:
   Sofalark:
     build: { targets: { Sofalark: all } }

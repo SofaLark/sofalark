@@ -31,6 +31,17 @@ Movies and series in the viewer's own source are also shown sorted by the platfo
 Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, which the purchase screen says before buying. Settings > Pro lists the devices and frees a place for a new one, any time and without contacting us.
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film or a live channel plays over AirPlay (the phone fetches the channel and hands it to the TV).
 
+## With the sign-in update (branch `accounts`, first update after launch; owner agreed 2026-12-25)
+The buyer signs in with their email on any phone; each phone takes one of the five places. Family Sharing stays OFF: it would give every relative five places and can't be undone. Off in the app until `SignIn.address` in `App/Sources/Pro.swift` is filled in.
+Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (deploys), `SignIn.address` filled in, `MACTEST`, `TESTFLIGHT`, tried on two real phones; then together with sending it in:
+- **App privacy:** no longer "Data Not Collected". Collected, linked to the person, not for tracking, only for "App Functionality": Email Address, Purchase History, Device ID, Other Data (device name). Say "optional" where Apple asks; it is only collected from people who sign in.
+- **App Store Connect > App Information > App Store Server Notifications:** production and sandbox address `<server>/v1/apple`, version 2. Without it refunds aren't noticed.
+- **Website:** publish the branch `sign-in` of SofaLark/website (privacy, support).
+- **Description:** "No account, no ads, no tracking" becomes "No account needed, no ads, no tracking"; "usable on up to 5 of your devices at a time" becomes "usable on up to 5 devices at a time". **Screenshot 4** says "No account with us": becomes "No account needed".
+- **For the reviewer, added:** Signing in is optional: buying and using Pro on the buyer's own devices works without it. With their email the buyer can use the same five places on phones that have another Apple Account, their own or someone's they choose, and later on Android. The email code only proves who is signing in; Pro itself is sold only through In-App Purchase, and the server accepts only a purchase signed by the App Store. Settings > Pro > Delete this sign-in deletes the account.
+- The reviewer needs a way in: no demo account needed, any email address works, and a Sandbox purchase counts.
+- Risk: guideline 3.1.1 forbids "own mechanisms to unlock" and 3.1.3(b) only speaks of the buyer's own use on other platforms. If Apple objects, the update waits, not the app that is out.
+
 ## Deadline: April 2027, build with Xcode 27
 Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.
 To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).

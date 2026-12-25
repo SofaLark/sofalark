@@ -24,6 +24,34 @@ final class ScreenTests: XCTestCase {
         app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
     }
 
+    /// Pro on a phone that didn't buy it: sign in with the buyer's email, see the list, change it with a second code, leave.
+    func testSignIn() throws {
+        func get(_ path: String) throws -> String { try String(contentsOf: URL(string: "http://127.0.0.1:8789/" + path)!, encoding: .utf8) }
+        let email = "buyer\(Int.random(in: 1...999_999))@example.com"
+        _ = try get("buyer?email=" + email)
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh", "--signin", "http://127.0.0.1:8788"]; app.launch()
+        XCTAssertTrue(app.buttons["Try it with free films"].waitForExistence(timeout: 60)); app.buttons["Try it with free films"].tap()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 20)); app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 10)); app.buttons["Get Sofalark Pro"].tap()
+        let start = app.buttons["Sign in to use Pro from another phone"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10)); if !start.isHittable { app.swipeUp() }; shot("30 offer"); start.tap()
+        let field = app.textFields["Email"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText(email); shot("31 email"); app.buttons["Send the code"].tap()
+        let digits = app.textFields["6 digits"]
+        XCTAssertTrue(digits.waitForExistence(timeout: 15)); shot("32 code"); digits.typeText("000000")
+        XCTAssertTrue(app.staticTexts["That's not the code. Look for the newest email from Sofalark."].waitForExistence(timeout: 10)); shot("33 wrong")
+        digits.tap(); digits.typeText(try get("code?email=" + email))
+        let row = app.buttons["Pro, on 3 of 5 devices"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20)); shot("34 on"); row.tap()
+        XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 10)); shot("35 devices"); app.buttons["Remove Living room"].tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); app.buttons["Remove"].tap()
+        XCTAssertTrue(digits.waitForExistence(timeout: 15)); sleep(2); shot("36 prove"); digits.tap(); digits.typeText(try get("code?email=" + email))
+        XCTAssertTrue(app.staticTexts["2 of 5 devices"].waitForExistence(timeout: 15) || app.staticTexts["2 OF 5 DEVICES"].exists); shot("37 removed")
+        app.buttons["Sign out"].tap(); shot("38 leave"); app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last!.tap()
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 15) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("39 out")
+    }
+
     func testWalk() {
         let app = XCUIApplication()
         app.launchArguments = ["--fresh"]

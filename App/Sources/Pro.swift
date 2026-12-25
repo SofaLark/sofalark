@@ -3,16 +3,34 @@ import SofalarkCore
 import StoreKit
 import UIKit
 
-/// Sofalark Pro: bought once, no subscription, on up to five of the buyer's devices at a time.
+/// Where the sign-in server lives. Empty: the app has no sign-in and shows nothing about it.
+enum SignIn {
+    static let address = ""
+    static var url: URL? {
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "--signin"), i + 1 < CommandLine.arguments.count { return URL(string: CommandLine.arguments[i + 1]) }
+        #endif
+        return address.isEmpty ? nil : URL(string: address)
+    }
+}
+
+/// Sofalark Pro: bought once, no subscription, on up to five devices at a time.
+/// Without a sign-in the list of devices is in the buyer's iCloud (Seats); with one it is on our server (Account).
 @MainActor
 final class Pro: ObservableObject {
     static let id = "com.sofalark.app.pro"
-    /// Pro is on: bought, and this device has one of the five places.
+    /// Pro is on: bought (or signed in with the buyer's email), and this device has one of the five places.
     @Published private(set) var owned = UserDefaults.standard.bool(forKey: "pro")
     @Published private(set) var bought = false
     @Published private(set) var devices: [Seats.Device] = []
     @Published private(set) var seat = Seats.State.active
     private let seats: Seats
+    private let account: Account?
+    /// How the sign-in stands. nil: not signed in.
+    @Published private(set) var signIn: AccountState?
+    /// The purchase on this phone is used with this other email.
+    @Published private(set) var elsewhere: String?
+    private var receipt: String?
     @Published private(set) var product: Product?
     @Published private(set) var busy = false
     @Published var message: String?
@@ -27,6 +45,10 @@ final class Pro: ObservableObject {
         seats = Seats(store: store, me: Self.deviceID, name: UIDevice.current.name,
                       wasRemoved: { UserDefaults.standard.bool(forKey: "seat.removed") },
                       setRemoved: { UserDefaults.standard.set($0, forKey: "seat.removed") })
+        account = SignIn.url.map { Account(base: $0, device: Self.deviceID, name: UIDevice.current.name, vault: Vault()) { r in
+            let (d, a) = try await WebFetcher.session.data(for: r)
+            return (d, (a as? HTTPURLResponse)?.statusCode ?? 0)
+        } }
         CloudSeats.shared.onChange = { [weak self] keys, account in
             guard let self = self else { return }
             self.seats.changed(keys: keys, account: account)
@@ -46,23 +68,42 @@ final class Pro: ObservableObject {
         if product == nil { product = try? await Product.products(for: [Self.id]).first }
     }
 
+    /// iOS keeps an app for days: a phone that was taken off the list notices when Sofalark is opened again.
+    func lookAgain() {
+        guard Date().timeIntervalSince(looked) > 3600 else { return }
+        Task { await refresh() }
+    }
+    private var looked = Date()
+
     func refresh() async {
-        var has = false
+        looked = Date()
+        var has = false, proof: String?
         for await r in Transaction.currentEntitlements {
-            if case .verified(let t) = r, t.productID == Self.id, t.revocationDate == nil { has = true }
+            if case .verified(let t) = r, t.productID == Self.id, t.revocationDate == nil { has = true; proof = r.jwsRepresentation }
         }
         #if DEBUG
         if Self.fiveOthers { has = true }
         #endif
         bought = has
-        if has { seats.checkIn() }
+        receipt = proof
+        showSeats() // what is known already, before anybody is asked
+        await account?.refresh(receipt: proof)
+        if has, account?.signedIn != true { seats.checkIn() }
         showSeats()
     }
 
     private func showSeats() {
-        devices = seats.devices
-        seat = seats.state
-        owned = bought && seat == .active
+        signIn = account?.state
+        elsewhere = account?.elsewhere
+        if let a = account, let s = signIn, s.state != .nopro || !bought {
+            devices = s.devices.map { Seats.Device(id: $0.id, name: $0.name, added: Date(timeIntervalSince1970: $0.added / 1000), seen: Date(timeIntervalSince1970: $0.seen / 1000)) }
+            seat = s.state == .full ? .full : s.state == .removed ? .removed : .active
+            owned = a.allows(bought: bought)
+        } else {
+            devices = seats.devices
+            seat = seats.state
+            owned = bought && seat == .active
+        }
         UserDefaults.standard.set(owned, forKey: "pro")
     }
 
@@ -84,10 +125,47 @@ final class Pro: ObservableObject {
 
     // MARK: devices
 
-    var me: String { seats.me }
-    func remove(_ d: Seats.Device) { seats.remove(d.id); showSeats() }
-    func rename(_ d: Seats.Device, _ name: String) { seats.rename(d.id, name); showSeats() }
-    func useHere() { seats.takeSeat(); showSeats() }
+    /// The list comes from the server and not from iCloud.
+    var shared: Bool { signIn.map { $0.state != .nopro || !bought } ?? false }
+    var me: String { shared ? signIn?.devices.first { $0.me }?.id ?? "" : seats.me }
+    var canSignIn: Bool { account != nil }
+    /// Changing another device needs a code from the buyer's email first.
+    func needsCode(_ d: Seats.Device) -> Bool { shared && d.id != me && signIn?.manage != true }
+
+    func remove(_ d: Seats.Device) { change { try await $0.remove(d.id) } orCloud: { $0.remove(d.id) } }
+    func rename(_ d: Seats.Device, _ name: String) { change { try await $0.rename(d.id, name) } orCloud: { $0.rename(d.id, name) } }
+    func useHere() { change { try await $0.useHere() } orCloud: { $0.takeSeat() } }
+    private func change(_ there: @escaping (Account) async throws -> Void, orCloud here: (Seats) -> Void) {
+        guard shared else { here(seats); showSeats(); return }
+        Task { message = await run(there) }
+    }
+
+    // MARK: sign-in
+
+    /// Does something with the account and shows how things stand after it. Returns what went wrong, in words.
+    private func run(_ work: (Account) async throws -> Void) async -> String? {
+        guard let a = account else { return nil }
+        busy = true
+        defer { busy = false; showSeats() }
+        do { try await work(a); return nil } catch { return error.localizedDescription }
+    }
+    func sendCode(to email: String) async -> String? { await run { try await $0.sendCode(to: email) } }
+    func signIn(email: String, code: String) async -> String? {
+        let r = receipt
+        return await run { try await $0.signIn(email: email, code: code, receipt: r) }
+    }
+    func moveHere() async -> String? {
+        guard let r = receipt else { return nil }
+        return await run { try await $0.move(receipt: r) }
+    }
+    func sendManageCode() async -> String? { await run { try await $0.sendManageCode() } }
+    func manage(code: String) async -> String? { await run { try await $0.manage(code: code) } }
+    func signOut() async -> String? { await run { try await $0.signOut() } }
+    func deleteSignIn() async -> String? {
+        let why = await run { try await $0.delete() }
+        if why == nil { await refresh() }
+        return why
+    }
 
     /// Kept in the Keychain, apart from the passwords: a reinstalled app is still the same device.
     private static let deviceID: String = {
@@ -120,6 +198,23 @@ final class Pro: ObservableObject {
         do { try await AppStore.sync() } catch { return } // the viewer closed Apple's sign-in
         await refresh()
         if !bought { message = "This Apple Account hasn't bought Sofalark Pro." }
+    }
+}
+
+/// The sign-in's key in the Keychain; the mark for the buyer's other phones in iCloud.
+@MainActor final class Vault: AccountVault {
+    private static let mark = "account.linked"
+    var token: String? {
+        get { Keychain.get("token", in: "sofalark.account") }
+        set { Keychain.set("token", newValue, in: "sofalark.account") }
+    }
+    var cache: Data? {
+        get { UserDefaults.standard.data(forKey: "account") }
+        set { UserDefaults.standard.set(newValue, forKey: "account") }
+    }
+    var linked: Bool {
+        get { NSUbiquitousKeyValueStore.default.bool(forKey: Self.mark) }
+        set { NSUbiquitousKeyValueStore.default.set(newValue, forKey: Self.mark); NSUbiquitousKeyValueStore.default.synchronize() }
     }
 }
 

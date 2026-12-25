@@ -1,0 +1,44 @@
+name: Sign-in server
+
+# Tests the server and puts it on Cloudflare. Starts when the SERVER file changes, or by hand. Linux only.
+# Repository secrets, never in the code: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, RESEND_API_KEY.
+on:
+  workflow_dispatch:
+  push:
+    paths: [SERVER]
+
+concurrency: { group: server, cancel-in-progress: false }
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read }
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-fund --no-audit && npm test
+      - name: Put it on Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          for n in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID RESEND_API_KEY; do [ -n "${!n}" ] || { echo "::error::The secret $n is missing"; exit 1; }; done
+          id() { npx wrangler d1 list --json | jq -r '.[] | select(.name == "sofalark") | .uuid'; }
+          [ -n "$(id)" ] || npx wrangler d1 create sofalark > /dev/null
+          sed -i "s/FILLED-IN-AT-DEPLOY/$(id)/" wrangler.toml
+          npx wrangler d1 migrations apply sofalark --remote
+          # CODE_KEY is made once and stays: nobody has to know it.
+          F="$RUNNER_TEMP/s.json"; umask 077
+          if npx wrangler secret list --format json 2>/dev/null | jq -e 'any(.[]; .name == "CODE_KEY")' > /dev/null 2>&1; then jq -n '{RESEND_API_KEY: env.RESEND_API_KEY}' > "$F"
+          else K="$(openssl rand -hex 32)" jq -n '{RESEND_API_KEY: env.RESEND_API_KEY, CODE_KEY: env.K}' > "$F"; fi
+          npx wrangler deploy --secrets-file "$F" | tee "$RUNNER_TEMP/out.txt"; rm -f "$F"
+          URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"; sleep 5
+          curl -fsS --retry 5 --retry-all-errors "$URL/" # answers, and a stranger gets nothing:
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/v1/me")" = 401 ]
+          echo "The address for the app: $URL"

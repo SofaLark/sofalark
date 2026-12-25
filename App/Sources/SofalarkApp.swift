@@ -5,6 +5,7 @@ struct SofalarkApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var pro = Pro()
     @StateObject private var playback = Playback.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,7 @@ struct SofalarkApp: App {
                 .tint(.lark)
                 .onChange(of: pro.owned) { playback.smallWindow = $0 }
                 .onAppear { playback.smallWindow = pro.owned }
+                .onChange(of: phase) { if $0 == .active { pro.lookAgain() } }
         }
     }
 }

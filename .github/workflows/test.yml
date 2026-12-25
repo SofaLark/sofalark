@@ -57,6 +57,7 @@ jobs:
           UDID="$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')"
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b > /dev/null
           python3 Tests/server.py media & 
+          (cd server && npm ci --no-fund --no-audit > /dev/null && node test/serve.js) & # the sign-in server
           # signed for this Mac only ("-"): an unsigned app has no Keychain
           set +e
           # MACTEST may name single tests after its first line, to save time: SofalarkTests/AppTests/testX
