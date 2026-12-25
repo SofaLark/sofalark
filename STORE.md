@@ -32,7 +32,7 @@ Pro is a non-consumable. It works on up to 5 of the buyer's devices at a time, w
 It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPlayer, and on the Wi-Fi only while such a film or a live channel plays over AirPlay (the phone fetches the channel and hands it to the TV).
 
 ## Version 1.1 (branch `dts-sound`, on top of `accounts`)
-1.0.0 (build 5) was approved on 2026-12-25. The next upload must have a higher version: 1.1.0 is set.
+1.0.0 (build 5) was approved on 2026-12-25. 1.1.0 (build 6) went to TestFlight on 2026-12-25, 14:25 UTC: films, live, buying and platforms passed on the simulated iPhone; not yet tried on a real one.
 - **DTS, Opus, MP3, MP2 and PCM sound in .mkv films** become Dolby Digital in the app. Our own decoder, from the public standard, without a licence from DTS. The owner was told on 2026-12-25 that the core patents have probably run out but nobody with a law degree has confirmed it, that the DTS-HD layer is left out on purpose, and that DTS has made player apps drop it before; he decided to put it in. Don't write "DTS" in the store texts or pictures, and never use the logo. To leave it out: `NO_DTS` in `Package.swift`, then a new build.
 - "What's New": More .mkv films play with sound.
 - **Platform list** renews itself every week from sofalark.com. Privacy page already says so.
