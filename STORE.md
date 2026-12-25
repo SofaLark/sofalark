@@ -40,6 +40,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 - The sign-in stays invisible while `SignIn.address` is empty, so 1.1 can go out before it.
 
 ## Version 1.2 (branch `subtitles`, on top of 1.1)
+1.2.0 (build 7) went to TestFlight on 2026-12-25, 19:43 UTC, and takes the place of 1.1, which was never sent in: its notes below apply too. Films, sound, subtitles, live, buying and the free limit passed on the simulated iPhone; not yet tried on a real one or a TV.
 - **Subtitles inside .mkv films** (SRT, ASS/SSA, WebVTT), under the player's own subtitle button, also over AirPlay. Not shown: subtitles that are pictures (Blu-ray, DVD).
 - "What's New": Subtitles inside .mkv films. Pick them with the subtitle button in the player; your choice stays for the next episode.
 - Don't promise "all subtitles" in the description.
