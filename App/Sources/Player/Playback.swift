@@ -28,7 +28,7 @@ final class Playback: NSObject, ObservableObject {
     var onStopped: ((Playable, Double, Double) -> Void)?
     var smallWindow = false // picture in picture, Pro
 
-    private var player: AVPlayer?
+    private(set) var player: AVPlayer?
     private var controller: PlayerController?
     private var item: Playable?
     private var loaded: Playable?
@@ -54,6 +54,7 @@ final class Playback: NSObject, ObservableObject {
         report()
         if inWindow { inWindow = false; controller?.player = nil; controller = nil }
         self.queue = queue
+        chosen = nil; choices = nil // another film: Apple's player decides by the phone's settings
         setUp()
         showFullScreen()
         open(p, from: seconds)
@@ -306,8 +307,33 @@ final class Playback: NSObject, ObservableObject {
         startMkv(m, p, from: at.isFinite ? at : 0)
     }
 
+    // MARK: subtitles
+
+    /// The subtitle somebody chose, for the next episode and for when the film moves to the TV: both start a new item.
+    private struct Chosen { var name: String, language: String? }
+    private var chosen: Chosen?
+    private var choices: (item: AVPlayerItem, group: AVMediaSelectionGroup)?
+
+    private func rememberSubtitle() {
+        guard let c = choices, c.item === player?.currentItem else { return }
+        let o = c.item.currentMediaSelection.selectedMediaOption(in: c.group)
+        chosen = o.flatMap { $0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? nil : Chosen(name: $0.displayName, language: $0.extendedLanguageTag) }
+        choices = nil
+    }
+    private func offerSubtitles(_ i: AVPlayerItem) {
+        Task { @MainActor [weak self] in
+            guard let g = try? await i.asset.loadMediaSelectionGroup(for: .legible), let self = self, self.player?.currentItem === i else { return }
+            self.choices = (i, g)
+            guard let c = self.chosen else { return }
+            let full = g.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+            if let o = full.first(where: { $0.displayName == c.name && $0.extendedLanguageTag == c.language })
+                ?? full.first(where: { c.language != nil && $0.extendedLanguageTag == c.language }) { i.select(o, in: g) }
+        }
+    }
+
     private func start(_ i: AVPlayerItem, _ p: Playable, from seconds: Double, fallback: URL? = nil) {
         guard let player = player, item == p else { return }
+        rememberSubtitle()
         i.externalMetadata = [Self.meta(.commonIdentifierTitle, p.title), Self.meta(.iTunesMetadataTrackSubTitle, p.subtitle)]
         var ready = false
         watch = i.observe(\.status) { [weak self] i, _ in
@@ -323,6 +349,7 @@ final class Playback: NSObject, ObservableObject {
                     self.fail((p.live ? "This channel isn't playing right now." : "This video couldn't be played.") + "\n\n" + Self.reason(i))
                 } else if i.status == .readyToPlay, !ready {
                     ready = true
+                    self.offerSubtitles(i)
                     if seconds > 1, abs(i.currentTime().seconds - seconds) > 12 {
                         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { _ in player.play() }
                     } else { player.play() }

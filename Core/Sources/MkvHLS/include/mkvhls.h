@@ -25,4 +25,22 @@ int mkv_playlist(const MkvFile *f, char **out, size_t *len);
 int mkv_init_segment(const MkvFile *f, uint8_t **out, size_t *len);
 int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len);
 
+/* ---- subtitles ----
+ * They lie between the pictures: every piece made brings the ones it passes. Text only; subtitles stored as pictures
+ * (Blu-ray, DVD) are counted and otherwise left alone. */
+typedef struct {
+    const char *codec;                 /* S_TEXT/UTF8, S_TEXT/ASS, S_TEXT/SSA or S_TEXT/WEBVTT */
+    const char *lang, *name;           /* as the file says: "eng", "Commentary"; "" = not said */
+    int forced, is_default, hearing;   /* forced: only what isn't in the film's own language; hearing: for the hard of hearing */
+    const uint8_t *setup; size_t setup_len; /* the styles of an ASS file */
+} MkvSub;
+typedef struct { int sub; double start, seconds; const uint8_t *text; size_t len; } MkvText; /* seconds < 0: not said */
+
+int mkv_sub_count(const MkvFile *f);
+int mkv_picture_subs(const MkvFile *f);
+MkvSub mkv_sub(const MkvFile *f, int i);
+double mkv_segment_start(const MkvFile *f, int index); /* seconds into the film */
+/* What the last mkv_segment() call passed. Valid until the next one. */
+int mkv_texts(const MkvFile *f, const MkvText **out);
+
 #endif

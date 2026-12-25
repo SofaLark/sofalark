@@ -1,5 +1,5 @@
 """Serves the made-up test films with jumping (Range), the way media servers do. python3 server.py <folder>"""
-import http.server, os, re, sys, time
+import http.server, os, re, subprocess, sys, time
 ROOT = sys.argv[1]
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -23,6 +23,10 @@ class H(http.server.BaseHTTPRequestHandler):
         say(200, text.encode(), Content_Type="application/x-mpegurl")
     def do_GET(self):
         if self.path.startswith(("/live/", "/edge/")): return self.live()
+        if self.path.startswith("/shoot/"): # what is on the simulator's screen now, film and subtitles included
+            os.makedirs("shots", exist_ok=True)
+            subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", "shots/" + os.path.basename(self.path) + ".png"])
+            self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers(); return
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
         if self.path == "/shelves.m3u": p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shelves.m3u")
         if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return

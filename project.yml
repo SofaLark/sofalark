@@ -9,7 +9,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Sofalark:
@@ -48,7 +48,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - { path: Tests, excludes: [mkv, dts, server.py] } # those are run by hand on any computer
+      - { path: Tests, excludes: [mkv, dts, server.py, subs.py] } # those are run by hand on any computer
       - { path: Sofalark.storekit, buildPhase: resources }
     dependencies: [{ target: Sofalark }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }

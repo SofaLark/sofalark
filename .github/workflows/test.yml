@@ -28,6 +28,7 @@ jobs:
     if: needs.core.outputs.mac == '1'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - name: Make the test films
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
@@ -38,6 +39,9 @@ jobs:
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 50 -c:a aac h264_aac.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a dca -strict -2 -ac 2 h264_dts.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a libopus -ac 2 h264_opus.mkv
+          python3 ../Tests/subs.py .
+          ffmpeg -v error -y -i h264_ac3.mkv -i en.srt -i fr.srt -i ja.ass -map 0 -map 1 -map 2 -map 3 -c copy -metadata:s:s:0 language=eng -metadata:s:s:1 language=fre -metadata:s:s:2 language=jpn -metadata:s:s:2 title="Full" h264_subs.mkv
+          cp h264_subs.mkv h264_subs2.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a aac -movflags +faststart plain.mp4
           ffmpeg $SRC -c:v libx264 -preset veryfast -r 25 -g 100 -keyint_min 100 -sc_threshold 0 -c:a aac -f segment -segment_time 4 -segment_format mpegts live%02d.ts; ls
       - uses: actions/upload-artifact@v4

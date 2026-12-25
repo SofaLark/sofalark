@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 #define WINDOW (256 * 1024)
 #define MAX_TRACKS 64
@@ -49,7 +50,8 @@ typedef struct {
     char codec[40], lang[16];
     uint8_t *priv; size_t privn;
     int64_t default_ns, delay_ns; /* delay: the start-up part of a sound codec, not to be heard */
-    int is_default, encrypted, bad_compression;
+    int is_default, encrypted, bad_compression, zipped, forced, hearing;
+    char name[128]; int sub; /* sub: its number among the subtitles that can be shown, -1 = none */
     uint8_t strip[64]; int stripn; /* "header stripping": bytes to put back in front of every frame */
     int w, h, dw, dh, dunit;
     double rate; int channels, depth;
@@ -60,6 +62,7 @@ typedef struct { int64_t ns, pos; double seconds; } Seg;
 
 typedef struct { size_t at, len; int64_t ns; int key; } Sample; /* data at offset "at" in the data buffer */
 typedef struct { Sample *s; int n, cap; } Samples;
+typedef struct { MkvText *t; size_t *at; int n, cap; Buf data; } Texts;
 
 struct MkvFile {
     mkv_read_fn read; void *ctx;
@@ -78,6 +81,8 @@ struct MkvFile {
     /* where the next piece starts (the reader is already there when pieces are asked for in order) */
     int next_index; int64_t next_pos, next_cluster_ts;
     char summary[256], silent[40];
+    int subs[MAX_TRACKS], nsubs, picture_subs;
+    Texts texts;
 };
 
 /* ---- reading ---- */
@@ -186,6 +191,7 @@ static void parse_encodings(Track *t, const uint8_t *p, uint64_t n) {
         }
         if (compressed) {
             if (algo == 3 && setn <= sizeof t->strip) { if (setn) memcpy(t->strip, set, (size_t)setn); t->stripn = (int)setn; }
+            else if (algo == 0) t->zipped = 1; /* only looked at for subtitles */
             else t->bad_compression = 1;
         }
     }
@@ -195,7 +201,7 @@ static void parse_track(MkvFile *f, const uint8_t *p, uint64_t n) {
     if (f->ntr >= MAX_TRACKS) return;
     Track *t = &f->tr[f->ntr];
     memset(t, 0, sizeof *t);
-    t->is_default = 1; t->channels = 1; t->rate = 8000;
+    t->is_default = 1; t->channels = 1; t->rate = 8000; t->sub = -1;
     strcpy(t->lang, "eng"); /* Matroska's default language */
     char bcp[16] = "";
     Walk w = walk(p, n);
@@ -206,6 +212,9 @@ static void parse_track(MkvFile *f, const uint8_t *p, uint64_t n) {
         case 0x22B59C: strv(t->lang, sizeof t->lang, w.d, w.size); break;
         case 0x22B59D: strv(bcp, sizeof bcp, w.d, w.size); break;
         case 0x88: t->is_default = (int)uintv(w.d, w.size); break;
+        case 0x55AA: t->forced = uintv(w.d, w.size) != 0; break;
+        case 0x55AB: t->hearing = uintv(w.d, w.size) != 0; break;
+        case 0x536E: strv(t->name, sizeof t->name, w.d, w.size); break;
         case 0x23E383: t->default_ns = (int64_t)uintv(w.d, w.size); break;
         case 0x56AA: t->delay_ns = (int64_t)uintv(w.d, w.size); break;
         case 0x63A2: free(t->priv); t->priv = malloc((size_t)w.size + 1); if (t->priv) { memcpy(t->priv, w.d, (size_t)w.size); t->privn = (size_t)w.size; } break;
@@ -227,7 +236,13 @@ static void parse_track(MkvFile *f, const uint8_t *p, uint64_t n) {
     else if (!strcmp(t->codec, "A_EAC3")) t->akind = A_EAC3;
     else if (!strcmp(t->codec, "A_FLAC") && t->privn >= 42) t->akind = A_FLAC;
     else if (sc_supported(t->codec, t->depth)) t->akind = A_CONVERT;
+    if (t->type != 17 && t->zipped) t->bad_compression = 1;
     if (t->encrypted || t->bad_compression) t->akind = A_NONE;
+    if (t->type == 17 && !t->encrypted && !t->bad_compression) {
+        if (!strcmp(t->codec, "S_TEXT/UTF8") || !strcmp(t->codec, "S_TEXT/ASCII") || !strcmp(t->codec, "S_TEXT/ASS") || !strcmp(t->codec, "S_TEXT/SSA") ||
+            !strcmp(t->codec, "S_ASS") || !strcmp(t->codec, "S_SSA") || !strcmp(t->codec, "S_TEXT/WEBVTT")) { t->sub = f->nsubs; f->subs[f->nsubs++] = f->ntr; }
+        else f->picture_subs++;
+    }
     f->ntr++;
 }
 
@@ -594,6 +609,7 @@ void mkv_close(MkvFile *f) {
     if (!f) return;
     for (int i = 0; i < f->ntr; i++) free(f->tr[i].priv);
     sc_close(f->conv);
+    free(f->texts.t); free(f->texts.at); free(f->texts.data.p);
     free(f->segs); free(f->aframe); free(f->win); free(f);
 }
 
@@ -601,6 +617,61 @@ int mkv_segment_count(const MkvFile *f) { return f->nsegs; }
 double mkv_duration(const MkvFile *f) { double d = 0; for (int i = 0; i < f->nsegs; i++) d += f->segs[i].seconds; return d; }
 const char *mkv_summary(const MkvFile *f) { return f->summary; }
 const char *mkv_silent_codec(const MkvFile *f) { return f->silent; }
+
+/* ---- subtitles ---- */
+int mkv_sub_count(const MkvFile *f) { return f->nsubs; }
+int mkv_picture_subs(const MkvFile *f) { return f->picture_subs; }
+MkvSub mkv_sub(const MkvFile *f, int i) {
+    MkvSub s = { "", "", "", 0, 0, 0, NULL, 0 };
+    if (i < 0 || i >= f->nsubs) return s;
+    const Track *t = &f->tr[f->subs[i]];
+    MkvSub r = { t->codec, t->lang, t->name, t->forced, t->is_default, t->hearing, t->priv, t->privn };
+    return r;
+}
+double mkv_segment_start(const MkvFile *f, int i) { return i < 0 || i >= f->nsegs ? 0 : (double)f->segs[i].ns / 1e9; }
+int mkv_texts(const MkvFile *f, const MkvText **out) { *out = f->texts.t; return f->texts.n; }
+
+/* Unpacks zlib data to the end of b. */
+static int unzip(Buf *b, const uint8_t *p, size_t n) {
+    z_stream z;
+    memset(&z, 0, sizeof z);
+    if (inflateInit(&z) != Z_OK) return 0;
+    z.next_in = (Bytef *)p; z.avail_in = (uInt)n;
+    int r = Z_OK; size_t from = b->n;
+    while (r == Z_OK && b->n - from < 1 << 20) {
+        need(b, 4096);
+        if (b->bad) break;
+        z.next_out = b->p + b->n; z.avail_out = 4096;
+        r = inflate(&z, Z_NO_FLUSH);
+        b->n += 4096 - z.avail_out;
+    }
+    inflateEnd(&z);
+    if (r != Z_STREAM_END) b->n = from;
+    return r == Z_STREAM_END;
+}
+
+/* One subtitle block. A damaged one is left out: the film matters more. Returns its number in the list, or -1. */
+static int add_text(MkvFile *f, const Track *t, const uint8_t *p, size_t n, int64_t ns) {
+    Texts *x = &f->texts;
+    if (x->n >= 20000 || x->data.bad) return -1;
+    if (x->n == x->cap) {
+        int c = x->cap ? x->cap * 2 : 64;
+        MkvText *q = realloc(x->t, sizeof *q * (size_t)c);
+        if (!q) return -1;
+        x->t = q;
+        size_t *a = realloc(x->at, sizeof *a * (size_t)c);
+        if (!a) return -1;
+        x->at = a; x->cap = c;
+    }
+    size_t at = x->data.n;
+    put(&x->data, t->strip, (size_t)t->stripn);
+    if (t->zipped) { if (!unzip(&x->data, p, n)) return -1; } else put(&x->data, p, n);
+    if (x->data.bad) return -1;
+    MkvText m = { t->sub, (double)ns / 1e9, -1, NULL, x->data.n - at };
+    x->t[x->n] = m; x->at[x->n] = at;
+    return x->n++;
+}
+static void texts_done(MkvFile *f) { for (int i = 0; i < f->texts.n; i++) f->texts.t[i].text = f->texts.data.p + f->texts.at[i]; }
 
 /* ---- playlist ---- */
 int mkv_playlist(const MkvFile *f, char **out, size_t *len) {
@@ -785,8 +856,9 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
     Buf vd = { 0 }, ad = { 0 };
     Samples vs = { 0 }, as = { 0 };
     SoundOut conv_out = { &ad, &as };
-    int rc = 0, group_key = 1;
+    int rc = 0, group_key = 1, group_text = -1;
     int64_t group_pos = 0;
+    f->texts.n = 0; f->texts.data.n = 0; f->texts.data.bad = 0;
     uint32_t id; int64_t size; int h;
     while (pos < f->seg_end) {
         int r = elem(f, pos, &id, &size, &h);
@@ -800,7 +872,7 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
             if (size > 8 || rd(f, d, b, size) != size) { rc = -1; break; }
             ts = (int64_t)uintv(b, (uint64_t)size);
         } else if (id == 0xA0) { /* BlockGroup: a picture that refers to no other one is a starting point */
-            group_key = 1; group_pos = pos;
+            group_key = 1; group_pos = pos; group_text = -1;
             for (int64_t q = d; q < d + size;) {
                 uint32_t i2; int64_t s2; int h2;
                 if (elem(f, q, &i2, &s2, &h2) != 1 || s2 < 0) break;
@@ -812,12 +884,23 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
                 }
             }
             pos = d; continue;
+        } else if (id == 0x9B && group_text >= 0) { /* how long the subtitle of this group stays */
+            uint8_t b[8];
+            if (size <= 8 && rd(f, d, b, size) == size) f->texts.t[group_text].seconds = (double)uintv(b, (uint64_t)size) * (double)f->scale / 1e9;
+            group_text = -1;
         } else if (id == 0xA3 || id == 0xA1) {
             uint8_t hb[16]; uint64_t tn; int rel, fl;
             int64_t hn = rd(f, d, hb, size < 16 ? size : 16);
             int bh = hn > 0 ? block_head(hb, (size_t)hn, &tn, &rel, &fl) : 0;
             if (hn < 0) { rc = -1; break; }
             Track *t = bh ? track_by_number(f, tn) : NULL;
+            if (t && t->sub >= 0 && !(fl & 6) && size < 1 << 20) {
+                uint8_t *raw = load(f, d, size, 1 << 20);
+                if (!raw) { rc = -1; break; }
+                int k = add_text(f, t, raw + bh, (size_t)(size - bh), (ts + rel) * f->scale);
+                group_text = id == 0xA1 ? k : -1;
+                free(raw);
+            }
             if (t && (t == vt || t == at)) {
                 int64_t ns = (ts + rel) * f->scale;
                 int key = id == 0xA3 ? fl >> 7 & 1 : group_key;
@@ -876,6 +959,7 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
         pos = d + size;
     }
     if (rc >= 0 && f->conv && index == f->nsegs - 1 && sc_finish(f->conv, converted, &conv_out) < 0) rc = -1;
+    texts_done(f);
     if (rc < 0 || vd.bad || ad.bad || !vs.n) { free(vd.p); free(ad.p); free(vs.s); free(as.s); return -1; }
 
     /* picture: decode times are the display times in order, a fixed lead earlier */

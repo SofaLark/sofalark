@@ -32,6 +32,48 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// Collects what the player would write on the screen, and when.
+    private final class Reader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+        var seen: [(text: String, at: Double)] = []
+        func legibleOutput(_ o: AVPlayerItemLegibleOutput, didOutputAttributedStrings s: [NSAttributedString], nativeSampleBuffers: [Any], forItemTime t: CMTime) {
+            s.forEach { seen.append(($0.string, t.seconds)) }
+        }
+    }
+    func testSubtitles() async throws {
+        let p = Playback.shared
+        p.play(film("h264_subs.mkv"), from: 20, then: [film("h264_subs2.mkv")])
+        defer { p.stop() }
+        try await wait(60, "film with subtitles") { (p.position ?? 0) > 21 }
+        let i = try XCTUnwrap(p.player?.currentItem), group = try await i.asset.loadMediaSelectionGroup(for: .legible), g = try XCTUnwrap(group)
+        print("DEMO subtitles \(g.options.map { "\($0.displayName) [\($0.extendedLanguageTag ?? "-")]" }), chosen by itself: \(i.currentMediaSelection.selectedMediaOption(in: g)?.displayName ?? "none")")
+        XCTAssertEqual(g.options.map { $0.extendedLanguageTag }, ["en", "fr", "ja"])
+        XCTAssertNil(i.currentMediaSelection.selectedMediaOption(in: g))
+        // Reads `count` lines and compares each with the time it carries.
+        func check(_ item: AVPlayerItem, _ word: String, _ count: Int) async throws {
+            let r = Reader(), out = AVPlayerItemLegibleOutput(); out.setDelegate(r, queue: .main); out.advanceIntervalForDelegateInvocation = 0
+            item.add(out); let asked = Date()
+            defer { item.remove(out) }
+            try await wait(40, word) { r.seen.filter { $0.text.contains(word) }.count >= count }
+            print("DEMO \(word) after \(Date().timeIntervalSince(asked)) s: \(r.seen.map { "\($0.text.replacingOccurrences(of: "\n", with: " / ")) @\(($0.at * 100).rounded() / 100)" })")
+            for (n, s) in r.seen.filter({ $0.text.contains(word) }).enumerated() where n > 0 { // the first can be the one on screen already
+                let says = s.text.split(whereSeparator: { " \n".contains($0) }).compactMap { Double($0) }.first ?? -1
+                XCTAssertEqual(s.at, says, accuracy: 0.1, s.text)
+            }
+            for e in item.errorLog()?.events ?? [] { print("DEMO player's complaint: \(e.errorStatusCode) \(e.errorComment ?? "") \(e.uri?.split(separator: "/").last ?? "")") }
+        }
+        func shoot(_ name: String) async throws { _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8099/shoot/\(name)")!) }
+        i.select(g.options[0], in: g); try await check(i, "English", 3); try await shoot("subs-en")
+        i.select(g.options[2], in: g); try await check(i, "SIGN", 3); try await shoot("subs-ja")
+        i.select(g.options[1], in: g)
+        await i.seek(to: CMTime(seconds: 45, preferredTimescale: 600)); try await check(i, "Français", 3)
+        // The next episode starts with the subtitle chosen before.
+        await i.seek(to: CMTime(seconds: 58, preferredTimescale: 600))
+        try await wait(60, "next episode") { p.player?.currentItem !== i && (p.position ?? 100) > 2 && (p.position ?? 100) < 30 }
+        let j = try XCTUnwrap(p.player?.currentItem), next = try await j.asset.loadMediaSelectionGroup(for: .legible)
+        XCTAssertEqual(j.currentMediaSelection.selectedMediaOption(in: try XCTUnwrap(next))?.extendedLanguageTag, "fr")
+        try await check(j, "Français", 2)
+    }
+
     /// The way a live channel takes to a TV: over the Wi-Fi address of this phone, from a server that only talks to the app.
     func testLiveThroughThePhone() async throws {
         let p = Playable(url: URL(string: "http://127.0.0.1:8099/live/me/secret/7.m3u8")!, title: "7", source: UUID(), entry: Entry(id: "l:7", kind: .live, title: "7", group: "g"))

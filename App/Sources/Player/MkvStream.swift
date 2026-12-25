@@ -1,5 +1,6 @@
 import Foundation
 import MkvHLS
+import SofalarkCore
 
 /// One http connection reading a film from a position on, with what it has fetched so far. HttpSource's lock guards it.
 private final class Line {
@@ -229,13 +230,15 @@ final class MkvStream {
     private var closed = false
     /// Where the player should begin (seconds): it then asks for the piece there at once, not for the first ones.
     private var startAt = 0.0
+    /// The subtitles in the film, when it has any that are text.
+    private var desk: SubtitleDesk?
 
     init(url: URL, agent: String) { source = HttpSource(url: url, agent: agent) }
 
     /// base: the film server's address, on this phone only or on the Wi-Fi when a TV has to fetch the film.
     func playlistUrl(base: String, startAt: Double) -> URL {
         lock.lock(); self.startAt = startAt; lock.unlock()
-        return URL(string: "\(base)/hls/\(id)/index.m3u8")!
+        return URL(string: "\(base)/hls/\(id)/\(desk == nil ? "index" : "film").m3u8")!
     }
 
     /// Reads the film's track list and index. Calls back on the main queue.
@@ -253,7 +256,13 @@ final class MkvStream {
                 self.file = f
                 self.silentCodec = String(cString: mkv_silent_codec(f))
                 self.summary = String(cString: mkv_summary(f))
-                NSLog("Sofalark: mkv %@", self.summary)
+                NSLog("Sofalark: mkv %@, %d subtitles, %d of them pictures", self.summary, mkv_sub_count(f) + mkv_picture_subs(f), mkv_picture_subs(f))
+                let subs = (0..<mkv_sub_count(f)).map { n -> SubtitleTrack in
+                    let s = mkv_sub(f, n)
+                    return SubtitleTrack(codec: String(cString: s.codec), language: String(cString: s.lang), name: String(cString: s.name), forced: s.forced != 0,
+                                         hearing: s.hearing != 0, setup: s.setup.map { Data(bytes: $0, count: s.setup_len) } ?? Data())
+                }
+                if !subs.isEmpty { self.desk = SubtitleDesk(subs) }
             } else {
                 let why = self.source.lastError
                 problem = Problem(message: String(cString: err) + (why.isEmpty ? "" : " (\(why))"))
@@ -265,6 +274,7 @@ final class MkvStream {
     func close() {
         lock.lock(); closed = true; lock.unlock()
         source.close()
+        desk?.close()
         queue.async { if let f = self.file { mkv_close(f); self.file = nil }; self.pieces = [] }
     }
 
@@ -285,9 +295,25 @@ final class MkvStream {
             }
             return
         }
+        if name.hasPrefix("sub-"), name.hasSuffix(".vtt") {
+            let n = name.dropFirst(4).dropLast(4).split(separator: "-").compactMap { Int($0) }
+            guard n.count == 2, let d = desk else { done(gone); return }
+            d.ask(track: n[0], piece: n[1]) { done($0.map { HttpResponse(status: 200, contentType: "text/vtt; charset=utf-8", body: $0) } ?? gone) }
+            if d.waiting.contains(n[1]) { look(after: n[1], tries: 0) }
+            return
+        }
         queue.async {
             guard let f = self.file else { done(gone); return }
-            if name == "index.m3u8" {
+            if name == "film.m3u8", let d = self.desk {
+                self.lock.lock(); let at = self.startAt; self.lock.unlock()
+                let rate = self.source.total > 0 ? Double(self.source.total) * 8 / max(mkv_duration(f), 1) * 1.5 : 8_000_000
+                done(HttpResponse(status: 200, contentType: "application/vnd.apple.mpegurl", body: Data(Subtitles.master(d.tracks, film: "index.m3u8", bitrate: Int(rate), start: at).utf8)))
+            } else if name.hasPrefix("sub-"), name.hasSuffix(".m3u8"), let n = Int(name.dropFirst(4).dropLast(5)), self.desk?.tracks.indices.contains(n) == true {
+                var p: UnsafeMutablePointer<CChar>?, c = 0
+                guard mkv_playlist(f, &p, &c) == 0, let q = p else { done(gone); return }
+                done(HttpResponse(status: 200, contentType: "application/vnd.apple.mpegurl", body: Data(Subtitles.playlist(n, film: String(decoding: Data(bytes: q, count: c), as: UTF8.self)).utf8)))
+                free(q)
+            } else if name == "index.m3u8" {
                 var p: UnsafeMutablePointer<CChar>?, n = 0
                 guard mkv_playlist(f, &p, &n) == 0, let q = p else { done(gone); return }
                 var text = String(decoding: Data(bytes: q, count: n), as: UTF8.self)
@@ -304,6 +330,33 @@ final class MkvStream {
         }
     }
 
+    /// The player waits for the subtitles of a piece and hasn't asked for the piece itself. Usually it is about to. If not,
+    /// the piece is made for the subtitles alone, as long as it is near what is being watched.
+    private func look(after piece: Int, tries: Int) {
+        queue.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self = self, let d = self.desk, d.waiting.contains(piece) else { return }
+            self.lock.lock(); let near = abs(piece - self.lastAsked) <= 2, over = self.closed; self.lock.unlock()
+            if over { return }
+            if near { _ = self.piece(piece) }
+            if d.waiting.contains(piece) { if tries < 6 { self.look(after: piece, tries: tries + 1) } else { d.giveUp(piece: piece) } }
+        }
+    }
+
+    /// The subtitles the piece just made has passed.
+    private func collect(_ f: OpaquePointer, _ index: Int) {
+        guard let d = desk else { return }
+        var list: UnsafePointer<MkvText>?
+        let n = Int(mkv_texts(f, &list))
+        var lines: [(Int, SubtitleLine)] = []
+        if let l = list {
+            for t in UnsafeBufferPointer(start: l, count: n) where d.tracks.indices.contains(Int(t.sub)) {
+                let bytes = t.text.map { Data(bytes: $0, count: t.len) } ?? Data()
+                if let s = Subtitles.line(bytes, d.tracks[Int(t.sub)], start: t.start, seconds: t.seconds) { lines.append((Int(t.sub), s)) }
+            }
+        }
+        d.made(piece: index, start: mkv_segment_start(f, Int32(index)), lines: lines)
+    }
+
     private func piece(_ index: Int) -> HttpResponse {
         if let have = pieces.first(where: { $0.index == index }) { return HttpResponse(status: 200, contentType: "video/iso.segment", body: have.data) }
         lock.lock()
@@ -318,6 +371,7 @@ final class MkvStream {
             NSLog("Sofalark: piece %d not made (%@)", index, source.lastError)
             return .text(503, "not available")
         }
+        collect(f, index)
         let data = Data(bytesNoCopy: q, count: n, deallocator: .free)
         let took = Date().timeIntervalSince(since)
         if took > 2 || index < 2 { NSLog("Sofalark: piece %d (%.1f MB) took %.1f s", index, Double(n) / 1e6, took) }
