@@ -48,7 +48,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); app.buttons["Remove"].tap()
         XCTAssertTrue(digits.waitForExistence(timeout: 15)); sleep(2); shot("36 prove"); digits.tap(); digits.typeText(try get("code?email=" + email))
         XCTAssertTrue(app.staticTexts["2 of 5 devices"].waitForExistence(timeout: 15) || app.staticTexts["2 OF 5 DEVICES"].exists); shot("37 removed")
-        app.buttons["Sign out"].tap(); shot("38 leave"); app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last!.tap()
+        app.buttons["Sign out"].tap(); shot("38 leave"); app.sheets.buttons["Sign out"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 15) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("39 out")
     }
 

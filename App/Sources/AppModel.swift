@@ -39,7 +39,21 @@ struct Shelves: Sendable {
         empty = c.isEmpty
     }
 
-    private static let list = Bundle.main.url(forResource: "platforms", withExtension: "tsv").flatMap { try? Data(contentsOf: $0) }.map(PlatformList.init) ?? .none
+    /// The one in the app, or the one from the website if that is newer. A list fetched now is used from the next start on.
+    private static let list: PlatformList = {
+        let inside = Bundle.main.url(forResource: "platforms", withExtension: "tsv").flatMap { try? Data(contentsOf: $0) } ?? Data()
+        guard let d = try? Data(contentsOf: fetched), PlatformList.day(d) > PlatformList.day(inside) else { return PlatformList(inside) }
+        return PlatformList(d)
+    }()
+    private static let fetched = Disk.support.appendingPathComponent("platforms.tsv")
+    /// About once a week. Nothing is sent along; when it doesn't work, the list we have stays.
+    static func renewList() async {
+        let key = "platforms.asked", last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
+        guard abs(last.timeIntervalSinceNow) > 7 * 86_400, let u = URL(string: "https://sofalark.com/platforms.tsv"), let d = try? await WebFetcher().data(u) else { return }
+        UserDefaults.standard.set(Date(), forKey: key)
+        let ok = await Task.detached(priority: .utility) { PlatformList.whole(d) }.value
+        if ok { try? d.write(to: fetched, options: .atomic) }
+    }
     /// A chosen group, or one of the source's groups within a platform: "movie:platform:Netflix|movie:12".
     static func parts(_ id: String) -> (group: String, inside: String?) {
         guard id.contains(":platform:"), let i = id.firstIndex(of: "|") else { return (id, nil) }

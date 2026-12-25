@@ -76,13 +76,22 @@ public enum Platforms {
     public static func id(_ kind: Kind, _ platform: String) -> String { "\(kind.rawValue):platform:\(platform)" }
 }
 
-/// Which platform a title was made for, for sources that don't sort by platform. The list comes with the app and is made from
-/// Wikidata (Tools/platforms.py): the phone looks titles up in it by itself.
+/// Which platform a title was made for, for sources that don't sort by platform. A list comes with the app and a newer one from
+/// the website, made from Wikidata (tools/platforms.py there): the phone looks titles up in it by itself.
 public struct PlatformList: Sendable {
     private var ids: [String: UInt32] = [:] // "m603" or "s1399"
     private struct Named: Sendable { var kind: UInt8, year: Int, platforms: UInt32, known: Bool }
     private var names: [String: [Named]] = [:]
     public static let none = PlatformList(Data())
+    /// The day a list was made: its first line, "# 2026-12-25". Lists are compared by it.
+    public static func day(_ data: Data) -> String {
+        guard let l = data.prefix(40).split(separator: 10).first, l.first == UInt8(ascii: "#") else { return "" }
+        return String(decoding: l.dropFirst(), as: UTF8.self).trimmingCharacters(in: .whitespaces)
+    }
+    /// Something else than a whole list (a Wi-Fi's login page, half a file) must not replace the one we have.
+    public static func whole(_ data: Data) -> Bool {
+        data.count < 5_000_000 && data.last == 10 && day(data).count == 10 && PlatformList(data).count > 6000
+    }
     public var count: Int { names.count }
 
     public init(_ data: Data) {

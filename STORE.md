@@ -35,6 +35,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 1.0.0 (build 5) was approved on 2026-12-25. The next upload must have a higher version: 1.1.0 is set.
 - **DTS, Opus, MP3, MP2 and PCM sound in .mkv films** become Dolby Digital in the app. Our own decoder, from the public standard, without a licence from DTS. The owner was told on 2026-12-25 that the core patents have probably run out but nobody with a law degree has confirmed it, that the DTS-HD layer is left out on purpose, and that DTS has made player apps drop it before; he decided to put it in. Don't write "DTS" in the store texts or pictures, and never use the logo. To leave it out: `NO_DTS` in `Package.swift`, then a new build.
 - "What's New": More .mkv films play with sound.
+- **Platform list** renews itself every week from sofalark.com. Privacy page already says so.
 - **Casting picture** third (`Sofalark-63-6.png`), and in the description "Sends films and live channels to your TV with AirPlay while you keep browsing".
 - The sign-in stays invisible while `SignIn.address` is empty, so 1.1 can go out before it.
 
@@ -54,7 +55,7 @@ Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads
 To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).
 
 ## Before sending it in
-- Platform shelves (Netflix, Disney+ ...): from the source's own group names, and from `App/Resources/platforms.tsv`, which says what each platform made. Made by `Tools/platforms.py` from Wikidata (CC0, free for any use) plus about 100 titles by hand; refresh it now and then by changing the PLATFORMS file, then copy it from the branch `lists`. Plain names, no logos. TMDB's own lists would need a commercial agreement.
+- Platform shelves (Netflix, Disney+ ...): from the source's own group names, and from a list of what each platform made. Since 1.1 the list renews itself: SofaLark/website makes `platforms.tsv` every Monday from Wikidata (CC0, free for any use) plus about 100 titles by hand (`tools/` there), and the app fetches it about once a week. `App/Resources/platforms.tsv` is what a new phone starts with: copy the newest one over it before a release. Plain names, no logos. TMDB's own lists would need a commercial agreement; a feed of what is streaming right now (Streaming Availability API, from US$49 a month) was put off by the owner on 2026-12-25.
 - Casting picture made 2026-12-25 (`Sofalark-63-6.png`), true for build 5: place it third. `...-4-after-sign-in.png` replaces picture 4 with the sign-in update.
 - Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 4, 5.
 - "Xtream Codes" is out of the app's texts (owner agreed 2026-12-22), goes out with build 3. Build 2 still says it: don't send build 2 in. Screenshot 4 needs a new picture after that.

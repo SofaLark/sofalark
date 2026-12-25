@@ -383,6 +383,9 @@ final class PlatformsTests: XCTestCase {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App/Resources/platforms.tsv").standardized
         let since = Date(), l = PlatformList(try Data(contentsOf: file)); print("PLATFORMS read \(l.count) names in \(Date().timeIntervalSince(since)) s")
         XCTAssertGreaterThan(l.count, 7000)
+        let d = Data("# 2027-01-04\n".utf8) + (try Data(contentsOf: file))
+        XCTAssertEqual(PlatformList.day(d), "2027-01-04"); XCTAssertEqual(PlatformList(d).count, l.count); XCTAssertTrue(PlatformList.whole(d))
+        XCTAssertFalse(PlatformList.whole(d.dropLast(50))); XCTAssertFalse(PlatformList.whole(d.prefix(9000))); XCTAssertFalse(PlatformList.whole(Data("<html>Sign in</html>\n".utf8))); XCTAssertEqual(PlatformList.day(Data()), "")
         for (t, k, y, p) in [("Stranger Things", Kind.series, "2016", "Netflix"), ("Squid Game", .series, "2021", "Netflix"), ("EN - The Mandalorian (4K)", .series, "2019", "Disney+"), ("Soul", .movie, "2020", "Disney+"), ("The Boys", .series, "2019", "Prime Video"),
                              ("Ted Lasso", .series, "2020", "Apple TV"), ("CODA", .movie, "2021", "Apple TV"), ("Game of Thrones", .series, "2011", "HBO Max"), ("Prey", .movie, "2022", "Hulu"), ("Tulsa King", .series, "2022", "Paramount+"), ("Poker Face", .series, "2023", "Peacock")] {
             XCTAssertTrue(l.platforms(e(t, k, y)).contains(p), "\(t): \(l.platforms(e(t, k, y)))")

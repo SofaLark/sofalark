@@ -466,7 +466,14 @@ private struct SixDigits: View {
             .onChange(of: typed) { t in
                 let d = String(t.filter { ("0"..."9").contains($0) }.prefix(6))
                 if d != t { typed = d; return }
-                if d.count == 6 { Task { await done(d); typed = ""; focus = true } }
+                if d.count == 6 {
+                    Task {
+                        await done(d)
+                        typed = ""
+                        try? await Task.sleep(nanoseconds: 200_000_000) // the field is off until the answer has been shown
+                        focus = true
+                    }
+                }
             }
             .onAppear { focus = true }
     }
