@@ -165,7 +165,8 @@ public enum Subtitles {
             if used.contains(name) { var n = 2; while used.contains("\(name) \(n)") { n += 1 }; name += " \(n)" }
             used.insert(name)
             s += "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(name)\"" + (t.language.isEmpty ? "" : ",LANGUAGE=\"\(t.language)\"")
-                + ",DEFAULT=NO,AUTOSELECT=YES,FORCED=\(t.forced ? "YES" : "NO")"
+                // AUTOSELECT=YES makes the player turn them on by itself when it doesn't know the language of the sound.
+                + ",DEFAULT=NO,AUTOSELECT=\(t.forced ? "YES" : "NO"),FORCED=\(t.forced ? "YES" : "NO")"
                 + (t.hearing ? ",CHARACTERISTICS=\"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound\"" : "")
                 + ",URI=\"sub-\(i).m3u8\"\n"
         }

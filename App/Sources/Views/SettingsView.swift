@@ -235,10 +235,6 @@ struct ProOffer: View {
                     }
                     if pro.signIn?.state == .nopro { Text("You're signed in, but there is no Pro with this email yet. You can get it here, or sign in with this email on the phone that bought it.").font(.subheadline).foregroundStyle(Color.lark) }
                     if let m = pro.message { Text(m).font(.subheadline).foregroundStyle(Color.lark) }
-                    Button { Task { await pro.buy() } } label: {
-                        if pro.busy { ProgressView().tint(Color.night) } else { Text(pro.product.map { "Get Pro for \($0.displayPrice)" } ?? "Get Pro") }
-                    }
-                    .buttonStyle(LarkButton()).disabled(pro.busy)
                     Button("Restore purchase") { Task { await pro.restore() } }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
                     if pro.canSignIn, pro.signIn == nil {
                         Button("Sign in to use Pro from another phone") { signIn = true }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
@@ -247,6 +243,13 @@ struct ProOffer: View {
                         .font(.footnote).frame(maxWidth: .infinity)
                 }
                 .padding(24)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { // always in sight, however small the phone or large the letters
+                Button { Task { await pro.buy() } } label: {
+                    if pro.busy { ProgressView().tint(Color.night) } else { Text(pro.product.map { "Get Pro for \($0.displayPrice)" } ?? "Get Pro") }
+                }
+                .buttonStyle(LarkButton()).disabled(pro.busy)
+                .padding(.horizontal, 24).padding(.vertical, 12).background(Color.night)
             }
             .nightBackground()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }

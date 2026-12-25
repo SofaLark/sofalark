@@ -327,7 +327,12 @@ final class Playback: NSObject, ObservableObject {
         Task { @MainActor [weak self] in
             guard let g = try? await i.asset.loadMediaSelectionGroup(for: .legible), let self = self, self.player?.currentItem === i else { return }
             self.choices = (i, g)
-            guard let c = self.chosen else { return }
+            guard let c = self.chosen else {
+                // Somebody who has captions turned on in the phone's Accessibility settings gets them without asking.
+                if UIAccessibility.isClosedCaptioningEnabled, i.currentMediaSelection.selectedMediaOption(in: g) == nil,
+                   let o = AVMediaSelectionGroup.mediaSelectionOptions(from: g.options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages).first { i.select(o, in: g) }
+                return
+            }
             let full = g.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
             if let o = full.first(where: { $0.displayName == c.name && $0.extendedLanguageTag == c.language })
                 ?? full.first(where: { c.language != nil && $0.extendedLanguageTag == c.language }) { i.select(o, in: g) }

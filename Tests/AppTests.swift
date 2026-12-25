@@ -83,6 +83,7 @@ final class AppTests: XCTestCase {
     }
     func testSubtitles() async throws {
         let p = Playback.shared
+        try await Task.sleep(nanoseconds: 2_000_000_000) // the player of the test before is gone from the screen
         p.play(film("h264_subs.mkv"), from: 20, then: [film("h264_subs2.mkv")])
         defer { p.stop() }
         try await wait(60, "film with subtitles") { (p.position ?? 0) > 21 }
@@ -104,11 +105,12 @@ final class AppTests: XCTestCase {
             }
             for e in item.errorLog()?.events ?? [] { print("DEMO player's complaint: \(e.errorStatusCode) \(e.errorComment ?? "") \(e.uri?.split(separator: "/").last ?? "")") }
         }
-        func shoot(_ name: String) async throws { _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8099/shoot/\(name)")!) }
+        // Paused meanwhile: a picture can take half a minute on GitHub's Mac.
+        func shoot(_ name: String) async throws { p.player?.pause(); defer { p.player?.play() }; _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8099/shoot/\(name)")!) }
         i.select(g.options[0], in: g); try await check(i, "English", 3); try await shoot("subs-en")
         i.select(g.options[2], in: g); try await check(i, "SIGN", 3); try await shoot("subs-ja")
         i.select(g.options[1], in: g)
-        i.seek(to: CMTime(seconds: 45, preferredTimescale: 600)) { print("DEMO moved: \($0)") }; try await check(i, "Français", 3)
+        i.seek(to: CMTime(seconds: 30, preferredTimescale: 600)) { print("DEMO moved: \($0)") }; try await check(i, "Français", 3)
         // The next episode starts with the subtitle chosen before.
         i.seek(to: CMTime(seconds: 58, preferredTimescale: 600)) { print("DEMO moved: \($0)") }
         try await wait(60, "next episode") { p.player?.currentItem !== i && (p.position ?? 100) > 2 && (p.position ?? 100) < 30 }
