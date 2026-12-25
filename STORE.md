@@ -48,6 +48,7 @@ To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `r
 
 ## Before sending it in
 - Platform shelves (Netflix, Disney+ ...): from the source's own group names, and from `App/Resources/platforms.tsv`, which says what each platform made. Made by `Tools/platforms.py` from Wikidata (CC0, free for any use) plus about 100 titles by hand; refresh it now and then by changing the PLATFORMS file, then copy it from the branch `lists`. Plain names, no logos. TMDB's own lists would need a commercial agreement.
+- Casting picture made 2026-12-25 (`Sofalark-63-6.png`), true for build 5: place it third. `...-4-after-sign-in.png` replaces picture 4 with the sign-in update.
 - Pictures (Apple's rules: developer.apple.com/app-store/asset-best-practices): `brand/store/`. Header 3840x1646 and search 3840x2560, order of the screenshots 2, 3, 1, 4, 5.
 - "Xtream Codes" is out of the app's texts (owner agreed 2026-12-22), goes out with build 3. Build 2 still says it: don't send build 2 in. Screenshot 4 needs a new picture after that.
 - Decided 2026-12-22: launch on iPhone as it is, without accounts. One Pro for iPhone and Android together (email sign-in, own server, `Seats` list moved there) comes with the Android app. Until then the store text and website don't mention Android.
