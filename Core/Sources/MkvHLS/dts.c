@@ -122,6 +122,13 @@ static int scale(Dts *d, Bits *b, int how, int *sum, float *out) {
     return 1;
 }
 
+/* The next sample of a band; w: it was sent as the difference from a prediction. */
+static inline float step_on(float *past, float v, const int16_t *w) {
+    if (w) v += (past[0] * w[0] + past[1] * w[1] + past[2] * w[2] + past[3] * w[3]) / 8192.f;
+    past[3] = past[2]; past[2] = past[1]; past[1] = past[0]; past[0] = v;
+    return v;
+}
+
 int dts_packet(Dts *d, const uint8_t *data, size_t size, DtsFrame *f) {
     memset(f, 0, sizeof *f);
     Bits b = { data, size, 0, 0 };
@@ -200,7 +207,8 @@ int dts_packet(Dts *d, const uint8_t *data, size_t size, DtsFrame *f) {
 
         for (int c = 0; c < n; c++) for (int k = coded[c]; k < bands[c]; k++) {
             const int8_t *v = high_vq[get(&b, 10)];
-            for (int i = 0; i < eights * 8; i++) d->band[c][row + i][k] = (float)v[i] * sc[c][k][0] / 16.f;
+            float *past = d->past[c][k];
+            for (int i = 0; i < eights * 8; i++) d->band[c][row + i][k] = step_on(past, (float)v[i] * sc[c][k][0] / 16.f, predicted[c][k] ? predict_vq[vec[c][k]] : NULL);
         }
         if (lfe) {
             int count = 2 * lfe * eights;
@@ -229,23 +237,17 @@ int dts_packet(Dts *d, const uint8_t *data, size_t size, DtsFrame *f) {
                         }
                     } else for (int i = 0; i < 8; i++) q[i] = get_signed(&b, bits - 3);
                 }
-                for (int i = 0; i < 8; i++) {
-                    float v = (float)q[i] * s;
-                    if (predicted[c][k]) {
-                        const int16_t *w = predict_vq[vec[c][k]];
-                        v += (past[0] * w[0] + past[1] * w[1] + past[2] * w[2] + past[3] * w[3]) / 8192.f;
-                    }
-                    past[3] = past[2]; past[2] = past[1]; past[1] = past[0]; past[0] = v;
-                    d->band[c][row + i][k] = v;
-                }
+                const int16_t *w = predicted[c][k] ? predict_vq[vec[c][k]] : NULL;
+                for (int i = 0; i < 8; i++) d->band[c][row + i][k] = step_on(past, (float)q[i] * s, w);
             }
             if ((e == eights - 1 || often) && get(&b, 16) != 0xFFFF) return 0;
         }
         for (int c = 0; c < n; c++) {
-            for (int k = coded[c]; k < bands[c]; k++) for (int i = 0; i < 4; i++) d->past[c][k][i] = d->band[c][row - 1 - i][k];
             if (joint[c]) for (int k = bands[c]; k < bands[joint[c] - 1]; k++)
                 for (int i = row - eights * 8; i < row; i++) d->band[c][i][k] = d->band[joint[c] - 1][i][k] * js[c][k];
         }
+        /* bands that came from another channel, or are silent, are what the next frame predicts from, too */
+        for (int c = 0; c < n; c++) for (int k = bands[c]; k < BANDS; k++) for (int i = 0; i < 4; i++) d->past[c][k][i] = d->band[c][row - 1 - i][k];
         if (b.bad) return 0;
         (void)extra;
     }
