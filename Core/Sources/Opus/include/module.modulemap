@@ -1,0 +1,9 @@
+// Named by hand: a Mac takes "Opus" and "opus.h" for the same name and would leave the other headers out.
+module COpus {
+    header "opus_types.h"
+    header "opus_defines.h"
+    header "opus.h"
+    header "opus_multistream.h"
+    header "opus_custom.h"
+    export *
+}

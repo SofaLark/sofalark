@@ -8,9 +8,9 @@ let package = Package(
     platforms: [.iOS(.v16), .macOS(.v13)],
     products: [.library(name: "SofalarkCore", targets: ["SofalarkCore", "MkvHLS", "Gunzip"])],
     targets: [
-        .target(name: "Opus", path: "Core/Sources/Opus", exclude: ["COPYING", "README.md"],
+        .target(name: "COpus", path: "Core/Sources/Opus", exclude: ["COPYING", "README.md"],
                 cSettings: [.define("OPUS_BUILD"), .define("USE_ALLOCA"), .define("HAVE_LRINTF"), .headerSearchPath("."), .headerSearchPath("celt"), .headerSearchPath("silk"), .headerSearchPath("src")]),
-        .target(name: "MkvHLS", dependencies: ["Opus"], path: "Core/Sources/MkvHLS"), // with cSettings: [.define("NO_DTS")] DTS sound is left out
+        .target(name: "MkvHLS", dependencies: ["COpus"], path: "Core/Sources/MkvHLS"), // with cSettings: [.define("NO_DTS")] DTS sound is left out
         .target(name: "Gunzip", path: "Core/Sources/Gunzip", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "SofalarkCore", dependencies: ["Gunzip"], path: "Core/Sources/SofalarkCore"),
         .testTarget(name: "SofalarkCoreTests", dependencies: ["SofalarkCore", "MkvHLS"], path: "Core/Tests/SofalarkCoreTests"),
