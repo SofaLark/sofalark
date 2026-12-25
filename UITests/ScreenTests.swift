@@ -108,7 +108,7 @@ final class ScreenTests: XCTestCase {
         app.terminate(); app.launchArguments = ["--five-others"]; app.launch()
         XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 20)); app.buttons["Settings"].firstMatch.tap()
         let row = app.buttons["Pro isn't on for this device"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 60)); row.tap() // Apple's test shop can take 20 s to answer on GitHub's Mac
         let old = app.buttons["Remove Old iPhone"]
         XCTAssertTrue(old.waitForExistence(timeout: 10)); XCTAssertFalse(app.staticTexts["This device"].exists); shot("10 devices full")
         old.tap(); XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5)); shot("11 remove")

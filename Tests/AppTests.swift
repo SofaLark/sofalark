@@ -190,7 +190,7 @@ final class AppTests: XCTestCase {
         pro.remove(try XCTUnwrap(pro.devices.first)); XCTAssertFalse(pro.owned); XCTAssertTrue(pro.bought)
         step("remove"); await pro.refresh(); step("look again"); XCTAssertFalse(pro.owned, "came back by itself")
         pro.useHere(); XCTAssertTrue(pro.owned)
-        shop.clearTransactions()
+        shop.clearTransactions(); UserDefaults.standard.set(false, forKey: "pro") // the walks through the screens start without Pro
     }
 
     func testKeychain() {

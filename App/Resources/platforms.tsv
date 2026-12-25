@@ -1,4 +1,4 @@
-# 2026-12-23
+# 2026-12-25
 Netflix	?		2015	100 Day Bach
 Netflix	?		2026	A Couple of Lies
 Netflix	?		2017	Affairs of the Heart
@@ -7,7 +7,6 @@ Netflix	?		2024	Ascension
 Netflix	?		2016	Australia's Cheapest Weddings
 Netflix	?		2025	Bastion 36
 Netflix	?		2015	Beauty and the Beach
-Netflix	?		2022	Big Tree City
 Netflix	?		2024	Blondie in an Ancient Time
 Netflix	?		2022	Broken Health
 Netflix	?		2015	Cauet sur scène
@@ -51,7 +50,6 @@ Netflix	?		2016	Picture Perfect
 Netflix	?		2016	Pokémon: Sun & Moon
 Netflix	?		2015	Pokémon: XY & Z
 Netflix	?		2017	Selena LIVE! The Last Concert
-Netflix	?		2015	Sixth Sense
 Netflix	?		2017	Social Fabric
 Netflix	?		2018	Stretch Armstrong: The Breakout
 Netflix	?		2022	Survivors
@@ -1255,7 +1253,7 @@ Netflix	m	507618	2018	Feminists: What Were They Thinking?
 Netflix	m	507729	2018	Marlon Wayans: Woke-ish
 Netflix	m	507860	2017	Raktokorobi
 Netflix	m	508018	2018	The Warning
-Netflix	m	508466	2017	Sad Hill Unearthed
+Netflix	m	508466	2017	Desenterrando Sad Hill
 Netflix	m	508933	2018	Ricky Gervais: Humanity
 Netflix	m	508965	2019	Klaus
 Netflix	m	509080	2017	Lego Marvel Super Heroes - Guardians of the Galaxy: The Thanos Threat
@@ -1418,7 +1416,7 @@ Netflix	m	534110	2018	100 Days of Solitude
 Netflix	m	534598	2017	American Circumcision
 Netflix	m	534939	2018	Tu hijo
 Netflix	m	535340	2018	Iliza Shlesinger: Elder Millennial
-Netflix	m	535356	2019	Elisa & Marcela
+Netflix	m	535356	2019	Elisa y Marcela
 Netflix	m	535358	2018	Ellen DeGeneres: Relatable
 Netflix	m	537116	2021	Tick, Tick... Boom!
 Netflix	m	537138	2018	Twisted
@@ -1866,7 +1864,7 @@ Netflix	m	662155	2020	The Hidden Life of Trees
 Netflix	m	662237	2021	Sweet & Sour
 Netflix	m	662982	2015	The Search for Hitler's Bomb
 Netflix	m	664280	2020	David Attenborough: A Life on Our Planet
-Netflix	m	664413	2020	365 dni
+Netflix	m	664413	2020	365 Days
 Netflix	m	664524	2021	Geez & Ann
 Netflix	m	664593	2020	Eltilerin Savaşı
 Netflix	m	664996	2022	Apollo 10½
@@ -2002,7 +2000,7 @@ Netflix	m	726940	2020	Octonauts and the Caves of Sac Actun
 Netflix	m	727745	2021	The Kissing Booth 3
 Netflix	m	728133	2020	Milestone
 Netflix	m	729259	2020	Super Monsters: The New Class
-Netflix	m	729720	2021	Le Dernier Mercenaire
+Netflix	m	729720	2021	The Last Mercenary
 Netflix	m	730428	2020	Class of '83
 Netflix	m	731900	2020	Miss Andy
 Netflix	m	732459	2022	Blade of the 47 Ronin
@@ -2107,7 +2105,7 @@ Netflix	m	776142	2021	Crack: Cocaine, Corruption & Conspiracy
 Netflix	m	776552	2021	Misha and the Wolves
 Netflix	m	776673	2020	Vir Das: Outside In - The Lockdown Special
 Netflix	m	776835	2023	The Magician's Elephant
-Netflix	m	776909	2021	Sounds Like Love
+Netflix	m	776909	2021	Fuimos canciones
 Netflix	m	776979	2020	Cops and Robbers
 Netflix	m	777306	2020	Ma Rainey's Black Bottom: A Legacy Brought to Screen
 Netflix	m	777443	2025	The Electric State
@@ -2644,6 +2642,7 @@ Netflix	m	1500691	2025
 Netflix	m	1504358	2026	Don't Say Good Luck
 Netflix	m	1509871	2025	She Said Maybe
 Netflix	m	1511057	2026	Roommates
+Netflix	m	1514370	2027	Just Picture It
 Netflix	m	1514863	2026	Best of the Best
 Netflix	m	1515392	2026	Bad Day
 Netflix	m	1541113		The von Fersens
@@ -2684,9 +2683,9 @@ Netflix	m	1691538	2027	Eddie and the Beanstalk
 Netflix	m	1732479	2026	14th
 Netflix	m	1739202		Untold Raygun: Breaking Badly
 Netflix	m	1756307	2026	SCTV: The Greatest Show You've Never Heard Of
+Netflix	m	1888352	2015	Sixth Sense
 Netflix	s			CoComelon Lane
 Netflix	s			Dahmer - Monster: The Jeffrey Dahmer Story
-Netflix	s			Formula 1: Drive to Survive
 Netflix	s			The Haunting of Hill House
 Netflix	s			Tiger King
 Netflix	s	1424	2013	Orange Is the New Black
@@ -4296,6 +4295,7 @@ Netflix	s	158367	2017	Sylvanian Families
 Netflix	s	158396	2022	Cracow Monsters
 Netflix	s	158646	2022	Is It Cake?
 Netflix	s	158648	2022	Team Zenko Go
+Netflix	s	158694	2022	Big Tree City
 Netflix	s	158697	2022	Deepa & Anoop
 Netflix	s	158762	2022	
 Netflix	s	158764	2022	The Principles of Pleasure
@@ -4533,7 +4533,7 @@ Netflix	s	222792	2023	Chimp Empire
 Netflix	s	223119	2023	Yakitori: Soldiers of Misfortune
 Netflix	s	223121	2023	Ōoku: The Inner Chambers
 Netflix	s	223300	2025	The Abandons
-Netflix	s	223329	2024	
+Netflix	s	223329	2024	The Whirlwind
 Netflix	s	223386	2026	Man on Fire
 Netflix	s	223400	2023	The Chosen One
 Netflix	s	223447	2024	Jentry Chau vs. The Underworld
@@ -4990,7 +4990,7 @@ Netflix	s	330129	2026	Forbidden Woman
 Netflix	s	331650	2026	Umthetho
 Netflix	s	332282		Habilidad física 100: México
 Netflix	s	334994		The Woods
-Netflix	s	335339		我們的藍調時光
+Netflix	s	335339	2026	我們的藍調時光
 Netflix	s	335535	2026	Fading Grandeur
 Netflix	s	335536		Tyson
 Netflix	s	336243	2026	ChiaroScuro
@@ -5015,7 +5015,6 @@ Disney+	?		2027	The Choice: Max's Secret
 Disney+	?		2024	The Simpsons, season 36
 Disney+	?		2025	The Simpsons, season 37
 Disney+	?		2027	Zambrano
-Disney+	?		2027	Zombies 5: Secrets of the Sea
 Disney+	m		2020	Artemis Fowl
 Disney+	m		2022	Better Nate Than Ever
 Disney+	m		2022	Disenchanted
@@ -5168,13 +5167,13 @@ Disney+	m	1538718	2026	Disneyland Handcrafted
 Disney+	m	1548113	2026	The Muppet Show
 Disney+	m	1550797	2025	Prep & Landing: The Snowball Protocol
 Disney+	m	1564058	2025	Spidey and Iron Man: Avengers Team-Up!
+Disney+	m	1571826	2027	Zombies 5: Secrets of the Sea
 Disney+	m	1637319	2026	Hannah Montana 20th Anniversary Special
 Disney+	m	1644911	2019	Forky Asks a Question
 Disney+	m	1716604	2026	A Proud Family Wizmas
 Disney+	m	1725116		Simpsley
 Disney+	m	1729723	2026	Yellow Mirror
 Disney+	m	1732625	2026	Lego Disney Princess: Magical Mayhem
-Disney+	s			Star Wars: Skeleton Crew
 Disney+	s	1508	2005	Dancing with the Stars
 Disney+	s	4194	2008	Star Wars: The Clone Wars
 Disney+	s	50775	2001	Pernikahan Dini
@@ -5299,7 +5298,7 @@ Disney+	s	136342	2025	Disney Twisted-Wonderland: The Animation
 Disney+	s	137043	2022	Connect
 Disney+	s	137430	2023	Mila in the Multiverse
 Disney+	s	137437	2022	National Treasure: Edge of History
-Disney+	s	137871		Running Man: The one who plays on top of the one who runs
+Disney+	s	137871	2021	Running Man: The one who plays on top of the one who runs
 Disney+	s	137872	2022	Soundtrack #1
 Disney+	s	138492	2024	The Spiderwick Chronicles
 Disney+	s	138498	2024	Cristóbal Balenciaga (TV series)
@@ -5477,6 +5476,7 @@ Disney+	s	316488	2026	Unexpected Loves
 Disney+	s	323849	2019	Forky Asks a Question
 Disney+	s	324050	2026	Abandoned
 Disney+	s	324434	2026	Soy Luna: Let's Roll Again
+Disney+	s	329191		Afterlife with Archie
 Disney+	s	330906	2028	Warrior Cats
 Disney+	s	338841	2026	About Us
 Disney+	s	1740637	2027	Las reglas del boxeador
@@ -6317,7 +6317,6 @@ HBO Max	?		1996	Boxing After Dark
 HBO Max	?		1983	Carlin at Carnegie
 HBO Max	?		1988	Carly Simon: Live from Martha's Vineyard
 HBO Max	?		2016	Dios Inc.
-HBO Max	?		1987	HBO Storybook Musicals
 HBO Max	?		1973	HBO World Championship Boxing
 HBO Max	?		1986	Heavyweight unification series
 HBO Max	?		2022	House of the Dragon: The House That Dragons Built
@@ -6921,7 +6920,6 @@ HBO Max	s	155775	2022	Gordita Chronicles
 HBO Max	s	155779	2023	Tiny Toons Looniversity
 HBO Max	s	157010	2023	Motel Valkirias
 HBO Max	s	157021	2022	The Last Movie Stars
-HBO Max	s	157971		The Larry David Story
 HBO Max	s	158320		Phoenix Rising
 HBO Max	s	158596	2025	Beleza Fatal
 HBO Max	s	194635	2022	Ruxx
@@ -6996,8 +6994,9 @@ HBO Max	s	272393	2024	The Mind Behind Power
 HBO Max	s	273801		It's Florida, Man
 HBO Max	s	274555	2024	Operation Sabre
 HBO Max	s	276553	2025	Celtics City
+HBO Max	s	277344	1987	HBO Storybook Musicals
 HBO Max	s	277831		The Yogurt Shop Murders
-HBO Max	s	279060	2025	Chespirito: Sem Querer Querendo
+HBO Max	s	279060	2025	Chespirito: Not Really on Purpose
 HBO Max	s	280880	2025	Rage
 HBO Max	s	282696	2026	Ravalejar
 HBO Max	s	283393	2025	Paul American
@@ -7069,7 +7068,6 @@ Paramount+	s			A Gentleman in Moscow
 Paramount+	s			Criminal Minds: Evolution
 Paramount+	s			Joe Pickett
 Paramount+	s			Lioness
-Paramount+	s			Special Ops: Lioness
 Paramount+	s	4057	2005	Criminal Minds
 Paramount+	s	47562	2013	Inside Amy Schumer
 Paramount+	s	52814	2022	Halo
@@ -7552,7 +7550,6 @@ Peacock	?		2022	Days of Our Lives on Peacock
 Peacock	?		2022	Elimination Chamber (2022)
 Peacock	?		2025	High Horse: The Black Cowboy
 Peacock	?		2006	NBC Sunday Night Football
-Peacock	?		2023	Superbuns
 Peacock	?		2021	Top Chef Family Style
 Peacock	m		2025	Bridget Jones: Mad About the Boy
 Peacock	m		2023	Praise This
@@ -7636,6 +7633,7 @@ Peacock	s	218589	2024	Those About to Die
 Peacock	s	221089	2023	Who Killed Robert Wone?
 Peacock	s	222031	2024	Apples Never Fall
 Peacock	s	222766	2024	The Day of the Jackal
+Peacock	s	233344	2023	Superbuns
 Peacock	s	234655	2016	Creating Saturday Night Live
 Peacock	s	244321	2025	Lockerbie: A Search for Truth
 Peacock	s	244628	2025	Long Bright River
@@ -7691,6 +7689,7 @@ Crave	s	311920	2026
 Crave	s	334470	2026	It Gets Worse
 Crave	s	339528		Dégage (série)
 Discovery+	?		2025	I Trucchi del Maestro
+Discovery+	?		2021	Six Degrees with Mike Rowe
 Discovery+	?		2023	The King with Two Faces
 Discovery+	s	33275	2022	Urban Legend
 Discovery+	s	98696	2020	Aldri voksen
@@ -7734,7 +7733,6 @@ Crunchyroll	?		2011	JAPA-CON TV
 Crunchyroll	?		2015	Juni Taisen: Zodiac War
 Crunchyroll	?		2018	Kaiju Girls
 Crunchyroll	?		2019	Kemono Friends 2
-Crunchyroll	?		2019	King of Prism: Shiny Seven Stars
 Crunchyroll	?		2008	Koihime Musō, season 1
 Crunchyroll	?		1996	Kurokan
 Crunchyroll	?		2020	Kusoge-tte Iuna!
@@ -7750,7 +7748,6 @@ Crunchyroll	?		2009	Nogizaka Haruka no Himitsu: Purezza
 Crunchyroll	?		2020	Oh, Suddenly Egyptian God
 Crunchyroll	?		2014	Re:Zero
 Crunchyroll	?		2002	Saint Seiya: The Hades Chapter - Sanctuary
-Crunchyroll	?		2017	Schoolgirl Strikers: Animation Channel
 Crunchyroll	?		2013	Sega Hard Girls
 Crunchyroll	?		2018	Senran Kagura Shinovi Master
 Crunchyroll	?		2009	Shin Koihime Musō
@@ -7799,6 +7796,7 @@ Crunchyroll	m	466611	2013	Day Break Illusion
 Crunchyroll	m	483456	2018	Peacemaker Kurogane: Belief
 Crunchyroll	m	491123	2017	Children of Ether
 Crunchyroll	m	540294	2018	Starlight Promises
+Crunchyroll	m	570581	2019	King of Prism: Shiny Seven Stars
 Crunchyroll	m	609202	2019	Blackfox
 Crunchyroll	m	763762	2016	Shelter
 Crunchyroll	m	844390	2019	Final Fantasy XV: Episode Ardyn - Prologue
@@ -7967,6 +7965,7 @@ Crunchyroll	s	42786	2005	Ah My Buddha
 Crunchyroll	s	42821	2006	Welcome to the N.H.K.
 Crunchyroll	s	42826	2007	Mushi-Uta
 Crunchyroll	s	42828	2004	Rozen Maiden
+Crunchyroll	s	42836	2004	Fafner in the Azure
 Crunchyroll	s	42877	2005	Akagi
 Crunchyroll	s	42881	2002	Tenchi Muyo! GXP
 Crunchyroll	s	42885	2007	Myself ; Yourself
@@ -8194,6 +8193,7 @@ Crunchyroll	s	64793	2013	Mischievous Kiss: Love in Tokyo
 Crunchyroll	s	64831	2015	Isuca
 Crunchyroll	s	64957	2014	Shirogane no Ishi Argevollen
 Crunchyroll	s	65036	2015	Show by Rock!!
+Crunchyroll	s	65053	2014	Bakumatsu Rock
 Crunchyroll	s	65210	2016	BBK/BRNK
 Crunchyroll	s	65211	2016	ラクエンロジック
 Crunchyroll	s	65214	2016	Active Raid
@@ -8350,6 +8350,7 @@ Crunchyroll	s	69296	2017	Minami Kamakura High School Girls Cycling Club
 Crunchyroll	s	69297	2017	Nyanko Days
 Crunchyroll	s	69298	2017	One Room
 Crunchyroll	s	69300	2017	Piace: Watashi no Italian
+Crunchyroll	s	69341	2017	Schoolgirl Strikers: Animation Channel
 Crunchyroll	s	69342	2017	Seiren
 Crunchyroll	s	69355	2014	The Kindaichi Case Files R
 Crunchyroll	s	69367	2015	Saekano
