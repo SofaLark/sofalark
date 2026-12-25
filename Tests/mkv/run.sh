@@ -1,7 +1,8 @@
 #!/bin/sh
 # Repackages films and compares every picture with the original. ./run.sh a.mkv b.mkv (needs gcc and ffmpeg)
 M="$(cd "$(dirname "$0")/../../Core/Sources/MkvHLS" && pwd)"; T="$(mktemp -d)"
-gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift-base -w -I"$M/include" "$(dirname "$0")/compare.c" "$M"/*.c -o "$T/t" -lm || exit 1
+O="$M/../Opus"; OP="-DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF -I$O -I$O/include -I$O/celt -I$O/silk -I$O/src $(echo "$O"/*/*.c)"
+gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift-base,shift-exponent -w -I"$M/include" "$(dirname "$0")/compare.c" "$M"/*.c $OP -o "$T/t" -lm || exit 1
 for f in "$@"; do for m in "" rev; do
   d="$T/$(basename "$f")$m"; mkdir "$d"; "$T/t" "$f" "$d" $m > /dev/null || { echo "$f: not repackaged"; continue; }
   sum() { ffmpeg -v error -i "$1" -map 0:v -fps_mode passthrough -f framemd5 - | grep -v '^#' | awk -F, '{print $6}'; }

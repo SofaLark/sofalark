@@ -1,4 +1,4 @@
-/* Film sound Apple's player doesn't take (DTS, MP3 in .mkv, plain PCM) to Dolby Digital, which it does. */
+/* Film sound Apple's player doesn't take (DTS, Opus, MP3 in .mkv, plain PCM) to Dolby Digital, which it does. */
 #ifndef SOUNDCONV_H
 #define SOUNDCONV_H
 #include <stddef.h>
@@ -12,8 +12,9 @@ typedef struct SoundConv SoundConv;
 typedef int (*sc_frame_fn)(void *ctx, const uint8_t *data, size_t len, int64_t at);
 
 int sc_supported(const char *codec, int depth);
-/* first = the track's first packet: tells the real number of speakers. NULL = can't be converted. */
-SoundConv *sc_open(const char *codec, int depth, int rate, int channels, const uint8_t *first, size_t len);
+/* setup = what the file's track header says about the codec; first = the first packet: tells the real number of speakers.
+ * NULL = can't be converted. */
+SoundConv *sc_open(const char *codec, int depth, const uint8_t *setup, size_t setup_len, int rate, int channels, const uint8_t *first, size_t len);
 void sc_close(SoundConv *s);
 /* A silent frame of the kind that comes out (describes the format). */
 const uint8_t *sc_sample_frame(const SoundConv *s, size_t *len);

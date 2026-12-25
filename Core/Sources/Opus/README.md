@@ -1,0 +1,1 @@
+The decoder of libopus 1.5.2 (https://github.com/xiph/opus), unchanged: only the files a decoder needs. BSD licence and free patent licences, see COPYING; the text is in the app under About > Licences.

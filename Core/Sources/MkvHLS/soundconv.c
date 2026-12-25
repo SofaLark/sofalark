@@ -4,6 +4,7 @@
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_FLOAT_OUTPUT
 #include "minimp3.h" /* public domain (CC0) */
+#include <opus_multistream.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -21,13 +22,14 @@
 #define PHASES 256
 #define PI 3.14159265358979323846
 
-enum { DTS = 1, MP3, PCM };
+enum { DTS = 1, MP3, PCM, OPUS };
+#define CAP 5760 /* samples of the longest packet part, per speaker */
 enum { L, C, R, LS, RS, LFE }; /* Dolby's order */
 
 struct SoundConv {
     int kind, depth, rate, channels; /* as the file says */
     int out;                         /* 2 or 6 */
-    Dts *dts; mp3dec_t mp3;
+    Dts *dts; mp3dec_t mp3; OpusMSDecoder *opus;
     Ac3 *enc;
     /* resampling: what is still needed of the input, and where the next sample is taken */
     float *wait[6]; int waiting, wait_cap; double take; int from_rate;
@@ -41,6 +43,7 @@ struct SoundConv {
 static int kind_of(const char *c, int depth) {
     if (HAVE_DTS && !strncmp(c, "A_DTS", 5) && strcmp(c, "A_DTS/LOSSLESS") && strcmp(c, "A_DTS/EXPRESS")) return DTS;
     if (!strcmp(c, "A_MPEG/L3") || !strcmp(c, "A_MPEG/L2")) return MP3; /* minimp3 reads both */
+    if (!strcmp(c, "A_OPUS")) return OPUS;
     if (!strcmp(c, "A_PCM/INT/LIT") && (depth == 16 || depth == 24)) return PCM;
     return 0;
 }
@@ -182,6 +185,23 @@ static int decode(SoundConv *s, const uint8_t **p, size_t *len, const float *in[
         in[L] = buf; in[R] = buf + cap; *rate = info.hz;
         return n;
     }
+    if (s->kind == OPUS) {
+        /* the order Opus has them in; 7.1 has two more behind, which join the surround speakers */
+        static const uint8_t to[9][8] = { { 0 }, { C }, { L, R }, { L, C, R }, { L, R, LS, RS }, { L, C, R, LS, RS }, { L, C, R, LS, RS, LFE }, { 0 }, { L, C, R, LS, RS, LS, RS, LFE } };
+        float *x = malloc(sizeof(float) * CAP * 8);
+        int n = x ? opus_multistream_decode_float(s->opus, *p, *len > 1 << 20 ? 0 : (opus_int32)*len, x, CAP, 0) : 0;
+        *len = 0;
+        if (n > 0) for (int c = 0; c < s->channels; c++) {
+            int q = to[s->channels][c];
+            float *o = buf + q * cap;
+            if (!in[q]) memset(o, 0, sizeof(float) * (size_t)n);
+            for (int i = 0; i < n; i++) o[i] += x[i * s->channels + c] * (s->channels == 8 && (q == LS || q == RS) ? .70710678f : 1.f);
+            in[q] = o;
+        }
+        free(x);
+        *rate = SC_RATE;
+        return n > 0 ? n : 0;
+    }
     static const uint8_t order[7][6] = { { 0 }, { C }, { L, R }, { L, R, C }, { L, R, LS, RS }, { L, R, C, LS, RS }, { L, R, C, LFE, LS, RS } };
     int b = s->depth / 8, n = (int)(*len / (size_t)(b * s->channels));
     if (n > cap) n = cap;
@@ -200,7 +220,6 @@ static int decode(SoundConv *s, const uint8_t **p, size_t *len, const float *in[
 }
 
 int sc_packet(SoundConv *s, const uint8_t *data, size_t len, int64_t ns, sc_frame_fn out, void *ctx) {
-    enum { CAP = 4096 };
     float *buf = malloc(sizeof(float) * CAP * 6);
     if (!buf) return -1;
     int64_t want = (int64_t)floor((double)ns * SC_RATE / 1e9 + .5);
@@ -232,6 +251,7 @@ int sc_finish(SoundConv *s, sc_frame_fn out, void *ctx) {
 
 void sc_reset(SoundConv *s) {
     if (s->dts) dts_reset(s->dts);
+    if (s->opus) opus_multistream_decoder_ctl(s->opus, OPUS_RESET_STATE);
     mp3dec_init(&s->mp3);
     ac3_reset(s->enc);
     s->have = s->waiting = s->from_rate = s->started = 0; s->at = s->in_at = 0;
@@ -243,7 +263,7 @@ static int keep(void *ctx, const uint8_t *d, size_t n, int64_t at) {
     return 0;
 }
 
-SoundConv *sc_open(const char *codec, int depth, int rate, int channels, const uint8_t *first, size_t len) {
+SoundConv *sc_open(const char *codec, int depth, const uint8_t *setup, size_t setup_len, int rate, int channels, const uint8_t *first, size_t len) {
     int kind = kind_of(codec, depth);
     if (!kind || rate <= 0 || rate > 192000 || (kind == PCM && (channels < 1 || channels > 6))) return NULL;
     SoundConv *s = calloc(1, sizeof *s);
@@ -256,6 +276,19 @@ SoundConv *sc_open(const char *codec, int depth, int rate, int channels, const u
         if (!dts_packet(s->dts, first, len, &f)) { sc_close(s); return NULL; } /* no core: a kind of DTS we don't know */
         channels = f.channels;
     }
+    if (kind == OPUS) { /* RFC 7845, 5.1 */
+        uint8_t map[8] = { 0, 1 };
+        int streams = 1, pairs, bad = 0;
+        channels = setup_len >= 19 && !memcmp(setup, "OpusHead", 8) ? setup[9] : 0;
+        pairs = channels - 1;
+        if (channels && setup[18]) { /* more than two speakers */
+            if (channels > 8 || setup_len < 21 + (size_t)channels) channels = 0;
+            else { streams = setup[19]; pairs = setup[20]; memcpy(map, setup + 21, (size_t)channels); }
+        } else if (channels > 2) channels = 0;
+        s->channels = channels;
+        if (channels && channels != 7) s->opus = opus_multistream_decoder_create(SC_RATE, channels, streams, pairs, map, &bad);
+        if (!s->opus || bad) { sc_close(s); return NULL; }
+    }
     s->out = kind != MP3 && channels > 2 ? 6 : 2;
     if (!(s->enc = ac3_open(s->out)) || silence(s, SC_FRAME) < 0 || encode(s, keep, s) < 0) { sc_close(s); return NULL; }
     sc_reset(s);
@@ -265,7 +298,7 @@ const uint8_t *sc_sample_frame(const SoundConv *s, size_t *len) { *len = s->sile
 
 void sc_close(SoundConv *s) {
     if (!s) return;
-    dts_close(s->dts); ac3_close(s->enc);
+    dts_close(s->dts); ac3_close(s->enc); if (s->opus) opus_multistream_decoder_destroy(s->opus);
     for (int c = 0; c < 6; c++) { free(s->fifo[c]); free(s->wait[c]); }
     free(s);
 }

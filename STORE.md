@@ -33,7 +33,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 
 ## Version 1.1 (branch `dts-sound`, on top of `accounts`)
 1.0.0 (build 5) was approved on 2026-12-25. The next upload must have a higher version: 1.1.0 is set.
-- **DTS, MP3 and PCM sound in .mkv films** become Dolby Digital in the app. Our own decoder, from the public standard, without a licence from DTS. The owner was told on 2026-12-25 that the core patents have probably run out but nobody with a law degree has confirmed it, that the DTS-HD layer is left out on purpose, and that DTS has made player apps drop it before; he decided to put it in. Don't write "DTS" in the store texts or pictures, and never use the logo. To leave it out: `NO_DTS` in `Package.swift`, then a new build.
+- **DTS, Opus, MP3, MP2 and PCM sound in .mkv films** become Dolby Digital in the app. Our own decoder, from the public standard, without a licence from DTS. The owner was told on 2026-12-25 that the core patents have probably run out but nobody with a law degree has confirmed it, that the DTS-HD layer is left out on purpose, and that DTS has made player apps drop it before; he decided to put it in. Don't write "DTS" in the store texts or pictures, and never use the logo. To leave it out: `NO_DTS` in `Package.swift`, then a new build.
 - "What's New": More .mkv films play with sound.
 - **Casting picture** third (`Sofalark-63-6.png`), and in the description "Sends films and live channels to your TV with AirPlay while you keep browsing".
 - The sign-in stays invisible while `SignIn.address` is empty, so 1.1 can go out before it.

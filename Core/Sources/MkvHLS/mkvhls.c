@@ -359,7 +359,7 @@ static int setup_audio(MkvFile *f) {
     case A_CONVERT: {
         size_t len = 0;
         sc_close(f->conv);
-        f->conv = sc_open(t->codec, t->depth, f->a_rate, t->channels, p, n);
+        f->conv = sc_open(t->codec, t->depth, t->priv, t->privn, f->a_rate, t->channels, p, n);
         const uint8_t *frame = f->conv ? sc_sample_frame(f->conv, &len) : NULL;
         uint8_t *copy = frame ? malloc(len) : NULL;
         if (!copy) return 0;

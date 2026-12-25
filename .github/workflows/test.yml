@@ -37,6 +37,7 @@ jobs:
           ffmpeg $SRC -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=60 -c:a eac3 -b:a 192k h265_eac3.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 50 -c:a aac h264_aac.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a dca -strict -2 -ac 2 h264_dts.mkv
+          ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a libopus -ac 2 h264_opus.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a aac -movflags +faststart plain.mp4
           ffmpeg $SRC -c:v libx264 -preset veryfast -r 25 -g 100 -keyint_min 100 -sc_threshold 0 -c:a aac -f segment -segment_time 4 -segment_format mpegts live%02d.ts; ls
       - uses: actions/upload-artifact@v4
