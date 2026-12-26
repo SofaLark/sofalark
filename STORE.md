@@ -14,10 +14,13 @@ Add an M3U playlist or sign in to your media service, and Sofalark turns it into
 
 - Carries on where you left off, and goes on to the next episode
 - Plays .mkv as well as .mp4, without converting
-- Sends films to your TV with AirPlay while you keep browsing
+- Shows the text subtitles inside .mkv films
+- Sends films and live channels to your TV with AirPlay while you keep browsing
 - No account, no ads, no tracking
 
-Sofalark Pro, bought once and usable on up to 5 of your devices at a time: more than one source, the whole TV guide, a small window over other apps, and groups locked with a code.
+Free: live channels, plus two movies and three episodes to try.
+
+Sofalark Pro, bought once and usable on up to 5 of your devices at a time: every movie and series, more than one source, the whole TV guide, a small window over other apps, and groups locked with a code.
 
 Sofalark comes with no channels, playlists or subscriptions. Only add sources you have the right to watch.
 
