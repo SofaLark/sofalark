@@ -26,11 +26,15 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import com.sofalark.app.AppModel
 import com.sofalark.app.Net
 import com.sofalark.app.app
+import com.sofalark.app.cast.Cast
+import com.sofalark.app.cast.UpnpCast
 import com.sofalark.core.Entry
 import com.sofalark.core.Episode
 import com.sofalark.core.Kind
@@ -68,6 +72,10 @@ object Playback {
 
     private var session: MediaSession? = null
     private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
+    /** A server that says no is not asked again at once: that is for [again], which waits a little longer each time. */
+    private val patience = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo) = if (i.exception is HttpDataSource.InvalidResponseCodeException) C.TIME_UNSET else super.getRetryDelayMsFor(i)
+    }
     private val main = Handler(Looper.getMainLooper())
     private var address = 0
     private var asHls = false
@@ -78,6 +86,7 @@ object Playback {
 
     fun play(p: Playable, seconds: Double, queue: List<Playable>, channels: List<Entry>) {
         report()
+        Cast.tv?.let { Cast.play(it, p, seconds, p.episode?.seconds ?: 0.0, queue); return } // the TV goes on with what is chosen next
         this.queue = queue; this.channels = channels
         wanted = null
         open(p, seconds)
@@ -87,11 +96,12 @@ object Playback {
     private fun make(live: Boolean): ExoPlayer {
         val sound = DefaultRenderersFactory(app).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
         val memory = if (live) DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_200, 3_000).build() else DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 4_000).build()
-        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))).setLoadControl(memory)
+        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
-        x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .setPreferredAudioLanguage(Locale.getDefault().language).build() // of several sounds the one in the phone's language
         x.addListener(listener)
         return x
     }
@@ -142,18 +152,33 @@ object Playback {
         again(reason(e))
     }
 
-    /** A film gets two more tries, a channel five: servers take a moment to notice that the last viewer has gone. */
+    /** A film gets two more tries, a channel three: servers take a moment to notice that the last viewer has gone. */
     private fun again(why: String) {
         val p = item ?: return
-        if (tries < if (p.live) 5 else 2) {
+        if (tries < if (p.live) 3 else 2) {
             tries++; waiting = true
             if (p.live && !ready) { address = (address + 1) % p.addresses.size; asHls = false }
-            retry = Runnable { if (item == p) prepare() }.also { main.postDelayed(it, if (tries == 1) 700L else 2_000L * tries) }
+            retry = Runnable { if (item == p) prepare() }.also { main.postDelayed(it, if (tries == 1) 700L else 1_500L * tries) }
             return
         }
         waiting = false
         problem = (if (p.live) "This channel isn't playing right now." else "This video couldn't be played.") + "\n\n" + why
     }
+    /** Hands what plays to a TV. The phone lets go of it first: many accounts allow one viewer at a time. */
+    fun toTV(tv: UpnpCast.Renderer) {
+        val p = item ?: return; val x = player ?: return
+        val at = x.currentPosition; val long = if (x.duration == C.TIME_UNSET) 0L else x.duration
+        report()
+        retry?.let(main::removeCallbacks); retry = null
+        ready = false; handing = true; waiting = true; x.stop()
+        Cast.play(tv, p, if (p.live) 0.0 else at / 1000.0, long / 1000.0, queue) { ok ->
+            handing = false
+            if (item != p) return@play
+            if (ok) { item = null; close() } else { startAt = if (p.live) 0 else at; address = 0; asHls = false; tries = 0; prepare() }
+        }
+    }
+    /** A TV is being asked. */
+    var handing by mutableStateOf(false); private set
     fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; prepare() }
 
     /** Codes only, never an address: it may hold a login. */
@@ -205,7 +230,7 @@ object Playback {
         retry?.let(main::removeCallbacks); retry = null
         session?.release(); session = null
         player?.removeListener(listener); player?.release(); player = null
-        item = null; queue = emptyList(); channels = emptyList(); problem = null; playing = false; waiting = true; ready = false
+        item = null; queue = emptyList(); channels = emptyList(); problem = null; playing = false; waiting = true; ready = false; handing = false
     }
 
     // MARK: sounds and subtitles

@@ -47,6 +47,14 @@ make -j"$JOBS" && make install-libs && make clean
   --cross-prefix="$TOOLCHAIN/aarch64-linux-android$API-" "${COMMON_TOOLS[@]}" $OPTIONS
 make -j"$JOBS" && make install-libs && make clean
 
+# For the emulator, to try the decoders out. Phones have ARM chips.
+if [ "${EMULATOR:-}" = 1 ]; then
+  # shellcheck disable=SC2086
+  ./configure --libdir=android-libs/x86_64 --arch=x86_64 --cpu=x86-64 --disable-x86asm \
+    --cross-prefix="$TOOLCHAIN/x86_64-linux-android$API-" "${COMMON_TOOLS[@]}" $OPTIONS
+  make -j"$JOBS" && make install-libs && make clean
+fi
+
 # Fail loudly if a GPL build ever sneaks in.
 if grep -q 'CONFIG_GPL 1' config.h 2>/dev/null; then echo "GPL build: refused"; exit 1; fi
 ls -l android-libs/*/

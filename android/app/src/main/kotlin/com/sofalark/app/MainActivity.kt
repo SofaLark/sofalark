@@ -43,12 +43,15 @@ sealed interface Spot {
     data object Lock : Spot
     data object About : Spot
     data object Licences : Spot
+    data object Remote : Spot
 }
 
 object Go {
     val stack = mutableStateListOf<Spot>()
     fun to(p: Spot) { if (stack.lastOrNull() != p) stack.add(p) }
     fun back() { stack.removeLastOrNull() }
+    /** For a page that goes by itself: something else may have opened over it meanwhile. */
+    fun close(p: Spot) { stack.remove(p) }
 }
 
 private enum class Tab(val word: String, val icon: ImageVector) {
@@ -70,11 +73,12 @@ private enum class Tab(val word: String, val icon: ImageVector) {
         return
     }
     if (AppModel.sources.isEmpty()) { Welcome(); return }
+    com.sofalark.app.cast.Cast.note?.takeIf { com.sofalark.app.cast.Cast.tv == null }?.let { AlertDialog(com.sofalark.app.cast.Cast::read, { TextButton(com.sofalark.app.cast.Cast::read) { Text("OK") } }, containerColor = Panel, text = { Text(it, color = androidx.compose.ui.graphics.Color.White) }) }
     Scaffold(containerColor = Night, contentWindowInsets = WindowInsets.safeDrawing, bottomBar = {
-        NavigationBar(containerColor = Panel) {
+        Column { com.sofalark.app.cast.OnTV(); NavigationBar(containerColor = Panel) {
             for (t in Tab.entries) NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.word) },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Night, indicatorColor = Lark, selectedTextColor = Lark, unselectedIconColor = Quiet, unselectedTextColor = Quiet))
-        }
+        } }
     }) { p ->
         Box(Modifier.padding(p).consumeWindowInsets(p)) {
             kept.SaveableStateProvider(tab.name) {
@@ -100,4 +104,5 @@ private enum class Tab(val word: String, val icon: ImageVector) {
     Spot.Lock -> LockView()
     Spot.About -> AboutView()
     Spot.Licences -> LicencesView()
+    Spot.Remote -> com.sofalark.app.cast.RemoteView()
 }

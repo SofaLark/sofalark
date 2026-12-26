@@ -117,7 +117,7 @@ fun timer(s: Double): String { val t = s.toLong(); return if (t >= 3600) String.
     }
     LaunchedEffect(e) { val d = m.details(e); details = d; if (season < 0) season = last(d)?.season ?: d.seasons.firstOrNull() ?: 1 }
     val d = details; val on = m.isFavourite(e)
-    Page("", Go::back, actions = { IconButton({ m.toggleFavourite(e) }) { Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Remove from favourites" else "Add to favourites") } }) { p ->
+    Page("", Go::back, actions = { IconButton({ m.toggleFavourite(e) }) { Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Remove from favourites" else "Add to favourites") } }, bottom = { com.sofalark.app.cast.OnTV(low = true) }) { p ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = p.calculateTopPadding(), bottom = p.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item("top") { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Picture(e.art, e.title, Modifier.size(124.dp, 186.dp), corner = 10.dp)

@@ -78,6 +78,17 @@ val Quiet = Color(0xFFA6C8BE)   // second-line text
     }
 }
 
+/** Where a film stands, and a finger's way to another place in it. All from 0 to 1. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun TimeBar(at: Float, loaded: Float, on: Boolean, modifier: Modifier, move: (Float) -> Unit, done: (Float) -> Unit) {
+    var last by remember { mutableFloatStateOf(0f) }
+    Slider(at.coerceIn(0f, 1f), { last = it; move(it) }, modifier, enabled = on, onValueChangeFinished = { done(last) },
+        thumb = { Box(Modifier.size(18.dp).background(Lark, CircleShape)) },
+        track = { Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(loaded.coerceIn(0f, 1f)).background(Color.White.copy(alpha = .3f))); Box(Modifier.fillMaxHeight().fillMaxWidth(at.coerceIn(0f, 1f)).background(Lark))
+        } })
+}
+
 /** A page over the tabs, with a way back. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Page(title: String, close: () -> Unit, cross: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) =

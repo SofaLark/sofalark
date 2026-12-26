@@ -89,7 +89,8 @@ object Links {
 }
 
 @Composable fun SourceView(id: String) {
-    val s = AppModel.sources.firstOrNull { it.id == id } ?: return
+    val s = AppModel.sources.firstOrNull { it.id == id }
+    if (s == null) { LaunchedEffect(Unit) { Go.close(Spot.OneSource(id)) }; return }
     var name by remember { mutableStateOf(s.name) }; var guide by remember { mutableStateOf(s.guide ?: "") }; var sure by remember { mutableStateOf(false) }
     val save by rememberUpdatedState {
         AppModel.sources.firstOrNull { it.id == id }?.let { now -> // else: removed
@@ -113,7 +114,7 @@ object Links {
             Section { Line("Remove this source", color = Beak) { sure = true } }
         }
     }
-    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; AppModel.remove(s); if (AppModel.sources.isEmpty()) Go.stack.clear() else Go.back() }) { Text("Remove", color = Beak) } }, containerColor = Panel,
+    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; AppModel.remove(s); if (AppModel.sources.isEmpty()) Go.stack.clear() }) { Text("Remove", color = Beak) } }, containerColor = Panel,
         dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Remove ${s.name}?") }, text = { Text("Its favourites and places in films go too.") })
 }
 
@@ -167,7 +168,7 @@ private val parts = listOf(
     val a = LocalActivity.current
     val before = remember { Pro.owned }
     LaunchedEffect(Unit) { Pro.message = null; Pro.load() }
-    LaunchedEffect(Pro.owned) { if (Pro.owned && !before) Go.back() }
+    LaunchedEffect(Pro.owned) { if (Pro.owned && !before) Go.close(Spot.Offer(reason)) }
     Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } } }) { p ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))

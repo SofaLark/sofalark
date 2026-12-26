@@ -10,7 +10,7 @@ android {
     ndkVersion = "26.1.10909125"
     defaultConfig {
         minSdk = 26
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a"); if (file("src/main/jni/ffmpeg/android-libs/x86_64").exists()) abiFilters += "x86_64" }
         consumerProguardFiles("keep.pro")
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

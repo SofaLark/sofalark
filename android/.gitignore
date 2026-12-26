@@ -5,3 +5,5 @@ local.properties
 .cxx/
 ffmpeg/src/main/jni/ffmpeg/
 .kotlin/
+convert/work/
+app/src/main/jniLibs/

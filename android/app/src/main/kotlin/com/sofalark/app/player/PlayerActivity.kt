@@ -50,6 +50,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.sofalark.app.*
 import com.sofalark.app.R
+import com.sofalark.app.cast.Cast
+import com.sofalark.app.cast.PickTV
 import kotlinx.coroutines.delay
 
 /** The full-screen player, and the small window (Pro) while other apps are used. */
@@ -89,13 +91,13 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         Playback.report()
         // The small window was closed, or somebody went to another app without it: nothing goes on playing unseen.
-        if (small) { Playback.stop(); finish() } else if (!isFinishing) Playback.player?.pause()
+        if (small) { Playback.stop(); finish() } else if (!isFinishing && !Playback.handing) Playback.player?.pause()
     }
     private fun leave() { finish() }
     override fun finish() { if (Playback.onClose != null) Playback.onClose = null; Playback.stop(); super.finish() }
 }
 
-private enum class Sheet { NONE, TRACKS }
+private enum class Sheet { NONE, TRACKS, TV }
 
 @OptIn(UnstableApi::class)
 @Composable private fun PlayerScreen(small: Boolean, leave: () -> Unit) {
@@ -126,6 +128,15 @@ private enum class Sheet { NONE, TRACKS }
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .75f), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f)))))
+                Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                    val live = item?.live == true; val zap = live && p.channels.size > 1
+                    if (zap) Key(Icons.Rounded.SkipPrevious, "Previous channel", 34) { p.zap(-1); touched++ } else if (!live) Key(Icons.Rounded.Replay10, "10 seconds back", 38) { jump(-10_000) }
+                    val run = x?.playWhenReady == true && (p.playing || p.waiting)
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(Lark).clickable(onClickLabel = if (run) "Pause" else "Play") {
+                        x?.let { if (run) it.pause() else { if (live) it.seekToDefaultPosition(); it.play() } }; touched++
+                    }, contentAlignment = Alignment.Center) { Icon(if (run) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (run) "Pause" else "Play", Modifier.size(42.dp), tint = Night) }
+                    if (zap) Key(Icons.Rounded.SkipNext, "Next channel", 34) { p.zap(1); touched++ } else if (!live) Key(Icons.Rounded.Forward10, "10 seconds ahead", 38) { jump(10_000) }
+                }
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Key(Icons.Rounded.Close, "Close", onClick = leave)
@@ -135,16 +146,8 @@ private enum class Sheet { NONE, TRACKS }
                             if (line != null) Small(line, lines = 1)
                         }
                         Key(if (fill) Icons.Rounded.FitScreen else Icons.Rounded.ZoomOutMap, if (fill) "Show the whole picture" else "Fill the screen") { fill = !fill; touched++ }
+                        Key(Icons.Rounded.Cast, "Play on a TV") { sheet = Sheet.TV }
                         Key(Icons.Rounded.Subtitles, "Subtitles and sound") { sheet = Sheet.TRACKS }
-                    }
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                        val live = item?.live == true; val zap = live && p.channels.size > 1
-                        if (zap) Key(Icons.Rounded.SkipPrevious, "Previous channel", 34) { p.zap(-1); touched++ } else if (!live) Key(Icons.Rounded.Replay10, "10 seconds back", 38) { jump(-10_000) }
-                        val run = x?.playWhenReady == true && (p.playing || p.waiting)
-                        Box(Modifier.size(72.dp).clip(CircleShape).background(Lark).clickable(onClickLabel = if (run) "Pause" else "Play") {
-                            x?.let { if (run) it.pause() else { if (live) it.seekToDefaultPosition(); it.play() } }; touched++
-                        }, contentAlignment = Alignment.Center) { Icon(if (run) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (run) "Pause" else "Play", Modifier.size(42.dp), tint = Night) }
-                        if (zap) Key(Icons.Rounded.SkipNext, "Next channel", 34) { p.zap(1); touched++ } else if (!live) Key(Icons.Rounded.Forward10, "10 seconds ahead", 38) { jump(10_000) }
                     }
                     if (item?.live == true) Row(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).background(Beak, CircleShape)); Text("Live", Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
@@ -153,7 +156,7 @@ private enum class Sheet { NONE, TRACKS }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val here = drag?.let { (it * length).toLong() } ?: at
                             Text(timer(here / 1000.0), Modifier.widthIn(min = 56.dp), fontSize = 14.sp, textAlign = TextAlign.Center)
-                            Line(if (length > 0) here.toFloat() / length else 0f, if (length > 0) loaded.toFloat() / length else 0f, length > 0, { drag = it }) { f -> x?.seekTo((f * length).toLong()); at = (f * length).toLong(); drag = null; touched++ }
+                            TimeBar(if (length > 0) here.toFloat() / length else 0f, if (length > 0) loaded.toFloat() / length else 0f, length > 0, Modifier.weight(1f).padding(horizontal = 6.dp), { drag = it }) { f -> x?.seekTo((f * length).toLong()); at = (f * length).toLong(); drag = null; touched++ }
                             Text(if (length > 0) "-" + timer(maxOf(0, length - here) / 1000.0) else "", Modifier.widthIn(min = 56.dp), fontSize = 14.sp, textAlign = TextAlign.Center)
                         }
                     }
@@ -167,21 +170,20 @@ private enum class Sheet { NONE, TRACKS }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { LarkButton("Close", strong = false, modifier = Modifier.weight(1f), onClick = leave); LarkButton("Try again", modifier = Modifier.weight(1f)) { p.tryAgain() } }
             }
         }
+        if (sheet == Sheet.TV) {
+            androidx.activity.compose.BackHandler { sheet = Sheet.NONE }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).pointerInput(Unit) { detectTapGestures { sheet = Sheet.NONE } })
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp).background(Panel).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.displayCutout)) { PickTV { sheet = Sheet.NONE; p.toTV(it) } }
+        }
+        val told = Cast.note
+        if (told != null) Column(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp).background(Panel, RoundedCornerShape(18.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(told, textAlign = TextAlign.Center); if (!p.handing) TextButton(Cast::read) { Text("OK") }
+        }
         if (sheet == Sheet.TRACKS) Tracks { sheet = Sheet.NONE; touched++ }
     }
 }
 
 @Composable private fun Key(icon: ImageVector, name: String, size: Int = 26, onClick: () -> Unit) = IconButton(onClick, Modifier.size(56.dp)) { Icon(icon, name, Modifier.size(size.dp), tint = Color.White) }
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun RowScope.Line(at: Float, loaded: Float, on: Boolean, move: (Float) -> Unit, done: (Float) -> Unit) {
-    var last by remember { mutableFloatStateOf(0f) }
-    Slider(at.coerceIn(0f, 1f), { last = it; move(it) }, Modifier.weight(1f).padding(horizontal = 6.dp), enabled = on, onValueChangeFinished = { done(last) },
-        thumb = { Box(Modifier.size(18.dp).background(Lark, CircleShape)) },
-        track = { Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(loaded.coerceIn(0f, 1f)).background(Color.White.copy(alpha = .3f))); Box(Modifier.fillMaxHeight().fillMaxWidth(at.coerceIn(0f, 1f)).background(Lark))
-        } })
-}
 
 @Composable private fun BoxScope.Tracks(close: () -> Unit) {
     val p = Playback; val n = p.tracks

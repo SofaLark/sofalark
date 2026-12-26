@@ -57,5 +57,6 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.android.billingclient:billing:8.0.0")
 }
