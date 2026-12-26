@@ -5,6 +5,7 @@ name: Test
 on:
   workflow_dispatch:
   push:
+    paths-ignore: ["android/**", ".github/workflows/android.yml"]
 
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 
