@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only which free titles were used. Sources, passwords and history stay on this phone. -->
+<full-backup-content><include domain="sharedpref" path="free.xml" /></full-backup-content>

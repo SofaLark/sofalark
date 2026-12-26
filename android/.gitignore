@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.jks
+.cxx/
+ffmpeg/src/main/jni/ffmpeg/
+.kotlin/
