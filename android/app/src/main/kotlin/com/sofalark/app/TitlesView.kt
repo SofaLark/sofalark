@@ -1,0 +1,173 @@
+package com.sofalark.app
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sofalark.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.Collator
+import java.util.Locale
+
+private val orders = listOf("source" to "As in the source", "new" to "Newest first", "name" to "A to Z", "rating" to "Best rated")
+private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
+private val cells = GridCells.Adaptive(104.dp)
+
+@Composable fun PosterView(kind: Kind) {
+    val s = AppModel.shelves; val movies = kind == Kind.MOVIE
+    var group by keptChoice("group.${kind.word}", ""); var order by keptChoice("order.${kind.word}", "source")
+    // Sorting tens of thousands of names takes a moment: the old list stays until the new one is there.
+    var titles by remember { mutableStateOf<List<Entry>>(emptyList()) }
+    LaunchedEffect(s, group, order) {
+        titles = withContext(Dispatchers.Default) {
+            val l = s.titles(group) ?: s.all(kind)
+            when (order) {
+                "name" -> Collator.getInstance().let { c -> l.map { it to c.getCollationKey(it.title) }.sortedBy { it.second }.map { it.first } }
+                "new" -> l.sortedByDescending { it.added ?: 0 }
+                "rating" -> l.sortedByDescending { it.rating ?: 0.0 }
+                else -> l
+            }.distinctBy { it.id }
+        }
+    }
+    Column {
+        Header(if (movies) "Movies" else "Series")
+        Refreshable {
+            if (s.groups[kind].isNullOrEmpty()) LazyColumn(Modifier.fillMaxSize()) {
+                item { if (AppModel.loading) Waiting() else EmptyPlace(if (movies) "No movies" else "No series", AppModel.problem ?: "This source has no ${if (movies) "movies" else "series"}.") }
+            } else LazyVerticalGrid(cells, Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                wide("pick") { Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        GroupPick(kind, if (movies) "All movies" else "All series", group) { group = it }
+                        Box {
+                            var open by remember { mutableStateOf(false) }
+                            IconButton({ open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Order", tint = Lark) }
+                            DropdownMenu(open, { open = false }, containerColor = Panel) {
+                                for ((id, name) in orders) DropdownMenuItem({ Text(name) }, { order = id; open = false }, trailingIcon = { if (id == order) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) })
+                            }
+                        }
+                    }
+                    QuickGroups(kind, group) { group = it }
+                    InsidePlatform(group) { group = it }
+                } }
+                items(titles, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
+            }
+        }
+    }
+}
+
+@Composable fun SearchView() {
+    var typed by rememberSaveable { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Entry>?>(null) }
+    val s = AppModel.shelves; val now = minute()
+    LaunchedEffect(typed, s) {
+        if (typed.isBlank()) { found = null; return@LaunchedEffect }
+        if (found != null) delay(200)
+        found = withContext(Dispatchers.Default) { s.search.find(typed, 90) }
+    }
+    Column {
+        Header("Search")
+        OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = { Text("Channels, movies, series") }, singleLine = true, shape = CircleShape,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = "" }) { Icon(Icons.Rounded.Close, "Clear") } })
+        val f = found
+        LazyVerticalGrid(cells, Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (f == null) wide("empty") { if (typed.isBlank()) EmptyPlace("Looking for something?", "Search channels, movies and series by any word in the title.") }
+            else {
+                val live = f.filter { it.kind == Kind.LIVE }; val rest = f.filter { it.kind != Kind.LIVE }
+                if (f.isEmpty()) wide("nothing") { EmptyPlace("Nothing found", "No title in ${AppModel.current?.name ?: "this source"} has “$typed” in it.") }
+                if (live.isNotEmpty()) wide("live") { Shelf("Channels") { items(live, { it.id }) { ChannelCard(it, now, live) } } }
+                items(rest, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
+            }
+        }
+    }
+}
+
+private fun length(s: Double): String { val m = (s / 60).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
+fun timer(s: Double): String { val t = s.toLong(); return if (t >= 3600) String.format(Locale.ENGLISH, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) else String.format(Locale.ENGLISH, "%d:%02d", t / 60, t % 60) }
+
+@Composable fun DetailView(e: Entry) {
+    val m = AppModel; val id = m.current?.id ?: ""
+    var details by remember { mutableStateOf<Details?>(null) }
+    var season by rememberSaveable { mutableIntStateOf(-1) }
+    fun last(d: Details): Episode? {
+        val w = m.history.watched.firstOrNull { it.source == id && it.entry.id == e.id }; val here = d.episodes.firstOrNull { it.id == w?.episode?.id } ?: return null
+        return if (w!!.share >= 0.95) d.after(here).firstOrNull() ?: here else here
+    }
+    LaunchedEffect(e) { val d = m.details(e); details = d; if (season < 0) season = last(d)?.season ?: d.seasons.firstOrNull() ?: 1 }
+    val d = details; val on = m.isFavourite(e)
+    Page("", Go::back, actions = { IconButton({ m.toggleFavourite(e) }) { Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Remove from favourites" else "Add to favourites") } }) { p ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = p.calculateTopPadding(), bottom = p.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item("top") { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Picture(e.art, e.title, Modifier.size(124.dp, 186.dp), corner = 10.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(e.title, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                    val facts = listOfNotNull(e.year ?: d?.year, d?.seconds?.let(::length), (e.rating ?: d?.rating)?.let { "rated " + String.format(Locale.ENGLISH, "%.1f", it) })
+                    if (facts.isNotEmpty()) Text(facts.joinToString(", "), color = Quiet, fontSize = 15.sp)
+                    d?.genre?.let { Small(it) }
+                }
+            } }
+            item("buttons") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (e.kind == Kind.MOVIE) {
+                    val at = m.history.place(id, e.id); val may = m.mayWatch(e)
+                    LarkButton(if (!may) "Watch with Pro" else if (at > 0) "Continue from ${timer(at)}" else "Play", if (may) Icons.Rounded.PlayArrow else Icons.Rounded.Lock) { m.play(e) }
+                    m.freeNote(e)?.let { Small(it, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center) }
+                    if (at > 0 && may) LarkButton("Start from the beginning", Icons.Rounded.Replay, strong = false) { m.play(e, fromStart = true) }
+                } else if (d != null) (last(d) ?: d.episodes.firstOrNull())?.let { ep ->
+                    if (m.mayWatch(e, ep)) LarkButton("${if (m.history.place(id, ep.id) > 0) "Continue" else "Play"} season ${ep.season}, episode ${ep.number}", Icons.Rounded.PlayArrow) { m.play(e, ep, d) }
+                    else LarkButton("Watch with Pro", Icons.Rounded.Lock) { m.play(e, ep, d) }
+                    m.freeNote(e, ep)?.let { Small(it, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center) }
+                }
+            } }
+            d?.plot?.let { item("plot") { Text(it, fontSize = 16.sp, lineHeight = 23.sp) } }
+            for ((n, t) in listOf("Cast" to d?.cast, "Director" to d?.director)) if (t != null) item(n) { Column { Small(n); Text(t, fontSize = 15.sp) } }
+            if (e.kind == Kind.SERIES) {
+                if (d == null) item("wait") { Waiting() }
+                else {
+                    if (d.episodes.isEmpty()) item("none") { Text("No episodes were found for this series.", color = Quiet) }
+                    if (d.seasons.size > 1) item("season") { Box {
+                        var open by remember { mutableStateOf(false) }
+                        fun name(n: Int) = if (n == 0) "Specials" else "Season $n"
+                        Row(Modifier.heightIn(min = 46.dp).clip(CircleShape).background(Velvet).clickable { open = true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name(season), fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Rounded.KeyboardArrowDown, "Choose a season", Modifier.padding(start = 6.dp).size(20.dp))
+                        }
+                        DropdownMenu(open, { open = false }, containerColor = Panel) { for (n in d.seasons) DropdownMenuItem({ Text(name(n)) }, { season = n; open = false }, trailingIcon = { if (n == season) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) }) }
+                    } }
+                    items(d.season(season), { "e" + it.id }) { EpisodeRow(it, m.history.place(id, it.id), m.history.isDone(id, it.id), m.mayWatch(e, it)) { m.play(e, it, d) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun EpisodeRow(e: Episode, place: Double, done: Boolean, open: Boolean, tap: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = tap).padding(vertical = 6.dp).heightIn(min = 44.dp), Arrangement.spacedBy(12.dp)) {
+    Text("${e.number}", Modifier.width(30.dp), color = Quiet, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        val s = e.seconds
+        if (place > 0 && s != null) LinearProgressIndicator({ (place / s).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(3.dp).clip(CircleShape), color = Lark, trackColor = Panel, gapSize = 0.dp, drawStopIndicator = {})
+        e.plot?.let { Small(it, lines = 3) }
+    }
+    Icon(if (!open) Icons.Rounded.Lock else if (done) Icons.Rounded.CheckCircle else Icons.Outlined.PlayCircle, if (!open) "Needs Pro" else if (done) "Seen" else null, tint = if (done || !open) Quiet else Lark)
+}

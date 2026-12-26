@@ -1,0 +1,203 @@
+package com.sofalark.app
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sofalark.core.FreeTitles
+import com.sofalark.core.Kind
+import com.sofalark.core.Login
+
+object Links {
+    const val PRIVACY = "https://sofalark.com/privacy"
+    const val SUPPORT = "https://sofalark.com/support"
+    fun open(a: String) { try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: android.content.ActivityNotFoundException) { } }
+}
+
+@Composable private fun Section(title: String? = null, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    if (title != null) Text(title, Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() }, color = Quiet, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel), content = content)
+    if (note != null) Small(note, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
+}
+@Composable private fun Line(text: String, icon: ImageVector? = null, end: String? = null, color: Color = Color.White, arrow: Boolean = false, tap: (() -> Unit)? = null) =
+    Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.clickable(onClick = tap) else Modifier).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) Icon(icon, null, Modifier.padding(end = 14.dp), tint = Lark)
+        Text(text, Modifier.weight(1f), fontSize = 16.sp, color = color)
+        if (end != null) Small(end)
+        if (arrow) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Quiet)
+    }
+
+@Composable fun SettingsView() {
+    var ask by remember { mutableStateOf(false) }
+    val m = AppModel
+    Page("Settings", Go::back) { p ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p)) {
+            Section("Sources") {
+                for (s in m.sources) Line(s.name, end = if (s.id == m.current?.id) "In use" else null, arrow = true) { Go.to(Spot.OneSource(s.id)) }
+                Line("Add a source", Icons.Rounded.Add) { if (Pro.owned || m.sources.all { it.place == com.sofalark.core.Place.Demo }) Go.to(Spot.Add) else Go.to(Spot.Offer()) }
+            }
+            Section {
+                if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite) else Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
+            }
+            if (BuildConfig.TRIAL) Section(note = "This switch is only in the test app.") {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Try Pro", Modifier.weight(1f), fontSize = 16.sp); Switch(Pro.owned, Pro::tryOut) }
+            }
+            Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
+                Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }
+                if (m.hasLocks) Line(if (m.unlocked) "Hide locked groups again" else "Show locked groups", if (m.unlocked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility) { if (m.unlocked) m.showLocked(false) else ask = true }
+            }
+            Section {
+                Line("Help and contact") { Links.open(Links.SUPPORT) }
+                Line("Privacy") { Links.open(Links.PRIVACY) }
+                Line("About", arrow = true) { Go.to(Spot.About) }
+            }
+        }
+    }
+    if (ask) AlertDialog({ ask = false }, {}, containerColor = Panel, text = { CodeField("Type your code") { c -> (c == Secrets.get("lock")).also { if (it) { m.showLocked(true); ask = false } } } })
+}
+
+@Composable fun SourceView(id: String) {
+    val s = AppModel.sources.firstOrNull { it.id == id } ?: return
+    var name by remember { mutableStateOf(s.name) }; var guide by remember { mutableStateOf(s.guide ?: "") }; var sure by remember { mutableStateOf(false) }
+    val save by rememberUpdatedState {
+        AppModel.sources.firstOrNull { it.id == id }?.let { now -> // else: removed
+            val n = name.trim(); val g = guide.trim()
+            if (n.isNotEmpty() && n != now.name) AppModel.rename(now, n)
+            if (g != (now.guide ?: "") && (g.isEmpty() || Login.host(g) != null)) AppModel.setGuide(now, g.ifEmpty { null })
+        }
+    }
+    DisposableEffect(Unit) { onDispose { save() } }
+    Page(s.name, Go::back) { p ->
+        Column(Modifier.fillMaxSize().padding(p).consumeWindowInsets(p).imePadding().verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("Name", name, { name = it })
+                Field("Link to a TV guide (optional)", guide, { guide = it }, KeyboardType.Uri)
+                Small("An XMLTV link, for sources that come without a guide.")
+            }
+            Section {
+                if (AppModel.current?.id != id) Line("Use this source", Icons.Rounded.Check) { AppModel.select(s); Go.back() }
+                else Line(if (AppModel.loading) "Loading…" else "Load again", Icons.Rounded.Refresh) { save(); if (!AppModel.loading) AppModel.refresh() }
+            }
+            Section { Line("Remove this source", color = Beak) { sure = true } }
+        }
+    }
+    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; AppModel.remove(s); if (AppModel.sources.isEmpty()) Go.stack.clear() else Go.back() }) { Text("Remove", color = Beak) } }, containerColor = Panel,
+        dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Remove ${s.name}?") }, text = { Text("Its favourites and places in films go too.") })
+}
+
+// MARK: lock
+
+@Composable fun CodeField(title: String, done: (String) -> Boolean) {
+    var typed by remember(title) { mutableStateOf("") }; var wrong by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(title) { focus.requestFocus() }
+    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        OutlinedTextField(typed, { t ->
+            typed = t.filter { it in '0'..'9' }.take(4)
+            if (typed.length == 4) { val c = typed; typed = ""; wrong = !done(c) } else if (typed.isNotEmpty()) wrong = false
+        }, Modifier.width(180.dp).focusRequester(focus), label = { Text("4 digits") }, singleLine = true, textStyle = TextStyle(fontSize = 26.sp, textAlign = TextAlign.Center, letterSpacing = 6.sp),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+        Small(if (wrong) "That's not the code." else " ", color = Beak)
+    }
+}
+
+@Composable fun LockView() {
+    var first by remember { mutableStateOf<String?>(null) }; var open by remember { mutableStateOf(false) }; var typed by remember { mutableStateOf("") }
+    Page("Locked groups", Go::back) { p ->
+        Column(Modifier.fillMaxSize().padding(p)) {
+            if (open) {
+                OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
+                LazyColumn(Modifier.weight(1f)) { items(AppModel.allGroups.filter { it.name.contains(typed, true) }, { it.id }) { g ->
+                    val on = AppModel.isLocked(g)
+                    Row(Modifier.fillMaxWidth().clickable { AppModel.toggleLock(g) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text(g.name, fontSize = 16.sp); Small(when (g.kind) { Kind.LIVE -> "Live"; Kind.MOVIE -> "Movies"; Kind.SERIES -> "Series" }) }
+                        Icon(if (on) Icons.Rounded.Lock else Icons.Rounded.LockOpen, if (on) "Locked" else "Open", tint = if (on) Lark else Quiet)
+                    }
+                } }
+            } else if (remember { Secrets.get("lock") } != null) CodeField("Type your code") { c -> (c == Secrets.get("lock")).also { open = it } }
+            else if (first == null) CodeField("Choose a 4-digit code. If you forget it, remove the source and add it again.") { first = it; true }
+            else CodeField("Type it once more") { c -> if (c != first) { first = null; false } else Secrets.set("lock", c).also { open = it } }
+        }
+    }
+}
+
+// MARK: Pro, about
+
+private val parts = listOf(
+    Triple(Icons.Rounded.Movie, "Every movie and series", "Without Pro: ${FreeTitles.MOVIES} movies and ${FreeTitles.EPISODES} episodes. Live channels are always free."),
+    Triple(Icons.Rounded.Layers, "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
+    Triple(Icons.Rounded.CalendarMonth, "The whole TV guide", "Everything on a channel for the next two days."),
+    Triple(Icons.Rounded.PictureInPictureAlt, "Small window", "Keep watching while you use other apps."),
+    Triple(Icons.Rounded.Lock, "Locked groups", "Hide what isn't for everyone behind a code."))
+
+@Composable fun ProOffer(reason: String?) {
+    val a = LocalActivity.current
+    val before = remember { Pro.owned }
+    LaunchedEffect(Unit) { Pro.message = null; Pro.load() }
+    LaunchedEffect(Pro.owned) { if (Pro.owned && !before) Go.back() }
+    Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } } }) { p ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
+            Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Pay once and keep it. No subscription.", color = Quiet, fontSize = 16.sp)
+            reason?.let { Text(it, color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            for ((i, t, s) in parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
+                Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
+                Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
+            }
+            Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp) }
+            TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
+            TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
+        }
+    }
+}
+
+@Composable fun AboutView() = Page("About", Go::back) { p ->
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p)) {
+        Section { Line("Version", end = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
+        for ((t, s) in listOf(
+            "What Sofalark is" to "Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions.",
+            "Platform shelves" to "Which platform a title was made for comes from Wikidata (wikidata.org) and from how your source names its groups. Sofalark isn't connected to these platforms and plays only what your source has.",
+            "Free films" to "Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence."))
+            Section(t) { Text(s, Modifier.padding(16.dp), fontSize = 15.sp, lineHeight = 21.sp) }
+        Section("Open source") { Line("Licences", arrow = true) { Go.to(Spot.Licences) } }
+    }
+}
+
+@Composable fun LicencesView() = Page("Licences", Go::back) { p ->
+    val text = remember { app.assets.open("licences.txt").bufferedReader().use { it.readText() } }.split("\n\n")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = p) { items(text) { Small(it, modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) } }
+}
