@@ -67,6 +67,17 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     ]);
     if (r.results[0].n > limit) throw new Stop(429, code);
   }
+  /**
+   * The mail service allows a fixed number of emails a day. Only the ones really sent count, or refused tries would keep the door
+   * shut for good, and strangers' addresses get part of them: whoever has an account can still sign in when somebody plays with it.
+   */
+  async function dayMail(env, to, now) {
+    const all = Number(env.MAILS_A_DAY || 95), key = await keyed(env, "mail:all");
+    const known = await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?1").bind(to).first();
+    const r = await env.DB.prepare("INSERT INTO hits (key, at) SELECT ?1, ?2 WHERE (SELECT count(*) FROM hits WHERE key = ?1 AND at > ?3) < ?4 RETURNING at")
+      .bind(key, now, now - DAY, known ? all : Math.floor(all * 0.6)).first();
+    if (!r) throw new Stop(429, "busy");
+  }
   /** IPv6 homes have billions of addresses: the first half counts. */
   function from(req) {
     const ip = req.headers.get("cf-connecting-ip") || "?";
@@ -78,7 +89,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   async function sendCode(env, to, purpose, now) {
     await slow(env, `mail:${to}`, 5, HOUR, now);
     await slow(env, `mailday:${to}`, 15, DAY, now);
-    await slow(env, "mail:all", Number(env.MAILS_A_DAY || 95), DAY, now, "busy");
+    await dayMail(env, to, now);
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO codes (email, purpose, hash, tries, expires) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (email, purpose) DO UPDATE SET hash = excluded.hash, tries = 0, expires = excluded.expires")
       .bind(to, purpose, await keyed(env, `${to}|${purpose}|${code}`), now + 10 * MIN).run();
@@ -158,6 +169,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     async "POST /v1/code"({ env, body, ip, now }) {
       const to = email(body.email);
       await slow(env, `ip:${ip}`, 20, HOUR, now);
+      await slow(env, `ipday:${ip}`, 20, DAY, now);
       await sendCode(env, to, "signin", now);
       return {};
     },

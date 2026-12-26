@@ -162,9 +162,30 @@ test("abuse is slowed down: per address, per network, and for everybody together
   for (let i = 0; i < 22; i++) n.push((await w.post("/v1/code", { email: someone() }, undefined, `2001:db8:1:2:${i}::${i + 1}`)).status);
   assert.equal(n.filter((s) => s === 200).length, 20);
   assert.equal((await w.post("/v1/code", { email: "broken@example.com" }, undefined, "10.7.1.1")).error, "mail");
-  const v = await startServer(apple, { mails: "2" }), a = [];
+  const v = await startServer(apple, { mails: "4" }), a = [];
   for (let i = 0; i < 3; i++) a.push((await v.post("/v1/code", { email: `p${i}@example.com` })).error);
   assert.deepEqual(a, [undefined, undefined, "busy"]); await v.stop();
+});
+
+test("one network can't use up everybody's emails for the day, and refused tries don't keep the door shut", async () => {
+  const v = await startServer(apple, { mails: "10" }), ask = async (email, ip) => (await v.post("/v1/code", { email }, undefined, ip)).status;
+  let sent = 0;
+  for (let h = 0; h < 4; h++) { for (let i = 0; i < 15; i++) if (await ask(someone(), "10.8.0.1") === 200) sent++; await v.skip(3_700_000); }
+  assert.ok(sent <= 6, `${sent} of 10 went to strangers`);
+  await v.stop();
+  const big = await startServer(apple, { mails: "95" }); let one = 0;
+  for (let h = 0; h < 4; h++) { for (let i = 0; i < 15; i++) if ((await big.post("/v1/code", { email: someone() }, undefined, "10.8.0.1")).status === 200) one++; await big.skip(3_700_000); }
+  assert.equal(one, 20, "one network, one day"); await big.stop();
+  // Those who have an account still get in when strangers used up their share, and a day later so does everybody.
+  const k = await startServer(apple, { mails: "10" }), me = someone();
+  await k.signin(me, k.phone());
+  let n = 0; while (await k.post("/v1/code", { email: someone() }, undefined, `10.9.0.${n}`).then((r) => r.status) === 200) n++;
+  assert.equal(n, 5);
+  for (let i = 0; i < 30; i++) await k.post("/v1/code", { email: someone() }, undefined, `10.9.1.${i}`);
+  assert.equal((await k.post("/v1/code", { email: me }, undefined, "10.9.2.1")).status, 200);
+  await k.skip(12 * 3_600_000); for (let i = 0; i < 30; i++) await k.post("/v1/code", { email: someone() }, undefined, `10.9.3.${i}`);
+  await k.skip(12 * 3_600_000 + 60_000);
+  assert.equal((await k.post("/v1/code", { email: someone() }, undefined, "10.9.4.1")).status, 200); await k.stop();
 });
 
 test("nonsense is refused politely", async () => {
