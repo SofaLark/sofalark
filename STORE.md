@@ -53,7 +53,7 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 - **For the reviewer, added:** Without Pro, the app plays live channels without limit, and two movies and three episodes from the viewer's own source; the free films that come with the app are never limited. Pro is the same one-time In-App Purchase as before. It unlocks the player, not content: the app sells and provides no films.
 
 ## Version 1.2.1 (branch `cast-button`)
-A tester with 1.2 (2026-12-27) had no cast button in the player. The button is Apple's and, going by another developer's report, goes away while `allowsExternalPlayback` is off, which it is for .mkv films and live channels until a TV is chosen. Not proven to be his case. The player now has its own button (`PlayerController`), shown whenever Apple's may be missing. Not yet built or tried: needs the Mac.
+A tester with 1.2 (2026-12-27) had no cast button in the player. The button is Apple's and, going by another developer's report, goes away while `allowsExternalPlayback` is off, which it is for .mkv films and live channels until a TV is chosen. Not proven to be his case. The player now has its own button (`PlayerController`), shown whenever Apple's may be missing. Seen in the simulator on a live channel; choosing a TV with it needs a real phone.
 - "What's New": A cast button that is always there while you watch.
 
 ## With the sign-in update (branch `accounts`, first update after launch; owner agreed 2026-12-25)

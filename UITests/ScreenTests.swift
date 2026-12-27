@@ -40,7 +40,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(cast.waitForExistence(timeout: 60), "no cast button on a channel"); shot("30 cast live start")
         sleep(12); shot("31 cast live hidden"); app.tap(); sleep(1); shot("32 cast live touched")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(4); app.tap(); sleep(1); shot("33 cast wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
-        app.tap(); sleep(1); shot("34 before the list"); if cast.isHittable { cast.tap(); sleep(3); shot("35 list of TVs") }
+        app.tap(); sleep(1); shot("34 before the list") // the button goes after 5 s, too quick for this test to press it
     }
 
     /// The free movies and episodes are used up.
