@@ -235,3 +235,32 @@ test("nothing secret is kept readable", async () => {
   const text = JSON.stringify(all.map((x) => x.results));
   assert.ok(!text.includes(`"${c}"`)); assert.ok(!text.includes(b.token)); assert.ok(!text.includes("10.6.0.1"));
 });
+
+test("the stores' reviewers: a code that stays, Pro on, no email, and always room for one more", async () => {
+  const REVIEW = "review@sofalark.com", before = (await w.mail()).length;
+  // Without the secret it is an address like any other, with nothing behind it.
+  const plain = await w.signin(REVIEW, w.phone()); assert.equal(plain.state, "nopro"); assert.equal((await w.mail()).length, before + 1);
+
+  const v = await startServer(apple, { review: "246810" });
+  try {
+    const go = (code, d, ip) => v.post("/v1/signin", { email: " Review@Sofalark.com", code, ...d }, undefined, ip);
+    assert.equal((await v.post("/v1/code", { email: REVIEW })).status, 200); assert.equal((await v.mail()).length, 0);
+    for (const bad of ["246811", "", null, 246810, ["246810"]]) assert.equal((await go(bad, v.phone())).status, 403);
+    const phones = [];
+    for (let i = 0; i < 8; i++) { const s = await go("246810", v.phone(), `10.9.0.${i}`); assert.equal(s.state, "active", `phone ${i}`); assert.ok(s.devices.length <= 5); phones.push(s); await v.skip(HOUR); }
+    // Their "delete the sign-in" works too, and the next one can start again.
+    const s = phones.at(-1);
+    assert.equal((await v.post("/v1/delete", {}, s.token)).error, "manage");
+    assert.equal((await v.post("/v1/manage/code", {}, s.token)).status, 200); assert.equal((await v.post("/v1/manage", { code: "246810" }, s.token)).manage, true);
+    assert.equal((await v.post("/v1/delete", {}, s.token)).state, "signedout");
+    assert.equal((await go("246810", v.phone())).state, "active");
+    await v.skip(40 * 24 * HOUR); await v.night(); assert.equal((await go("246810", v.phone())).state, "active");
+    // The code opens nobody else's account, and guessing is slow, also from many places.
+    const b = await v.signin("owner@example.com", v.phone()); assert.equal(b.state, "nopro");
+    await v.post("/v1/code", { email: "owner@example.com" }, undefined, "10.9.1.1");
+    if (await v.code("owner@example.com") !== "246810") assert.equal((await v.post("/v1/signin", { email: "owner@example.com", code: "246810", ...v.phone() })).status, 403);
+    let refused = 0; for (let i = 0; i < 60; i++) if ((await go("111111", v.phone(), `10.9.2.${i}`)).status === 429) refused++;
+    assert.ok(refused >= 15, String(refused));
+    assert.ok(!JSON.stringify((await v.db.batch(["accounts", "sessions", "codes", "purchases"].map((t) => v.db.prepare(`SELECT * FROM ${t}`)))).map((x) => x.results)).includes("246810"));
+  } finally { await v.stop(); }
+});

@@ -25,6 +25,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          REVIEW_CODE: ${{ secrets.REVIEW_CODE }} # optional: the login for Google's and Apple's reviewers
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -euo pipefail
@@ -33,10 +34,12 @@ jobs:
           [ -n "$(id)" ] || npx wrangler d1 create sofalark > /dev/null
           sed -i "s/FILLED-IN-AT-DEPLOY/$(id)/" wrangler.toml
           npx wrangler d1 migrations apply sofalark --remote
+          if [ -n "$REVIEW_CODE" ] && ! [[ "$REVIEW_CODE" =~ ^[0-9]{6}$ ]]; then echo "::error::The secret REVIEW_CODE has to be six digits"; exit 1; fi
           # CODE_KEY is made once and stays: nobody has to know it.
           F="$RUNNER_TEMP/s.json"; umask 077
           if npx wrangler secret list --format json 2>/dev/null | jq -e 'any(.[]; .name == "CODE_KEY")' > /dev/null 2>&1; then jq -n '{RESEND_API_KEY: env.RESEND_API_KEY}' > "$F"
           else K="$(openssl rand -hex 32)" jq -n '{RESEND_API_KEY: env.RESEND_API_KEY, CODE_KEY: env.K}' > "$F"; fi
+          if [ -n "$REVIEW_CODE" ]; then jq '. + {REVIEW_CODE: env.REVIEW_CODE}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With a login for reviewers"; fi
           npx wrangler deploy --secrets-file "$F" | tee "$RUNNER_TEMP/out.txt"; rm -f "$F"
           URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"
           # A new address needs a while before it answers everywhere. It has to answer well five times in a row.

@@ -9,6 +9,7 @@ Without a sign-in the app never talks to this server; the list of devices is the
 - **Changing somebody else's device** or deleting the sign-in needs a second kind of code, or the phone that bought it.
 - **Refunds** come from Apple (App Store Server Notifications, version 2, to `/v1/apple`).
 - **Kept:** email address, purchase number, device names with the days they were added and last used. Codes, sign-in keys and network addresses only as hashes. Never what anybody watches.
+- **For the stores' reviewers:** `review@sofalark.com` signs in with the fixed code in the secret `REVIEW_CODE` (6 digits, only the owner knows it) and has Pro. No email goes there. The five phones used last keep their places. To shut it: change or remove the secret and deploy.
 - Limits: 5 codes an hour per address, 20 an hour per network, 20 a day per network, 95 a day in all, of which 57 for addresses without an account (Resend's free plan stops at 100). Only emails really sent count towards the 95.
 
 `npm install && npm test` runs everything on this computer in Cloudflare's own engine, with a made-up Apple.

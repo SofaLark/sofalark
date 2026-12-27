@@ -8,6 +8,13 @@ export const LIMIT = 5;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
 
+/**
+ * The people who check apps for Google and Apple can't read our emails or buy anything. This address signs in with a code that never
+ * changes (the secret REVIEW_CODE), and has Pro. No email is sent to it. Without the secret it is an address like any other.
+ */
+const REVIEW = "review@sofalark.com";
+const reviewer = (env, who) => who === REVIEW && /^\d{6}$/.test(env.REVIEW_CODE || "");
+
 class Stop extends Error { constructor(status, code, more) { super(code); this.status = status; this.more = more; } }
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -87,6 +94,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   }
 
   async function sendCode(env, to, purpose, now) {
+    if (reviewer(env, to)) return;
     await slow(env, `mail:${to}`, 5, HOUR, now);
     await slow(env, `mailday:${to}`, 15, DAY, now);
     await dayMail(env, to, now);
@@ -97,6 +105,11 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   }
   /** Each try counts before the code is looked at, so many tries at the same moment don't help. */
   async function useCode(env, who, purpose, code, now) {
+    if (reviewer(env, who)) { // a code that stays needs few guesses: at 40 an hour, a million take years
+      await slow(env, "review", 40, HOUR, now);
+      if (typeof code !== "string" || await keyed(env, code) !== await keyed(env, env.REVIEW_CODE)) throw new Stop(403, "code");
+      return;
+    }
     const row = await env.DB.prepare("UPDATE codes SET tries = tries + 1 WHERE email = ?1 AND purpose = ?2 AND tries < 5 AND expires > ?3 RETURNING hash").bind(who, purpose, now).first();
     if (!row) throw new Stop(403, "expired");
     if (typeof code !== "string" || !/^\d{6}$/.test(code) || row.hash !== await keyed(env, `${who}|${purpose}|${code}`)) throw new Stop(403, "code");
@@ -179,6 +192,11 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       await useCode(env, who, "signin", body.code, now);
       await env.DB.prepare("INSERT INTO accounts (id, email, created) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING").bind(random(16), who, now).run();
       const { id } = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?1").bind(who).first();
+      if (reviewer(env, who)) await env.DB.batch([
+        env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('review', 'review', ?1, 1, ?2) ON CONFLICT (store, id) DO UPDATE SET account = excluded.account, revoked = 0").bind(id, now),
+        // Every check is done on new phones and nobody signs out: the ones longest unused make room.
+        env.DB.prepare(`DELETE FROM seats WHERE account = ?1 AND device <> ?2 AND device NOT IN (SELECT device FROM seats WHERE account = ?1 AND device <> ?2 ORDER BY seen DESC, added DESC LIMIT ${LIMIT - 1})`).bind(id, d.device),
+      ]);
       const token = await start(env, id, d, false);
       return { token, ...await state(env, await fresh(env, token), now) };
     },
