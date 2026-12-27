@@ -1,0 +1,65 @@
+name: Android for Google Play
+
+# Builds the real app, signed, as the bundle that goes into Play Console. Starts when the PLAY file changes.
+# Repository secret: UPLOAD_PASSWORD, made up by the owner. The key itself is made here the first time and kept in
+# android/upload.p12, locked with that password: without it the file is of no use. Google can replace a lost upload key.
+on:
+  push:
+    paths: [PLAY]
+
+concurrency: { group: play, cancel-in-progress: false }
+permissions: { contents: write }
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: android } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: The key
+        env:
+          UPLOAD_PASSWORD: ${{ secrets.UPLOAD_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ ${#UPLOAD_PASSWORD} -ge 20 ] || { echo "::error::The secret UPLOAD_PASSWORD is missing or shorter than 20 characters"; exit 1; }
+          if [ ! -f upload.p12 ]; then
+            keytool -genkeypair -storetype PKCS12 -keystore upload.p12 -alias upload -keyalg RSA -keysize 4096 -validity 11000 -dname "CN=Sofalark upload" -storepass:env UPLOAD_PASSWORD -keypass:env UPLOAD_PASSWORD
+            git config user.name "Sofalark build"; git config user.email "support@sofalark.com"
+            git add -f upload.p12; git commit -qm "Android: the upload key, locked with the owner's password [skip ci]"; git push -q
+          fi
+          keytool -list -keystore upload.p12 -storepass:env UPLOAD_PASSWORD | grep -i sha
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-disabled: true }
+      - name: FFmpeg, from the cache
+        id: ffmpeg
+        uses: actions/cache/restore@v4
+        with:
+          path: android/ffmpeg/src/main/jni/ffmpeg
+          key: ffmpeg-${{ hashFiles('android/ffmpeg/build-ffmpeg.sh') }}
+      - name: Android's C tools
+        run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-36" > /dev/null
+      - name: FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash ffmpeg/build-ffmpeg.sh "$ANDROID_HOME/ndk/26.1.10909125"
+      - if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: android/ffmpeg/src/main/jni/ffmpeg
+          key: ffmpeg-${{ hashFiles('android/ffmpeg/build-ffmpeg.sh') }}
+      - name: Sound converter for TVs
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.1.10909125" bash convert/build.sh
+      - name: Test the engine, build the bundle
+        env:
+          UPLOAD_KEYSTORE: ${{ github.workspace }}/android/upload.p12
+          UPLOAD_PASSWORD: ${{ secrets.UPLOAD_PASSWORD }}
+          UPLOAD_ALIAS: upload
+        run: |
+          export VERSION_CODE=$(( $(date +%s) / 60 - 29000000 ))
+          for n in 1 2 3; do ./gradlew --no-daemon :core:test :app:bundleRelease --stacktrace && break; [ $n = 3 ] && exit 1; sleep 20; done
+          cp app/build/outputs/bundle/release/app-release.aab ../Sofalark.aab
+          jarsigner -verify ../Sofalark.aab | head -3; ls -l ../Sofalark.aab; echo "Version code $VERSION_CODE"
+      - uses: actions/upload-artifact@v4
+        with: { name: sofalark-bundle, path: Sofalark.aab, retention-days: 30 }
