@@ -32,6 +32,22 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// An .mp4 goes straight to Apple's player. On 2026-12-27 one took 33 s instead of 5 on a slow Mac: several in a row, and is the app itself stuck meanwhile?
+    func testPlainFilmAgainAndAgain() async throws {
+        for n in 1...5 {
+            var late = 0.0, beat = Date()
+            let clock = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in late = max(late, Date().timeIntervalSince(beat)); beat = Date() }
+            let asked = Date()
+            Playback.shared.play(film("plain.mp4"), from: 20)
+            try await wait(60, "plain.mp4 \(n)") { (Playback.shared.position ?? 0) > 24 }
+            let took = Date().timeIntervalSince(asked), at = Playback.shared.position ?? 0
+            clock.invalidate(); Playback.shared.stop()
+            print("FILM again \(n): \(took) s, at \(at), app stuck for at most \(late) s")
+            XCTAssertLessThan(took, 15)
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
     /// Two movies and three episodes without Pro, also when the next episode starts by itself.
     func testFreeTitles() async throws {
         Keychain.set("titles", nil, in: "sofalark.free")
