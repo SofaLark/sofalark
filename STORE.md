@@ -67,6 +67,10 @@ Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (depl
 - The reviewer needs a way in: no demo account needed, any email address works, and a Sandbox purchase counts.
 - Risk: guideline 3.1.1 forbids "own mechanisms to unlock" and 3.1.3(b) only speaks of the buyer's own use on other platforms. If Apple objects, the update waits, not the app that is out.
 
+### State on 2026-12-27
+1.3.0 (build 9, branch `sign-in-live`: 1.2.1 plus sign-in switched on) and 1.2.1 (build 8, cast button only) are on TestFlight. Server: https://sofalark-accounts.owenhouligan.workers.dev (notices from Apple to `/v1/apple`). Privacy page is published; support, `updates` and `iptv-player` follow when 1.3 is out ("five of your devices" becomes "five devices"; the support answer is in the website's branch `sign-in`). Passed in the simulator: sign-in against a local server, cast button, 10-bit HEVC. Not tried: a real email code, two real phones, a real TV. If Apple objects to the sign-in, send in 1.2.1 instead.
+- "What's New" 1.3: A cast button that is always there while you watch. New, and optional: sign in with your email to use your Sofalark Pro on phones with another Apple Account. Each phone takes one of your five places.
+
 ## Deadline: April 2027, build with Xcode 27
 Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.
 To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).
