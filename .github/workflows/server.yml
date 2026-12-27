@@ -38,7 +38,14 @@ jobs:
           if npx wrangler secret list --format json 2>/dev/null | jq -e 'any(.[]; .name == "CODE_KEY")' > /dev/null 2>&1; then jq -n '{RESEND_API_KEY: env.RESEND_API_KEY}' > "$F"
           else K="$(openssl rand -hex 32)" jq -n '{RESEND_API_KEY: env.RESEND_API_KEY, CODE_KEY: env.K}' > "$F"; fi
           npx wrangler deploy --secrets-file "$F" | tee "$RUNNER_TEMP/out.txt"; rm -f "$F"
-          URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"; sleep 5
-          curl -fsS --retry 5 --retry-all-errors "$URL/" # answers, and a stranger gets nothing:
-          [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/v1/me")" = 401 ]
+          URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"
+          # A new address needs a while before it answers everywhere. It has to answer well five times in a row.
+          good=0
+          for i in $(seq 40); do
+            sleep 6
+            a="$(curl -s -o /tmp/a -w '%{http_code}' "$URL/" || true)"; b="$(curl -s -o /tmp/b -w '%{http_code}' "$URL/v1/me" || true)"
+            if [ "$a" = 200 ] && [ "$b" = 401 ]; then good=$((good+1)); else good=0; echo "try $i: $a $b $(head -c 200 /tmp/b)"; fi
+            [ $good -ge 5 ] && break
+          done
+          [ $good -ge 5 ] # answers, and a stranger gets nothing
           echo "The address for the app: $URL"
