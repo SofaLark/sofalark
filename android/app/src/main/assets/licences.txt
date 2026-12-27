@@ -1,6 +1,6 @@
 Sofalark is built with these open source works.
 
-FFmpeg (ffmpeg.org) reads DTS, TrueHD, AC-3 and E-AC-3 sound on phones that can't do it themselves. It is licensed under the GNU Lesser General Public License, version 2.1 or later. This app uses FFmpeg 6.0, unchanged, built with these sound decoders only and without its GPL parts. Its source: github.com/FFmpeg/FFmpeg, branch release/6.0. How it was built, and the files to link the app with a changed FFmpeg, are sent to anyone who asks at sofalark.com/support.
+FFmpeg (ffmpeg.org) reads DTS, TrueHD, AC-3 and E-AC-3 sound, and HEVC, H.264, MPEG-2 and MPEG-4 pictures, on phones that can't do it themselves. It is licensed under the GNU Lesser General Public License, version 2.1 or later. This app uses FFmpeg 6.0, unchanged, built with these decoders only and without its GPL parts. Its source: github.com/FFmpeg/FFmpeg, branch release/6.0. How it was built, and the files to link the app with a changed FFmpeg, are sent to anyone who asks at sofalark.com/support.
 
 For casting, the same FFmpeg 6.0 turns DTS and TrueHD sound into Dolby Digital for TVs that can't play it.
 

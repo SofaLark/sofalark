@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds FFmpeg's audio decoders for the player (module :ffmpeg).
+# Builds FFmpeg's sound and picture decoders for the player (module :ffmpeg).
 # Adapted from Media3 1.6.1's libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh (Apache-2.0):
 # ARM only (phones), and only the decoders listed below.
 #
@@ -12,7 +12,8 @@ set -euo pipefail
 
 NDK_PATH="$1"
 FFMPEG_BRANCH="release/6.0"   # the version Media3 1.6.1 recommends
-DECODERS=(dca truehd mlp ac3 eac3)
+DECODERS=(dca truehd mlp ac3 eac3)          # sound
+DECODERS+=(hevc h264 mpeg2video mpeg4)      # picture, when the phone can't (10-bit colour above all)
 API=26                        # same as the app's minSdk
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

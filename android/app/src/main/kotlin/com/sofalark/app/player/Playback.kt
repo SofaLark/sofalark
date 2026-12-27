@@ -26,6 +26,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -33,6 +35,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.session.MediaSession
@@ -44,6 +47,7 @@ import com.sofalark.app.cast.UpnpCast
 import com.sofalark.core.Entry
 import com.sofalark.core.Episode
 import com.sofalark.core.Kind
+import com.sofalark.picture.PictureRenderer
 import java.util.Locale
 
 /** One thing to play. A live channel can have more than one address: they are tried in turn. */
@@ -101,14 +105,28 @@ object Playback {
     }
 
     /**
-     * Some phones' chips give up on films that are fine. Then the same film is tried from the same place with other decoders:
-     * first Android's own, which run on the processor, then the chip again but without Dolby Vision (most such films hold a
-     * normal picture as well).
+     * Some phones' chips give up on films that are fine, or can't do 10-bit colour at all. Then the same film is tried from the
+     * same place with other decoders: first the app's own, which run on the processor, then Android's, then the chip again but
+     * without Dolby Vision (most such films hold a normal picture as well).
      */
     private enum class Way(val decoders: MediaCodecSelector) {
         FIRST(MediaCodecSelector.DEFAULT),
-        SECOND({ type, secure, tunnel -> MediaCodecUtil.getDecoderInfos(type, secure, tunnel).sortedBy { it.hardwareAccelerated } }),
+        OWN(MediaCodecSelector.DEFAULT),
+        ANDROID({ type, secure, tunnel -> MediaCodecUtil.getDecoderInfos(type, secure, tunnel).sortedBy { it.hardwareAccelerated } }),
         PLAIN({ type, secure, tunnel -> if (type == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecUtil.getDecoderInfos(type, secure, tunnel) })
+    }
+    /** The phone's decoders and ours. Ours come second: they are for what the phone says it can't do. In [Way.OWN] they come first. */
+    private class Renderers(private val own: Boolean) : DefaultRenderersFactory(app) {
+        override fun buildVideoRenderers(c: Context, mode: Int, s: MediaCodecSelector, fallback: Boolean, h: Handler, l: VideoRendererEventListener, joining: Long, out: ArrayList<Renderer>) {
+            val at = out.size
+            super.buildVideoRenderers(c, mode, s, fallback, h, l, joining, out)
+            out.add(if (own) at else out.size, PictureRenderer(joining, h, l))
+        }
+    }
+    /** Our decoder has drawn on this player's surface. Android then won't let the chip use it any more: the next film gets a new one. */
+    private var drawn = false
+    private val watch = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, name: String, at: Long, took: Long) { if (name.startsWith("ffmpeg")) drawn = true }
     }
     private var way = Way.FIRST
     private var made = Way.FIRST
@@ -118,9 +136,9 @@ object Playback {
     private var sound: Format? = null
 
     private fun make(live: Boolean): ExoPlayer {
-        val second = way == Way.SECOND
-        // The app's own sound decoders only for what the phone can't do; the second time they go first.
-        val sound = DefaultRenderersFactory(app).setExtensionRendererMode(if (second) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val own = way == Way.OWN
+        // The app's own decoders only for what the phone can't do; the second time they go first.
+        val sound = Renderers(own).setExtensionRendererMode(if (own || way == Way.ANDROID) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true).setMediaCodecSelector(way.decoders)
         extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         made = way
@@ -131,13 +149,13 @@ object Playback {
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
         x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .setPreferredAudioLanguage(Locale.getDefault().language).build() // of several sounds the one in the phone's language
-        x.addListener(listener)
+        x.addListener(listener); x.addAnalyticsListener(watch); drawn = false
         return x
     }
 
     private fun open(p: Playable, seconds: Double) {
         retry?.let(main::removeCallbacks); retry = null
-        if (player == null || item?.live != p.live || made != way) build(p.live) // live and films buffer differently
+        if (player == null || item?.live != p.live || made != way || drawn) build(p.live) // live and films buffer differently
         item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()
@@ -203,7 +221,7 @@ object Playback {
     private fun failed(e: PlaybackException) {
         val p = item ?: return; val x = player ?: return
         if (e.errorCode in DECODERS) {
-            val next = when (way) { Way.FIRST -> Way.SECOND; Way.SECOND -> if (picture?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) Way.PLAIN else null; Way.PLAIN -> null }
+            val next = when (way) { Way.FIRST -> Way.OWN; Way.OWN -> Way.ANDROID; Way.ANDROID -> if (picture?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) Way.PLAIN else null; Way.PLAIN -> null }
             if (next != null) {
                 if (!p.live && x.currentPosition > 0) startAt = x.currentPosition
                 way = next; ready = false; waiting = true
@@ -250,7 +268,7 @@ object Playback {
     }
     /** A TV is being asked. */
     var handing by mutableStateOf(false); private set
-    fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way) build(it.live) }; prepare() }
+    fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way || drawn) build(it.live) }; prepare() }
     private val DECODERS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 

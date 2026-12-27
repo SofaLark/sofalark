@@ -44,7 +44,9 @@ find_library(android_log_lib log)
 
 add_library(ffmpegJNI
             SHARED
-            ffmpeg_jni.cc)
+            ffmpeg_jni.cc
+            picture_jni.cc)
+set_source_files_properties(picture_jni.cc PROPERTIES COMPILE_FLAGS "-O3")
 
 target_link_libraries(ffmpegJNI
                       PRIVATE android
@@ -55,9 +57,8 @@ target_link_libraries(ffmpegJNI
 
 # Additional flags needed for "arm64-v8a" from NDK 23.1.7779620 and above.
 # See https://github.com/google/ExoPlayer/issues/9933#issuecomment-1029775358.
-if(ANDROID_ABI STREQUAL "arm64-v8a")
-    target_link_options(ffmpegJNI PRIVATE "-Wl,-Bsymbolic")
-endif()
+# The picture decoders need it on every kind of chip.
+target_link_options(ffmpegJNI PRIVATE "-Wl,-Bsymbolic")
 
 # Enable 16 KB ELF alignment.
 target_link_options(ffmpegJNI

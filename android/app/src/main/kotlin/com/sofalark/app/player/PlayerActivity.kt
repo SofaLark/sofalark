@@ -116,8 +116,11 @@ private enum class Sheet { NONE, TRACKS, TV }
     fun jump(ms: Long) { x?.let { it.seekTo((it.currentPosition + ms).coerceIn(0, if (length > 0) length else Long.MAX_VALUE)); at = it.currentPosition; touched++ } }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ c -> (android.view.LayoutInflater.from(c).inflate(R.layout.player, null) as PlayerView).apply { useController = false; keepScreenOn = true; subtitleView?.setApplyEmbeddedFontSizes(false) } }, Modifier.fillMaxSize(),
-            update = { v -> if (v.player !== x) v.player = x; v.resizeMode = if (fill && !small) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }, onRelease = { it.player = null })
+        // A new player gets a new surface: one that the app's own decoder has drawn on is no use to the phone's.
+        key(x) {
+            AndroidView({ c -> (android.view.LayoutInflater.from(c).inflate(R.layout.player, null) as PlayerView).apply { useController = false; keepScreenOn = true; subtitleView?.setApplyEmbeddedFontSizes(false) } }, Modifier.fillMaxSize(),
+                update = { v -> if (v.player !== x) v.player = x; v.resizeMode = if (fill && !small) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }, onRelease = { it.player = null })
+        }
         if (small) return@Box
         Box(Modifier.fillMaxSize().pointerInput(item?.live) {
             detectTapGestures(onDoubleTap = { o -> if (item?.live == false) { if (o.x < size.width / 2) { jump(-10_000); hint = "10 seconds back" } else { jump(10_000); hint = "10 seconds ahead" } } }) { shown = !shown; touched++ }
