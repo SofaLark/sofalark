@@ -9,6 +9,8 @@ android {
         targetSdk = 36
         versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 1
         versionName = "1.0.0"
+        // The sign-in server (repository: server/). Tests use one on this computer.
+        buildConfigField("String", "SIGN_IN", "\"${System.getenv("SIGN_IN") ?: "https://sofalark-accounts.owenhouligan.workers.dev"}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a"); if (System.getenv("EMULATOR") == "1") abiFilters += "x86_64" }
     }
     signingConfigs {

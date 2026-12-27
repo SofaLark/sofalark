@@ -1,23 +1,86 @@
 package com.sofalark.app
 
 import android.app.Activity
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.android.billingclient.api.*
 import com.android.billingclient.api.BillingClient.BillingResponseCode
 import com.android.billingclient.api.BillingClient.ProductType
+import com.sofalark.core.Account
+import com.sofalark.core.AccountError
+import com.sofalark.core.AccountState
+import com.sofalark.core.AccountVault
+import com.sofalark.core.Wire
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Sofalark Pro: bought once at Google Play, no subscription. It is on every phone with the buyer's Google account. */
+/**
+ * Sofalark Pro: bought once at Google Play, no subscription, and on every phone with the buyer's Google account. Or bought on another
+ * phone, an iPhone say, and used here with a sign-in ([Account]): then this phone has one of the buyer's five places.
+ * Still missing: sharing a purchase made at Google Play. The server can't check those yet.
+ */
 object Pro {
     private const val ID = "pro"
-    var owned by mutableStateOf(prefs.getBoolean("pro", false)); private set
+    /** Bought with this phone's Google account. In the test app: the switch in Settings. */
+    var bought by mutableStateOf(prefs.getBoolean("pro", false)); private set
+    /** Pro is on, one way or the other. */
+    val owned get() = bought || shared
+    /** Signed in with an email that has Pro, but it isn't on here: there is no place left, or this phone was taken off the list. */
+    val askDevices get() = !owned && signIn.let { it != null && it.standing != AccountState.Standing.NOPRO }
     var price by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
     private var product: ProductDetails? = null
     private var looked = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scope = MainScope()
+
+    // MARK: sign-in
+
+    private val account by lazy { Account(BuildConfig.SIGN_IN, deviceID(), deviceName(), Vault, SignInWire) }
+    /** How the sign-in stands. null: not signed in. */
+    var signIn by mutableStateOf(account.state); private set
+    private var shared by mutableStateOf(account.allows())
+    /** The email a code went to, and when: whoever leaves to read it finds the right page again. */
+    private var sent: Pair<String, Long>? = null
+    val waitingFor get() = sent?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000 }?.first
+
+    private fun show() { signIn = account.state; shared = account.allows() }
+    /** Does something with the account and shows how things stand after it. Returns what went wrong, in words. */
+    private suspend fun run(work: (Account) -> Unit): String? {
+        busy = true
+        try { return withContext(Dispatchers.IO) { try { work(account); null } catch (e: AccountError) { e.words } } } finally { busy = false; show() }
+    }
+    suspend fun sendCode(email: String) = run { it.sendCode(email) }.also { if (it == null) sent = email to System.currentTimeMillis() }
+    suspend fun signIn(email: String, code: String) = run { it.signIn(email, code) }.also { if (it == null) sent = null }
+    fun otherEmail() { sent = null }
+    suspend fun sendManageCode() = run { it.sendManageCode() }
+    suspend fun manage(code: String) = run { it.manage(code) }
+    fun remove(d: AccountState.Device) = change { it.remove(d.id) }
+    fun rename(d: AccountState.Device, name: String) = change { it.rename(d.id, name) }
+    fun useHere() = change { it.useHere() }
+    fun signOut() = change { it.signOut() }
+    fun deleteSignIn() = change { it.delete() }
+    private fun change(work: (Account) -> Unit) { if (!busy) scope.launch { message = run(work) } }
+    /** Asks the server how things are, when this phone is signed in. Else nothing is sent anywhere. */
+    fun lookAtSignIn() { scope.launch { withContext(Dispatchers.IO) { account.refresh() }; show() } }
+
+    /** The same after the app was removed and installed again, and of no use to any other app. */
+    @android.annotation.SuppressLint("HardwareIds") private fun deviceID(): String {
+        val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)
+            ?: prefs.getString("device", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
+        return java.security.MessageDigest.getInstance("SHA-256").digest("sofalark:$id".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+    }
+    private fun deviceName() = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.trim()?.ifEmpty { null } ?: Build.MODEL ?: "Android phone"
+
+    // MARK: Google Play
 
     private val client: BillingClient by lazy {
         BillingClient.newBuilder(app).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection()
@@ -43,7 +106,7 @@ object Pro {
     private fun noShop() { busy = false; message = "Google Play didn't answer. Check your connection and that you're signed in to the Play Store." }
 
     /** A phone keeps an app for days: looks again when Sofalark is opened, at most once an hour. */
-    fun lookAgain() { val n = System.currentTimeMillis(); if (n - looked > 3600_000) { looked = n; refresh() } }
+    fun lookAgain() { val n = System.currentTimeMillis(); if (n - looked > 3600_000) { looked = n; refresh(); lookAtSignIn() } }
 
     fun refresh(loud: Boolean = false) {
         if (BuildConfig.TRIAL) { if (loud) message = "This is the test app. Pro is switched on and off in Settings."; return }
@@ -51,7 +114,7 @@ object Pro {
         ready(loud) {
             client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.INAPP).build()) { r, list -> main.post {
                 busy = false
-                if (r.responseCode == BillingResponseCode.OK) { take(list, true); if (loud && !owned && message == null) message = "This Google account hasn't bought Sofalark Pro." } else if (loud) noShop()
+                if (r.responseCode == BillingResponseCode.OK) { take(list, true); if (loud && !bought && message == null) message = "This Google account hasn't bought Sofalark Pro." } else if (loud) noShop()
             } }
         }
     }
@@ -68,7 +131,7 @@ object Pro {
             if (all) set(false)
         }
     }
-    private fun set(v: Boolean) { owned = v; prefs.edit().putBoolean("pro", v).apply() }
+    private fun set(v: Boolean) { bought = v; prefs.edit().putBoolean("pro", v).apply() }
 
     fun load(then: (() -> Unit)? = null) {
         if (BuildConfig.TRIAL) return
@@ -95,4 +158,26 @@ object Pro {
     }
     /** Only in the app called "Sofalark Test". */
     fun tryOut(v: Boolean) { if (BuildConfig.TRIAL) set(v) }
+}
+
+/** The sign-in's key goes where the passwords are; how it stood is no secret. */
+private object Vault : AccountVault {
+    override var token: String?
+        get() = Secrets.get("account")
+        set(v) { Secrets.set("account", v) }
+    override var cache: String?
+        get() = prefs.getString("account", null)
+        set(v) { prefs.edit().putString("account", v).apply() }
+}
+private val SignInWire = Wire { method, address, token, body ->
+    val c = URL(address).openConnection() as HttpURLConnection
+    try {
+        c.requestMethod = method; c.connectTimeout = 15_000; c.readTimeout = 15_000; c.instanceFollowRedirects = false; c.useCaches = false
+        c.setRequestProperty("User-Agent", Net.agent)
+        token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+        body?.let { b -> c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(b.toByteArray()) } }
+        val status = c.responseCode
+        val text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() } ?: ""
+        text to status
+    } finally { c.disconnect() }
 }

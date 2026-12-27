@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sofalark.core.AccountState
 import com.sofalark.core.FreeTitles
 import com.sofalark.core.Kind
 import com.sofalark.core.Login
@@ -46,12 +47,12 @@ object Links {
     fun open(a: String) { try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: android.content.ActivityNotFoundException) { } }
 }
 
-@Composable private fun Section(title: String? = null, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+@Composable internal fun Section(title: String? = null, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
     if (title != null) Text(title, Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() }, color = Quiet, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel), content = content)
     if (note != null) Small(note, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
 }
-@Composable private fun Line(text: String, icon: ImageVector? = null, end: String? = null, color: Color = Color.White, arrow: Boolean = false, tap: (() -> Unit)? = null) =
+@Composable internal fun Line(text: String, icon: ImageVector? = null, end: String? = null, color: Color = Color.White, arrow: Boolean = false, tap: (() -> Unit)? = null) =
     Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.clickable(onClick = tap) else Modifier).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Icon(icon, null, Modifier.padding(end = 14.dp), tint = Lark)
         Text(text, Modifier.weight(1f), fontSize = 16.sp, color = color)
@@ -69,10 +70,14 @@ object Links {
                 Line("Add a source", Icons.Rounded.Add) { if (Pro.owned || m.sources.all { it.place == com.sofalark.core.Place.Demo }) Go.to(Spot.Add) else Go.to(Spot.Offer()) }
             }
             Section {
-                if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite) else Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
+                val s = Pro.signIn
+                if (s != null) Line(if (!Pro.owned) "Pro isn't on for this device" else if (Pro.bought) "Pro is on" else "Pro, on ${s.devices.size} of ${s.limit} devices",
+                    if (Pro.owned) Icons.Rounded.Favorite else Icons.Rounded.Warning, arrow = true) { Go.to(Spot.Devices) }
+                else if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite)
+                if (!Pro.owned && !Pro.askDevices) Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
             }
             if (BuildConfig.TRIAL) Section(note = "This switch is only in the test app.") {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Try Pro", Modifier.weight(1f), fontSize = 16.sp); Switch(Pro.owned, Pro::tryOut) }
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Try Pro", Modifier.weight(1f), fontSize = 16.sp); Switch(Pro.bought, Pro::tryOut) }
             }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
                 Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }
@@ -166,9 +171,9 @@ private val parts = listOf(
 
 @Composable fun ProOffer(reason: String?) {
     val a = LocalActivity.current
-    val before = remember { Pro.owned }
     LaunchedEffect(Unit) { Pro.message = null; Pro.load() }
-    LaunchedEffect(Pro.owned) { if (Pro.owned && !before) Go.close(Spot.Offer(reason)) }
+    // Nobody is sent here with Pro on. It can come on meanwhile, also from the list of devices that takes this page's place.
+    LaunchedEffect(Pro.owned) { if (Pro.owned) Go.close(Spot.Offer(reason)) }
     Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } } }) { p ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
@@ -179,8 +184,10 @@ private val parts = listOf(
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
                 Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
             }
+            if (Pro.signIn?.standing == AccountState.Standing.NOPRO) Text("You're signed in, but there is no Pro with this email yet. You can get it here, or sign in with this email on the phone that bought it.", color = Lark, fontSize = 15.sp)
             Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp) }
             TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
+            if (Pro.signIn == null) TextButton({ Go.to(Spot.SignIn) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Sign in to use Pro from another phone", fontSize = 16.sp) }
             TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
         }
     }
