@@ -1,0 +1,44 @@
+Sofalark is a video and IPTV player for Android. It plays the channels, movies and series you already have, and puts them on tidy shelves.
+
+Add an M3U playlist or sign in to your media service. Sofalark does the sorting: live channels with what's on now, movies and series with posters, and one search for everything.
+
+LIVE TV
+- What's on now and next, right in the channel list
+- Your favourites in one place
+- Add your own TV guide link if your source comes without one
+
+MOVIES AND SERIES
+- Carries on where you left off
+- Goes on to the next episode by itself
+- Shelves by group and by the platform a title was made for
+- Sort by newest, best rated or A to Z
+
+PLAYS MORE
+- .mkv as well as .mp4, without converting
+- Many films that a phone can't play by itself, thanks to Sofalark's own sound and picture decoders
+- Subtitles and other languages, when the film has them
+
+ON YOUR TV
+- Send live channels and films to many smart TVs on the same Wi-Fi (TVs that support DLNA)
+- Keep browsing on your phone while it plays
+
+YOUR SOURCES
+- Add a login, a playlist link or a file
+- Your passwords are saved only on your phone
+- No account needed, no ads, no tracking
+
+FREE
+Live channels without a limit, plus two movies and three episodes to try. No source yet? Try it with the free films inside.
+
+SOFALARK PRO
+Pay once and keep it. No subscription.
+- Every movie and series
+- As many sources as you like
+- The whole TV guide
+- A small window over other apps
+- Groups locked with a code
+Already have Pro on another phone? Sign in with the same email to use it here too.
+
+Sofalark comes with no channels, playlists or subscriptions. Only add sources you have the right to watch.
+
+The free films are Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence.

@@ -8,3 +8,10 @@
 Build: `ffmpeg/build-ffmpeg.sh <NDK>`, `ANDROID_NDK_HOME=<NDK> convert/build.sh`, `./gradlew :core:test :app:assembleTrial`. With `EMULATOR=1` for all three it also runs on an Intel emulator.
 
 To do before Google Play: a private upload key in the repository's secrets, the product `pro`, privacy text for Android, subtitles while casting, sign-in for Pro across iPhone and Android.
+
+## Google Play
+- Real app: change the file `PLAY` at the top of the repository (branch `android`). `.github/workflows/play.yml` builds and signs `Sofalark.aab`; it is under the run's Artifacts. GitHub runs it only while the repository is public. The key is `upload.p12`, locked with the secret `UPLOAD_PASSWORD`.
+- `store/`: text (`listing.txt`), icon, banner, six phone pictures and how they were made. Channels, films and posters in them are invented and drawn for this.
+- On 2026-12-27: package `com.sofalark.app`, 1.0.0 (973522) uploaded to internal testing. Reviewers sign in as review@sofalark.com with the secret `REVIEW_CODE`.
+- Data safety: email address, user IDs, purchase history, device IDs; collected, not shared, optional. Not everything is encrypted in transit: many of the viewers' own services are plain http.
+- Still to do: product `pro` (needs the payments profile, which shows the owner's address), checking Google purchases on the server so that they can be shared, 12 testers for 14 days in a closed test.
