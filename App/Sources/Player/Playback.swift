@@ -484,9 +484,57 @@ final class PlayerController: AVPlayerViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if isBeingDismissed || presentingViewController == nil, !told { told = true; timer?.invalidate(); onClose?() }
+        if isBeingDismissed || presentingViewController == nil, !told { told = true; timer?.invalidate(); hiding?.invalidate(); onClose?() }
     }
     func rearm() { told = false }
+
+    // MARK: our own cast button
+
+    /// Apple's player only offers its AirPlay button while the player may hand its video to a TV by itself. For .mkv films and live
+    /// channels that is off until a TV is chosen (the phone passes them on), so some iPhones show no button at all. This one is
+    /// always there with the controls, and gone when Apple's is.
+    private let cast = AVRoutePickerView()
+    private var allowed: NSKeyValueObservation?
+    private var hiding: Timer?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        cast.prioritizesVideoDevices = true
+        cast.tintColor = .white; cast.activeTintColor = .systemOrange
+        cast.backgroundColor = UIColor(white: 0.12, alpha: 0.72); cast.layer.cornerRadius = 22
+        cast.accessibilityLabel = "Play on a TV"; cast.accessibilityIdentifier = "cast"
+        cast.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cast)
+        NSLayoutConstraint.activate([
+            cast.widthAnchor.constraint(equalToConstant: 44), cast.heightAnchor.constraint(equalToConstant: 44),
+            cast.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            cast.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64), // below Apple's own buttons
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(touched))
+        tap.cancelsTouchesInView = false; tap.delegate = self
+        view.addGestureRecognizer(tap)
+        watchPlayer(); showCast()
+    }
+    override var player: AVPlayer? { didSet { if isViewLoaded { watchPlayer() } } }
+    private func watchPlayer() {
+        allowed = player?.observe(\.allowsExternalPlayback, options: [.initial]) { [weak self] p, _ in
+            let apple = p.allowsExternalPlayback
+            DispatchQueue.main.async { self?.cast.isHidden = apple }
+        }
+    }
+    /// Apple doesn't say when its controls come and go: they come with a touch and go after a few seconds, and so does this.
+    @objc private func touched() { if cast.alpha > 0, player?.timeControlStatus == .playing { hideCast() } else { showCast() } }
+    private func showCast() {
+        view.bringSubviewToFront(cast)
+        if let c = cover { view.bringSubviewToFront(c) }
+        UIView.animate(withDuration: 0.2) { self.cast.alpha = 1 }
+        hiding?.invalidate()
+        hiding = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            if self.player?.timeControlStatus == .playing { self.hideCast() } // stays while the film is paused or loading
+        }
+    }
+    private func hideCast() { hiding?.invalidate(); hiding = nil; UIView.animate(withDuration: 0.2) { self.cast.alpha = 0 } }
 
     /// Servers can take several seconds to start a film: say so instead of a black screen, with a way out.
     func showLoading(_ title: String) {
@@ -498,7 +546,7 @@ final class PlayerController: AVPlayerViewController {
         view.addSubview(c)
         cover = c
     }
-    func hideLoading() { cover?.removeFromSuperview(); cover = nil }
+    func hideLoading() { guard cover != nil else { return }; cover?.removeFromSuperview(); cover = nil; showCast() }
 
     func note(_ text: String, for seconds: Double = 7) {
         let l = UILabel()
@@ -511,10 +559,15 @@ final class PlayerController: AVPlayerViewController {
             l.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             l.widthAnchor.constraint(equalToConstant: 300),
             l.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-            l.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
+            l.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 116), // below the cast button
         ])
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { l.removeFromSuperview() }
     }
+}
+
+extension PlayerController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view?.isDescendant(of: cast) ?? false) }
 }
 
 struct LoadingCover: View {

@@ -52,6 +52,10 @@ It listens on the phone itself (127.0.0.1) to hand repackaged .mkv films to AVPl
 - "What's New", added: Movies and series are now part of Sofalark Pro, with two movies and three episodes free to try. Live channels stay free.
 - **For the reviewer, added:** Without Pro, the app plays live channels without limit, and two movies and three episodes from the viewer's own source; the free films that come with the app are never limited. Pro is the same one-time In-App Purchase as before. It unlocks the player, not content: the app sells and provides no films.
 
+## Version 1.2.1 (branch `cast-button`)
+A tester with 1.2 (2026-12-27) had no cast button in the player. The button is Apple's and, going by another developer's report, goes away while `allowsExternalPlayback` is off, which it is for .mkv films and live channels until a TV is chosen. Not proven to be his case. The player now has its own button (`PlayerController`), shown whenever Apple's may be missing. Not yet built or tried: needs the Mac.
+- "What's New": A cast button that is always there while you watch.
+
 ## With the sign-in update (branch `accounts`, first update after launch; owner agreed 2026-12-25)
 The buyer signs in with their email on any phone; each phone takes one of the five places. Family Sharing stays OFF: it would give every relative five places and can't be undone. Off in the app until `SignIn.address` in `App/Sources/Pro.swift` is filled in.
 Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (deploys), `SignIn.address` filled in, `MACTEST`, `TESTFLIGHT`, tried on two real phones; then together with sending it in:

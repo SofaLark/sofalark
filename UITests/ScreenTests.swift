@@ -24,6 +24,25 @@ final class ScreenTests: XCTestCase {
         app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
     }
 
+    /// Our own cast button: there for a live channel and an .mkv film, comes with a touch, opens Apple's list of TVs.
+    func testCast() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh"]; app.launch()
+        XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 60)); app.buttons["Playlist link"].tap()
+        let link = app.textFields["Link to an M3U playlist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 60)); link.tap(); link.typeText("http://127.0.0.1:8099/cast.m3u")
+        app.buttons["Add source"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 60)); app.tabBars.buttons["Live"].tap()
+        let channel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Village Cam'")).firstMatch
+        XCTAssertTrue(channel.waitForExistence(timeout: 60)); channel.tap()
+        let cast = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Play on a TV' OR identifier == 'cast'")).firstMatch
+        XCTAssertTrue(cast.waitForExistence(timeout: 60), "no cast button on a channel"); shot("30 cast live start")
+        sleep(12); shot("31 cast live hidden"); app.tap(); sleep(1); shot("32 cast live touched")
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(4); app.tap(); sleep(1); shot("33 cast wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
+        app.tap(); sleep(1); shot("34 before the list"); if cast.isHittable { cast.tap(); sleep(3); shot("35 list of TVs") }
+    }
+
     /// The free movies and episodes are used up.
     func testLimit() {
         let app = XCUIApplication()
