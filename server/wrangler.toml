@@ -9,6 +9,8 @@ workers_dev = true
 [vars]
 # Resend's free plan stops at 100 a day.
 MAILS_A_DAY = "95"
+# Until then testers@sofalark.com with the secret TEST_CODE has Pro.
+TEST_UNTIL = "2027-03-31"
 
 [triggers]
 crons = ["17 4 * * *"]

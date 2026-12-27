@@ -35,7 +35,7 @@ export function fakeApple({ leafOid = "1.2.840.113635.100.6.11.1", middleOid = "
 }
 
 /** The real server code; only the mailbox, the clock and the root certificate are replaced. */
-export async function startServer(apple, { port, mails = "95", review } = {}) {
+export async function startServer(apple, { port, mails = "95", review, testers } = {}) {
   const entry = `import { createApp } from "${here}src/app.js";
     let skip = 0; const box = [];
     const app = createApp({ root: ${JSON.stringify(apple.root)}, clock: () => Date.now() + skip,
@@ -49,7 +49,7 @@ export async function startServer(apple, { port, mails = "95", review } = {}) {
   const out = await build({ stdin: { contents: entry, resolveDir: here }, bundle: true, format: "esm", write: false, external: ["node:*"], logLevel: "error" });
   const mf = new Miniflare({ ...(port ? { port, host: "127.0.0.1" } : {}), workers: [{ config: { name: "accounts", compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat"],
     manifest: { mainModule: "index.js", modulesRoot: here, modules: { "index.js": { type: "esm", contents: out.outputFiles[0].text } } },
-    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
+    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(testers ? { TEST_CODE: { type: "json", value: testers.code }, TEST_UNTIL: { type: "json", value: testers.until } } : {}), ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
   const url = await mf.ready, db = await mf.getD1Database("DB");
   for (const m of readdirSync(here + "migrations").sort()) {
     const sql = readFileSync(`${here}migrations/${m}`, "utf8").replace(/--.*$/gm, "");

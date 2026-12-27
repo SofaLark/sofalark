@@ -264,3 +264,33 @@ test("the stores' reviewers: a code that stays, Pro on, no email, and always roo
     assert.ok(!JSON.stringify((await v.db.batch(["accounts", "sessions", "codes", "purchases"].map((t) => v.db.prepare(`SELECT * FROM ${t}`)))).map((x) => x.results)).includes("246810"));
   } finally { await v.stop(); }
 });
+
+test("testers: one code for all, a place of their own for each, and an end to it", async () => {
+  const DAY = 24 * HOUR, T = "testers@sofalark.com", v = await startServer(apple, { testers: { code: "135790", until: new Date(Date.now() + 60 * DAY).toISOString().slice(0, 10) } });
+  try {
+    let ip = 0; const go = (d, code = "135790") => v.post("/v1/signin", { email: T, code, ...d }, undefined, `10.20.${++ip >> 8}.${ip & 255}`);
+    assert.equal((await v.post("/v1/code", { email: T })).status, 200); assert.equal((await v.mail()).length, 0);
+    assert.equal((await go(v.phone(), "135791")).error, "code");
+    const all = [], phones = [];
+    for (let i = 0; i < 40; i++) { const d = v.phone(`Phone ${i}`), s = await go(d); assert.equal(s.state, "active", `phone ${i}: ${JSON.stringify(s)}`); assert.equal(s.devices.length, 1); all.push(s); phones.push(d); if (i % 20 === 19) await v.skip(HOUR); }
+    assert.equal((await go(v.phone())).error, "busy"); // the code got around
+    const again = await go(phones[3]); assert.equal(again.state, "active"); assert.equal(again.devices.length, 1); // reinstalled
+    // Nobody can touch anybody else, also not with the code.
+    assert.equal((await v.post("/v1/devices/remove", { id: all[1].devices[0].id }, all[0].token)).error, "gone");
+    assert.equal((await v.post("/v1/manage/code", {}, all[0].token)).status, 200); assert.equal((await v.post("/v1/manage", { code: "135790" }, all[0].token)).manage, true);
+    assert.equal((await v.post("/v1/delete", {}, all[0].token)).state, "signedout"); assert.equal((await v.raw("/v1/me", { token: all[1].token })).state, "active");
+    assert.equal((await go(v.phone())).state, "active"); assert.equal((await v.mail()).length, 0);
+    // Signing in as one of the made-up addresses gives nobody that account.
+    const mine = (await v.db.prepare("SELECT email FROM accounts LIMIT 1").first()).email;
+    assert.equal((await v.post("/v1/signin", { email: mine, code: "135790", ...phones[5] }, undefined, "10.21.0.1")).devices.length, 1);
+    // A buyer keeps Pro when the test is over; testers don't, and their accounts go.
+    const b = await v.signin("real@example.com", v.phone()); assert.equal((await v.post("/v1/purchase", { receipt: apple.buy("777001") }, b.token)).state, "active");
+    await v.night(); assert.equal((await v.raw("/v1/me", { token: all[1].token })).state, "active");
+    await v.skip(61 * DAY);
+    assert.equal((await v.raw("/v1/me", { token: all[1].token })).state, "nopro"); assert.equal((await go(v.phone())).error, "expired");
+    await v.night(); assert.equal((await v.raw("/v1/me", { token: all[1].token })).status, 401); assert.equal((await v.raw("/v1/me", { token: b.token })).state, "active");
+    assert.equal((await v.db.prepare("SELECT count(*) AS n FROM accounts").first()).n, 1);
+  } finally { await v.stop(); }
+  // Without the secret there is no such login.
+  assert.equal((await w.post("/v1/signin", { email: T, code: "135790", ...w.phone() }, undefined, "10.22.0.1")).status, 403);
+});

@@ -15,6 +15,13 @@ const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
 const REVIEW = "review@sofalark.com";
 const reviewer = (env, who) => who === REVIEW && /^\d{6}$/.test(env.REVIEW_CODE || "");
 
+/**
+ * People who try the app out before it is in the store can't buy Pro yet. They all sign in as testers@ with one code (the secret
+ * TEST_CODE), and every phone gets an account of its own: nobody sees or removes anybody else's. Over on TEST_UNTIL, or without the secret.
+ */
+const TESTERS = /^testers(\+[0-9a-f]{12})?@sofalark\.com$/, MOST_TESTERS = 40;
+const testing = (env, now) => /^\d{6}$/.test(env.TEST_CODE || "") && now < Date.parse(env.TEST_UNTIL || "");
+
 class Stop extends Error { constructor(status, code, more) { super(code); this.status = status; this.more = more; } }
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -94,7 +101,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   }
 
   async function sendCode(env, to, purpose, now) {
-    if (reviewer(env, to)) return;
+    if (reviewer(env, to) || TESTERS.test(to)) return; // nobody reads mail there
     await slow(env, `mail:${to}`, 5, HOUR, now);
     await slow(env, `mailday:${to}`, 15, DAY, now);
     await dayMail(env, to, now);
@@ -108,6 +115,11 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     if (reviewer(env, who)) { // a code that stays needs few guesses: at 40 an hour, a million take years
       await slow(env, "review", 40, HOUR, now);
       if (typeof code !== "string" || await keyed(env, code) !== await keyed(env, env.REVIEW_CODE)) throw new Stop(403, "code");
+      return;
+    }
+    if (TESTERS.test(who) && testing(env, now)) {
+      await slow(env, "testers", 60, HOUR, now);
+      if (typeof code !== "string" || await keyed(env, code) !== await keyed(env, env.TEST_CODE)) throw new Stop(403, "code");
       return;
     }
     const row = await env.DB.prepare("UPDATE codes SET tries = tries + 1 WHERE email = ?1 AND purpose = ?2 AND tries < 5 AND expires > ?3 RETURNING hash").bind(who, purpose, now).first();
@@ -132,7 +144,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       .bind(await sha(token), account, d.device, d.name, d.platform, owner ? 1 : 0).run();
     return token;
   }
-  const hasPro = async (env, account) => Boolean(await env.DB.prepare("SELECT 1 FROM purchases WHERE account = ?1 AND revoked = 0").bind(account).first());
+  const hasPro = async (env, account, now) => Boolean(await env.DB.prepare("SELECT 1 FROM purchases WHERE account = ?1 AND revoked = 0 AND (store <> 'tester' OR ?2 = 1)").bind(account, testing(env, now) ? 1 : 0).first());
 
   /** Takes a place if there is one. One statement, so two phones can't both get the last. */
   async function claim(env, s, now) {
@@ -146,7 +158,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       .bind(s.account, s.device, random(8), s.name, s.platform, now).run();
   }
   async function state(env, s, now) {
-    const pro = await hasPro(env, s.account);
+    const pro = await hasPro(env, s.account, now);
     if (pro && !s.removed) await claim(env, s, now);
     const { results } = await env.DB.prepare("SELECT device, id, name, platform, added, seen FROM seats WHERE account = ?1 ORDER BY added, id").bind(s.account).all();
     const mine = results.some((d) => d.device === s.device);
@@ -187,9 +199,15 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       return {};
     },
     async "POST /v1/signin"({ env, body, ip, now }) {
-      const who = email(body.email), d = device(body);
+      let who = email(body.email); const d = device(body);
       await slow(env, `try:${ip}`, 60, HOUR, now);
       await useCode(env, who, "signin", body.code, now);
+      const tester = TESTERS.test(who);
+      if (tester) {
+        who = `testers+${(await keyed(env, `tester|${d.device}`)).slice(0, 12)}@sofalark.com`;
+        const n = await env.DB.prepare("SELECT count(*) AS n FROM accounts WHERE email LIKE 'testers+%' AND email <> ?1").bind(who).first();
+        if (n.n >= MOST_TESTERS) throw new Stop(429, "busy");
+      }
       await env.DB.prepare("INSERT INTO accounts (id, email, created) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING").bind(random(16), who, now).run();
       const { id } = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?1").bind(who).first();
       if (reviewer(env, who)) await env.DB.batch([
@@ -197,6 +215,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         // Every check is done on new phones and nobody signs out: the ones longest unused make room.
         env.DB.prepare(`DELETE FROM seats WHERE account = ?1 AND device <> ?2 AND device NOT IN (SELECT device FROM seats WHERE account = ?1 AND device <> ?2 ORDER BY seen DESC, added DESC LIMIT ${LIMIT - 1})`).bind(id, d.device),
       ]);
+      if (tester) await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('tester', ?1, ?1, 1, ?2) ON CONFLICT DO NOTHING").bind(id, now).run();
       const token = await start(env, id, d, false);
       return { token, ...await state(env, await fresh(env, token), now) };
     },
@@ -320,6 +339,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("DELETE FROM codes WHERE expires < ?1").bind(now),
         env.DB.prepare("DELETE FROM hits WHERE at < ?1").bind(now - DAY),
       ]);
+      if (!testing(env, now)) await env.DB.prepare("DELETE FROM purchases WHERE store = 'tester'").run();
       const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) LIMIT 100").bind(now - 30 * DAY).all();
       await erase(env, results.map((r) => r.id));
     },
