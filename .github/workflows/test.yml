@@ -36,6 +36,7 @@ jobs:
           SRC="-v error -y -f lavfi -i testsrc2=s=1280x720:r=24000/1001:d=60 -f lavfi -i sine=440:r=48000:d=60 -pix_fmt yuv420p"
           ffmpeg $SRC -c:v libx264 -preset veryfast -bf 3 -g 72 -c:a ac3 -ac 2 h264_ac3.mkv
           ffmpeg $SRC -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=60 -c:a eac3 -b:a 192k h265_eac3.mkv
+          ffmpeg ${SRC% -pix_fmt yuv420p} -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=60 -c:a aac h265_10bit.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 50 -c:a aac h264_aac.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a dca -strict -2 -ac 2 h264_dts.mkv
           ffmpeg $SRC -c:v libx264 -preset veryfast -g 60 -c:a libopus -ac 2 h264_opus.mkv

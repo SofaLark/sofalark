@@ -17,7 +17,7 @@ final class AppTests: XCTestCase {
     }
 
     func testFilmsPlayAndResume() async throws {
-        for name in ["h264_ac3.mkv", "h265_eac3.mkv", "h264_aac.mkv", "h264_dts.mkv", "h264_opus.mkv", "plain.mp4"] {
+        for name in ["h264_ac3.mkv", "h265_eac3.mkv", "h265_10bit.mkv", "h264_aac.mkv", "h264_dts.mkv", "h264_opus.mkv", "plain.mp4"] {
             var last: (Double, Double)?
             Playback.shared.onStopped = { last = ($1, $2) }
             Playback.shared.play(film(name), from: 20)

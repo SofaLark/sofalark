@@ -5,7 +5,7 @@ import UIKit
 
 /// Where the sign-in server lives. Empty: the app has no sign-in and shows nothing about it.
 enum SignIn {
-    static let address = ""
+    static let address = "https://sofalark-accounts.owenhouligan.workers.dev"
     static var url: URL? {
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--signin"), i + 1 < CommandLine.arguments.count { return URL(string: CommandLine.arguments[i + 1]) }
