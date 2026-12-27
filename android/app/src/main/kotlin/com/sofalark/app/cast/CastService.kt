@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
-import com.sofalark.app.MainActivity
 import com.sofalark.app.R
 
 /** Keeps the phone awake while a TV plays: the film may go through it, and the next episode comes from it. Says so in a notification. */
@@ -35,7 +34,7 @@ class CastService : Service() {
         fun act(what: String, n: Int) = PendingIntent.getService(this, n, Intent(this, CastService::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "cast").setSmallIcon(R.drawable.icon_one).setColor(0xFF0F5F50.toInt())
             .setContentTitle(Cast.item?.title ?: "Sofalark").setContentText("Playing on ${Cast.tv?.name ?: "your TV"}").setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE))
             .addAction(Notification.Action.Builder(null, "Pause or play", act(PAUSE, 1)).build()).addAction(Notification.Action.Builder(null, "Stop on the TV", act(STOP, 2)).build()).build()
     }
     override fun onDestroy() { cpu?.let { if (it.isHeld) it.release() }; wifi?.let { if (it.isHeld) it.release() }; super.onDestroy() }

@@ -9,7 +9,7 @@ android {
         targetSdk = 36
         versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 1
         versionName = "1.0.0"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a"); if (System.getenv("EMULATOR") == "1") abiFilters += "x86_64" }
     }
     signingConfigs {
         // The real app's key is only in the repository's secrets, never in here.

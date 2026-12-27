@@ -2,9 +2,6 @@ name: Android
 
 # Builds the Android app. "Sofalark Test" (its own name and package) is what comes out until the real key is in the secrets.
 on:
-  push:
-    branches: [android]
-    paths: ["android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +35,8 @@ jobs:
         with:
           path: android/ffmpeg/src/main/jni/ffmpeg
           key: ffmpeg-${{ hashFiles('android/ffmpeg/build-ffmpeg.sh') }}
+      - name: Sound converter for TVs
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.1.10909125" bash convert/build.sh
       - name: Test the engine, build the app
         run: |
           export VERSION_CODE=$(( $(date +%s) / 60 - 29000000 ))
