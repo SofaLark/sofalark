@@ -24,11 +24,17 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.session.MediaSession
 import com.sofalark.app.AppModel
 import com.sofalark.app.Net
@@ -89,14 +95,37 @@ object Playback {
         Cast.tv?.let { Cast.play(it, p, seconds, p.episode?.seconds ?: 0.0, queue); return } // the TV goes on with what is chosen next
         this.queue = queue; this.channels = channels
         wanted = null
+        way = Way.FIRST // the next episodes keep the decoders that worked
         open(p, seconds)
         app.startActivity(Intent(app, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Some phones' chips give up on films that are fine. Then the same film is tried from the same place with other decoders:
+     * first Android's own, which run on the processor, then the chip again but without Dolby Vision (most such films hold a
+     * normal picture as well).
+     */
+    private enum class Way(val decoders: MediaCodecSelector) {
+        FIRST(MediaCodecSelector.DEFAULT),
+        SECOND({ type, secure, tunnel -> MediaCodecUtil.getDecoderInfos(type, secure, tunnel).sortedBy { it.hardwareAccelerated } }),
+        PLAIN({ type, secure, tunnel -> if (type == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecUtil.getDecoderInfos(type, secure, tunnel) })
+    }
+    private var way = Way.FIRST
+    private var made = Way.FIRST
+    private var extractors = DefaultExtractorsFactory()
+    /** What the tracks said they are: the player forgets it when a decoder fails. */
+    private var picture: Format? = null
+    private var sound: Format? = null
+
     private fun make(live: Boolean): ExoPlayer {
-        val sound = DefaultRenderersFactory(app).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
+        val second = way == Way.SECOND
+        // The app's own sound decoders only for what the phone can't do; the second time they go first.
+        val sound = DefaultRenderersFactory(app).setExtensionRendererMode(if (second) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true).setMediaCodecSelector(way.decoders)
+        extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        made = way
         val memory = if (live) DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_200, 3_000).build() else DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 4_000).build()
-        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
+        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, extractors).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
@@ -108,15 +137,17 @@ object Playback {
 
     private fun open(p: Playable, seconds: Double) {
         retry?.let(main::removeCallbacks); retry = null
-        val old = player
-        if (old == null || item?.live != p.live) { // live and films buffer differently
-            session?.release(); session = null
-            old?.removeListener(listener); old?.release()
-            player = make(p.live).also { session = MediaSession.Builder(app, it).setId("sofalark").build() }
-        }
-        item = p; problem = null; address = 0; asHls = false; tries = 0; ready = false
+        if (player == null || item?.live != p.live || made != way) build(p.live) // live and films buffer differently
+        item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()
+    }
+
+    private fun build(live: Boolean) {
+        session?.release(); session = null
+        val speed = player?.playbackParameters
+        player?.removeListener(listener); player?.release()
+        player = make(live).also { x -> speed?.let { x.playbackParameters = it }; session = MediaSession.Builder(app, x).setId("sofalark").build() }
     }
 
     private fun prepare() {
@@ -124,6 +155,8 @@ object Playback {
         http.setUserAgent(p.entry.agent ?: Net.agent)
         val m = MediaItem.Builder().setUri(p.addresses[address])
             .setMediaMetadata(MediaMetadata.Builder().setTitle(p.title).setArtist(p.subtitle.ifEmpty { null }).setArtworkUri((p.episode?.art ?: p.entry.art)?.let(android.net.Uri::parse)).build())
+        // Third try: without jumping to the index at the end of an .mkv. Some servers answer that with the wrong bytes.
+        extractors.setMatroskaExtractorFlags(if (tries >= 2) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
         if (asHls) m.setMimeType(MimeTypes.APPLICATION_M3U8)
         waiting = true
         if (startAt > 0) x.setMediaItem(m.build(), startAt) else x.setMediaItem(m.build())
@@ -135,14 +168,52 @@ object Playback {
         override fun onPlaybackStateChanged(state: Int) {
             waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && problem == null
             if (state == Player.STATE_READY) { ready = true; problem = null; if (item?.live == true) main.postDelayed({ if (playing) tries = 0 }, 20_000) }
-            if (state == Player.STATE_ENDED) if (item?.live == true) again("the channel stopped sending") else finished()
+            stalled?.let(main::removeCallbacks); stalled = null
+            // A channel that sends nothing for a while without breaking off: a fresh connection often helps.
+            if (state == Player.STATE_BUFFERING && item?.live == true) stalled = Runnable { if (player?.playbackState == Player.STATE_BUFFERING && player?.playWhenReady == true) again("The channel stopped sending.") }.also { main.postDelayed(it, 18_000) }
+            if (state == Player.STATE_ENDED) if (item?.live == true) again("The channel stopped sending.") else finished()
         }
-        override fun onTracksChanged(t: Tracks) { tracks++; choose(t) }
+        override fun onTracksChanged(t: Tracks) { tracks++; look(t); choose(t) }
         override fun onPlayerError(e: PlaybackException) = failed(e)
+    }
+
+    private var stalled: Runnable? = null
+    private var silent = false
+    /** Remembers what is in the film, and says so when it has sound that can't be played here. */
+    private fun look(t: Tracks) {
+        for (g in t.groups) if (g.length > 0) { if (g.type == C.TRACK_TYPE_VIDEO) picture = g.getTrackFormat(0); if (g.type == C.TRACK_TYPE_AUDIO && (sound == null || g.isSelected)) sound = g.getTrackFormat(0) }
+        val sounds = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (!silent && sounds.isNotEmpty() && sounds.none { it.isSupported }) { silent = true; android.widget.Toast.makeText(app, "This phone can't play this kind of sound (${sound?.let(::kind)}).", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    /** "HEVC 3840x2160 10-bit HDR", "E-AC-3 5.1": for the viewer to pass on. */
+    private fun kind(f: Format): String {
+        val name = when (f.sampleMimeType) {
+            MimeTypes.VIDEO_H264 -> "H.264"; MimeTypes.VIDEO_H265 -> "HEVC"; MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"; MimeTypes.VIDEO_AV1 -> "AV1"
+            MimeTypes.AUDIO_AC3 -> "AC-3"; MimeTypes.AUDIO_E_AC3 -> "E-AC-3"; MimeTypes.AUDIO_E_AC3_JOC -> "E-AC-3 Atmos"; MimeTypes.AUDIO_TRUEHD -> "TrueHD"; MimeTypes.AUDIO_DTS -> "DTS"; MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+            else -> f.sampleMimeType?.substringAfter('/') ?: "unknown"
+        }
+        val out = mutableListOf(name)
+        if (f.width > 0) out += "${f.width}x${f.height}"
+        f.codecs?.let { if (f.width > 0) out += it }
+        f.colorInfo?.let { if (it.colorTransfer == C.COLOR_TRANSFER_ST2084 || it.colorTransfer == C.COLOR_TRANSFER_HLG) out += "HDR" }
+        if (f.channelCount > 0) out += "${f.channelCount} channels"
+        return out.joinToString(" ")
     }
 
     private fun failed(e: PlaybackException) {
         val p = item ?: return; val x = player ?: return
+        if (e.errorCode in DECODERS) {
+            val next = when (way) { Way.FIRST -> Way.SECOND; Way.SECOND -> if (picture?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) Way.PLAIN else null; Way.PLAIN -> null }
+            if (next != null) {
+                if (!p.live && x.currentPosition > 0) startAt = x.currentPosition
+                way = next; ready = false; waiting = true
+                // Not from inside the player's own message: it is thrown away.
+                retry = Runnable { if (item == p) { build(p.live); prepare() } }.also { main.post(it) }
+                return
+            }
+            waiting = false; problem = "This video couldn't be played.\n\n" + reason(e)
+            return // the same again would end the same
+        }
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { x.seekToDefaultPosition(); x.prepare(); return }
         // An address without an ending can be a playlist after all.
         val strange = e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
@@ -179,7 +250,9 @@ object Playback {
     }
     /** A TV is being asked. */
     var handing by mutableStateOf(false); private set
-    fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; prepare() }
+    fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way) build(it.live) }; prepare() }
+    private val DECODERS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 
     /** Codes only, never an address: it may hold a login. */
     private fun reason(e: PlaybackException): String {
@@ -195,9 +268,27 @@ object Playback {
         return when (e.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "The server couldn't be reached. Check your connection."
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The server took too long to answer."
-            in 4000..4999 -> "This phone can't show this kind of picture (${e.errorCodeName})."
+            in 4000..4999 -> {
+                val part = (e as? ExoPlaybackException)?.rendererFormat
+                (if (part?.sampleMimeType?.startsWith("audio") == true) "This phone couldn't decode the sound." else "This phone couldn't decode the picture.") +
+                    "\n" + listOfNotNull(picture?.let(::kind), sound?.let(::kind)).joinToString("\n") + "\n" + listOfNotNull(decoder(e), "try ${way.ordinal + 1}", android.os.Build.MODEL, "Android ${android.os.Build.VERSION.RELEASE}").joinToString(", ")
+            }
             else -> "Reason: ${e.errorCodeName}"
         }
+    }
+
+    /** "c2.exynos.hevc.decoder 0x80001000": which part of the phone gave up. */
+    private fun decoder(e: Throwable): String? {
+        var c: Throwable? = e
+        while (c != null) {
+            when (c) {
+                is MediaCodecDecoderException -> return listOfNotNull(c.codecInfo?.name, c.diagnosticInfo?.takeLast(24)).joinToString(" ").ifEmpty { null }
+                is MediaCodecRenderer.DecoderInitializationException -> return "no start: ${c.codecInfo?.name ?: "no decoder"}"
+                is androidx.media3.decoder.DecoderException -> return "own decoder"
+            }
+            c = c.cause
+        }
+        return null
     }
 
     private fun finished() {
@@ -230,6 +321,7 @@ object Playback {
         retry?.let(main::removeCallbacks); retry = null
         session?.release(); session = null
         player?.removeListener(listener); player?.release(); player = null
+        stalled?.let(main::removeCallbacks); stalled = null
         item = null; queue = emptyList(); channels = emptyList(); problem = null; playing = false; waiting = true; ready = false; handing = false
     }
 
