@@ -71,9 +71,9 @@ Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (depl
 1.3.0 (build 9, branch `sign-in-live`: 1.2.1 plus sign-in switched on) and 1.2.1 (build 8, cast button only) are on TestFlight. Server: https://sofalark-accounts.owenhouligan.workers.dev (notices from Apple to `/v1/apple`). Privacy page is published; support, `updates` and `iptv-player` follow when 1.3 is out ("five of your devices" becomes "five devices"; the support answer is in the website's branch `sign-in`). Passed in the simulator: sign-in against a local server, cast button, 10-bit HEVC. Not tried: a real email code, two real phones, a real TV. If Apple objects to the sign-in, send in 1.2.1 instead.
 - "What's New" 1.3: A cast button that is always there while you watch. New, and optional: sign in with your email to use your Sofalark Pro on phones with another Apple Account. Each phone takes one of your five places.
 
-### Added to 1.3.0 on 2026-12-28 (takes the place of build 9)
+### Version 1.4.0 (2026-12-28; Apple says 1.3.0 is approved, so it could not go into that one)
 Guide with all channels side by side (Pro), .mkv films without an index, refresh button, buffer size, backup server, groups to hide and sorted by country, channel names kept current in groups without a guide, whole schedules, English sound first (can be changed), next/previous/last channel and next episode in the player, TVs without AirPlay (DLNA). Tried in the simulator with a made-up TV and server; not on a real iPhone or TV.
-- "What's New", added: The TV guide now shows all channels side by side. Send movies and channels to many TVs without AirPlay. Next and previous channel in the player, a backup server, a buffer setting, and a way to hide groups you don't need.
+- "What's New": The TV guide now shows all channels side by side. Send movies and channels to many TVs without AirPlay. Next and previous channel in the player, a backup server, a buffer setting, and a way to hide groups you don't need.
 - The description's Pro paragraph may say "the whole TV guide, all channels side by side".
 
 ## Deadline: April 2027, build with Xcode 27
