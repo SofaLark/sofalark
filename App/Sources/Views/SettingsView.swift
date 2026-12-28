@@ -437,7 +437,7 @@ private struct AddPerson: View {
                         Text("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your \(Seats.limit) devices.").foregroundStyle(Color.quiet)
                         TextField("Their email", text: $email)
                             .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).onSubmit(go)
+                            .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).onSubmit(go).onChange(of: email) { _ in wrong = nil }
                         if let w = wrong { Text(w).font(.subheadline).foregroundStyle(Color.beak) }
                         Button(action: go) { if pro.busy { ProgressView().tint(Color.night) } else { Text("Add") } }
                             .buttonStyle(LarkButton()).disabled(pro.busy || typed.isEmpty)
