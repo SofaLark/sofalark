@@ -66,6 +66,10 @@ object Pro {
     fun remove(d: AccountState.Device) = change { it.remove(d.id) }
     fun rename(d: AccountState.Device, name: String) = change { it.rename(d.id, name) }
     fun useHere() = change { it.useHere() }
+    suspend fun addMember(email: String) = run { it.addMember(email) }
+    fun removeMember(m: AccountState.Member) = change { it.removeMember(m.id) }
+    fun join() = change { it.join() }
+    fun leave() = change { it.leave() }
     fun signOut() = change { it.signOut() }
     fun deleteSignIn() = change { it.delete() }
     private fun change(work: (Account) -> Unit) { if (!busy) scope.launch { message = run(work) } }

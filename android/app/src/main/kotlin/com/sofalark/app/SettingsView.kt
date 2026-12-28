@@ -71,7 +71,7 @@ object Links {
             }
             Section {
                 val s = Pro.signIn
-                if (s != null) Line(if (!Pro.owned) "Pro isn't on for this device" else if (Pro.bought) "Pro is on" else "Pro, on ${s.devices.size} of ${s.limit} devices",
+                if (s != null) Line(if (!Pro.owned) "Pro isn't on for this device" else if (Pro.bought) "Pro is on" else if (s.plan != null) "Pro, shared with you" else "Pro, on ${s.used} of ${s.limit} devices",
                     if (Pro.owned) Icons.Rounded.Favorite else Icons.Rounded.Warning, arrow = true) { Go.to(Spot.Devices) }
                 else if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite)
                 if (!Pro.owned && !Pro.askDevices) Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
@@ -209,10 +209,15 @@ private val parts = listOf(
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
                 Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
             }
-            if (Pro.signIn?.standing == AccountState.Standing.NOPRO) Text("You're signed in, but there is no Pro with this email yet. You can get it here, or sign in with this email on the phone that bought it.", color = Lark, fontSize = 15.sp)
+            val i = Pro.signIn
+            if (i?.invite != null) Invited(i.invite!!)
+            else if (i?.standing == AccountState.Standing.NOPRO) Text("You're signed in as ${i.email}, and there is no Pro with this email yet. You can get it here, or ask someone who has it to add your email.", color = Lark, fontSize = 15.sp)
             Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp) }
             TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
-            if (Pro.signIn == null) TextButton({ Go.to(Spot.SignIn) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Sign in to use Pro from another phone", fontSize = 16.sp) }
+            if (Pro.signIn == null) Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
+                TextButton({ Go.to(Spot.SignIn) }, enabled = !Pro.busy) { Text("Sign in to use Pro", fontSize = 16.sp) }
+                Small("When someone shares it with you, or you bought it on another phone.", align = androidx.compose.ui.text.style.TextAlign.Center)
+            }
             TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
         }
     }

@@ -5,23 +5,40 @@ import java.io.IOException
 
 /** How a sign-in stands: the server's own words, the same ones the iPhone app gets. */
 data class AccountState(
-    /** Partly hidden ("o•••n@example.com"): a phone Pro is shared with sees it too. */
+    /** Whose sign-in this is. Partly hidden ("o•••n@example.com"). */
     val email: String, val limit: Int,
     /** This phone showed the store's receipt for the purchase. */
     val owner: Boolean,
     /** May change the list right now. */
     val manage: Boolean,
-    val standing: Standing, val devices: List<Device>
+    val standing: Standing, val devices: List<Device>,
+    /** Places in use, other people's too: [devices] shows somebody Pro is shared with only their own. */
+    val used: Int = devices.size,
+    /** This phone may add and remove people. */
+    val admin: Boolean = false,
+    /** null: not this phone's business. */
+    val members: List<Member>? = null, val most: Int = 4,
+    /** Who shares Pro with this email, partly hidden. */
+    val plan: String? = null,
+    /** Somebody added this email to their Pro; it waits for a yes. */
+    val invite: String? = null
 ) {
     enum class Standing { ACTIVE, FULL, REMOVED, NOPRO }
-    data class Device(val id: String, val name: String, val added: Long, val seen: Long, val me: Boolean)
+    data class Device(val id: String, val name: String, val added: Long, val seen: Long, val me: Boolean,
+        /** The email of whoever uses it. Only the buyer sees this, and only for other people's phones. */
+        val who: String? = null)
+    /** Somebody the buyer shares Pro with. They sign in with this email of their own. */
+    data class Member(val id: String, val email: String, val joined: Boolean, val devices: Int)
 
     companion object {
         /** null: not a state, which is what the server answers when this phone is signed out. */
         fun of(m: Map<*, *>): AccountState? {
             val s = Standing.entries.firstOrNull { it.name.lowercase() == m["state"] } ?: return null
-            return AccountState(m["email"] as? String ?: return null, Json.int(m["limit"]) ?: return null, m["owner"] == true, m["manage"] == true, s,
-                Json.list(m["devices"]).mapNotNull { d -> Device(d["id"] as? String ?: return@mapNotNull null, d["name"] as? String ?: "Device", Json.long(d["added"]) ?: 0, Json.long(d["seen"]) ?: 0, d["me"] == true) })
+            val devices = Json.list(m["devices"]).mapNotNull { d -> Device(d["id"] as? String ?: return@mapNotNull null, d["name"] as? String ?: "Device", Json.long(d["added"]) ?: 0, Json.long(d["seen"]) ?: 0, d["me"] == true, d["who"] as? String) }
+            return AccountState(m["email"] as? String ?: return null, Json.int(m["limit"]) ?: return null, m["owner"] == true, m["manage"] == true, s, devices,
+                Json.int(m["used"]) ?: devices.size, m["admin"] == true,
+                if (m["members"] == null) null else Json.list(m["members"]).mapNotNull { x -> Member(x["id"] as? String ?: return@mapNotNull null, x["email"] as? String ?: return@mapNotNull null, x["joined"] == true, Json.int(x["devices"]) ?: 0) },
+                Json.int(m["most"]) ?: 4, m["plan"] as? String, m["invite"] as? String)
         }
     }
 }
@@ -37,7 +54,10 @@ class AccountError(val code: String) : Exception(code) {
         "mail" -> "The email couldn't be sent. Check the address and try again."
         "signedout" -> "This phone is no longer signed in."
         "manage" -> "Changing the devices needs a new code from the buyer's email."
-        "gone" -> "That device is already off the list."
+        "self" -> "That's your own email. Add the email of someone else."
+        "members" -> "You already share Pro with the most people possible. Remove someone first."
+        "nopro", "member" -> "Only the person who has Sofalark Pro can do that."
+        "gone" -> "That is already off the list."
         else -> "Something went wrong on our side. Try again in a while."
     }
 }
@@ -49,7 +69,7 @@ interface AccountVault { var token: String?; var cache: String? }
 fun interface Wire { fun ask(method: String, address: String, token: String?, body: String?): Pair<String, Int> }
 
 /**
- * Sofalark's optional sign-in: one purchase, five places, on any phone the buyer signs in on. The server is in the repository's `server/`.
+ * Sofalark's optional sign-in: one purchase, five places, on any phone of the buyer and of the people they add by email. The server is in the repository's `server/`.
  * Without a sign-in nothing here talks to it. Everything waits for the network and one call waits for the other: never on the main thread.
  */
 class Account(private val base: String, private val device: String, private val name: String, private val vault: AccountVault, private val wire: Wire) {
@@ -71,9 +91,9 @@ class Account(private val base: String, private val device: String, private val 
     /** On every start: how do things stand? Silence and strange answers change nothing. */
     @Synchronized fun refresh() { if (signedIn) try { ask("GET", "me") } catch (e: AccountError) { } }
 
-    @Synchronized fun sendCode(email: String) { call("POST", "code", mapOf("email" to email), signed = false) }
+    @Synchronized fun sendCode(email: String) { call("POST", "code", mapOf("email" to email, "v" to 2), signed = false) }
     @Synchronized fun signIn(email: String, code: String) {
-        val m = call("POST", "signin", mapOf("email" to email, "code" to code, "device" to device, "name" to name, "platform" to "android"), signed = false)
+        val m = call("POST", "signin", mapOf("email" to email, "code" to code, "device" to device, "name" to name, "platform" to "android", "v" to 2), signed = false)
         vault.token = m["token"] as? String ?: throw AccountError("server")
         if (vault.token == null) throw AccountError("server") // the phone couldn't keep it
         keep(m)
@@ -83,7 +103,12 @@ class Account(private val base: String, private val device: String, private val 
     @Synchronized fun rename(id: String, name: String) = ask("POST", "devices/rename", mapOf("id" to id, "name" to name))
     @Synchronized fun useHere() = ask("POST", "here", emptyMap())
     @Synchronized fun sendManageCode() { call("POST", "manage/code", emptyMap()) }
-    @Synchronized fun manage(code: String) = ask("POST", "manage", mapOf("code" to code))
+    @Synchronized fun manage(code: String) = ask("POST", "manage", mapOf("code" to code, "v" to 2))
+    /** Shares Pro with whoever signs in with this email. Nothing is sent to them. */
+    @Synchronized fun addMember(email: String) = ask("POST", "members/add", mapOf("email" to email))
+    @Synchronized fun removeMember(id: String) = ask("POST", "members/remove", mapOf("id" to id))
+    @Synchronized fun join() = ask("POST", "members/join", emptyMap())
+    @Synchronized fun leave() = ask("POST", "members/leave", emptyMap())
     @Synchronized fun signOut() = ask("POST", "signout", emptyMap())
     /** The email address, the list and every sign-in are deleted on the server. */
     @Synchronized fun delete() = ask("POST", "delete", emptyMap())

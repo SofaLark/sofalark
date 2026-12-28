@@ -34,10 +34,8 @@ class AccountTest {
         val v = Memory(); val a = phone(v)
         assertFalse(a.allows()); assertNull(a.state)
         signIn(a, m)
-        assertTrue(a.allows()); assertEquals(3, a.state!!.devices.size); assertEquals("Galaxy A16", a.state!!.devices.single { it.me }.name); assertFalse(a.state!!.owner)
-        // The buyer's phones only with a code from the buyer.
+        assertTrue(a.allows()); assertEquals(3, a.state!!.devices.size); assertEquals("Galaxy A16", a.state!!.devices.single { it.me }.name); assertTrue(a.state!!.admin)
         val old = a.state!!.devices.first { !it.me }
-        refused("manage") { a.remove(old.id) }; assertTrue(a.signedIn)
         a.sendManageCode(); refused("code") { a.manage("abc") }
         a.manage(get("code?email=$m")); assertTrue(a.state!!.manage)
         a.rename(old.id, "Kitchen \"1\""); assertEquals("Kitchen \"1\"", a.state!!.devices.single { it.id == old.id }.name)
@@ -53,11 +51,23 @@ class AccountTest {
         val late = phone(); signIn(late, m); assertEquals(AccountState.Standing.FULL, late.state!!.standing); assertFalse(late.allows())
         more[0].signOut(); assertFalse(more[0].signedIn); assertNull(more[0].state)
         late.useHere(); assertTrue(late.allows())
-        // Taken off the list by somebody else: signed out at the next look.
-        a.refresh(); assertFalse(a.state!!.manage) // fifteen minutes only
-        a.sendManageCode(); a.manage(get("code?email=$m"))
-        a.remove(a.state!!.devices.first { it.name == "Pixel (2)" }.id); more[1].refresh(); assertFalse(more[1].signedIn); assertFalse(more[1].allows())
+        // Taken off the list on another phone: off at the next look, and still the buyer's.
+        a.refresh()
+        a.remove(a.state!!.devices.first { it.name == "Pixel (2)" }.id); more[1].refresh(); assertEquals(AccountState.Standing.REMOVED, more[1].state!!.standing); assertFalse(more[1].allows())
         a.delete(); assertFalse(a.signedIn); late.refresh(); assertFalse(late.signedIn)
+    }
+
+    @Test fun sharedByEmail() {
+        val m = mail(); val e = mail(); get("buyer?email=$m"); val a = phone(); signIn(a, m)
+        assertEquals(emptyList<Any>(), a.state!!.members); refused("self") { a.addMember(m) }; refused("email") { a.addMember("nothing") }
+        a.addMember(" $e "); assertEquals(false, a.state!!.members!!.single().joined)
+        val v = Memory(); val f = phone(v, "Sam's phone"); signIn(f, e)
+        assertTrue(f.allows()); assertNull(f.state!!.members); assertNotNull(f.state!!.plan); assertEquals(listOf("Sam's phone"), f.state!!.devices.map { it.name }); assertEquals(4, f.state!!.used)
+        assertEquals(f.state, phone(v).state) // after a restart
+        refused("member") { f.addMember(mail()) }; refused("gone") { f.remove(a.state!!.devices[0].id) }
+        a.refresh(); assertEquals(1, a.state!!.members!!.single().devices); assertEquals(e, a.state!!.devices.last().who)
+        a.removeMember(a.state!!.members!![0].id); f.refresh(); assertFalse(f.allows()); assertTrue(f.signedIn)
+        a.addMember(e); f.refresh(); assertNotNull(f.state!!.invite); f.join(); assertTrue(f.allows()); f.leave(); assertFalse(f.allows())
     }
 
     @Test fun noProYet() {
