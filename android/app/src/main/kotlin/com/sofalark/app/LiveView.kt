@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
@@ -37,8 +39,11 @@ import androidx.compose.ui.unit.sp
 import com.sofalark.core.Entry
 import com.sofalark.core.Group
 import com.sofalark.core.Kind
+import com.sofalark.core.Guide
 import com.sofalark.core.Programme
+import com.sofalark.core.Regions
 import com.sofalark.core.Shelves
+import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.Date
 
@@ -64,6 +69,9 @@ import java.util.Date
     }
     if (open) ModalBottomSheet({ open = false }, sheetState = rememberModalBottomSheetState(true), containerColor = Panel) {
         var typed by remember { mutableStateOf("") }
+        // Many groups: by the country or language they begin with. The one that is chosen lies open.
+        val regions = remember(groups) { if (groups.size < 12) emptyList() else Regions.of(groups) }
+        var opened by remember(regions) { mutableStateOf(regions.filter { r -> r.groups.any { it.id == Shelves.parts(chosen).first } }.map { it.name }.toSet()) }
         val pinned = AppModel.pinned(kind); val done: (String) -> Unit = { choose(it); open = false }
         Column(Modifier.fillMaxHeight(.88f)) {
             OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
@@ -71,7 +79,15 @@ import java.util.Date
                 if (typed.isEmpty()) item { Pick(all, chosen.isEmpty(), null) { done("") } }
                 section("Pinned", pinned, typed, chosen, done)
                 section("Platforms", platforms.filter { it !in pinned }, typed, chosen, done)
-                section(if (platforms.isEmpty() && pinned.isEmpty()) "" else "Groups of this source", groups.filter { it !in pinned }, typed, chosen, done)
+                if (regions.isEmpty() || typed.isNotEmpty()) section(if (platforms.isEmpty() && pinned.isEmpty()) "" else "Groups of this source", groups.filter { it !in pinned }, typed, chosen, done)
+                else for (r in regions) {
+                    val wide = r.name in opened
+                    item("region " + r.name) { Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (wide) "Close" else "Open") { opened = if (wide) opened - r.name else opened + r.name }.heightIn(min = 52.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.name, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Small("${r.groups.size}")
+                        Icon(if (wide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.padding(start = 8.dp), tint = Quiet)
+                    } }
+                    if (wide) items(r.groups, { "in " + it.id }) { g -> Box(Modifier.padding(start = 14.dp)) { Pick(g.name, g.id == chosen, g) { done(g.id) } } }
+                }
             }
         }
     }
@@ -125,6 +141,7 @@ fun clock(t: Long): String = DateFormat.getTimeFormat(app).format(Date(t * 1000)
     val s = AppModel.shelves; val now = minute()
     var group by keptChoice("group.live", "")
     val channels = remember(s, group) { s.byGroup[group] ?: s.all(Kind.LIVE) }
+    LaunchedEffect(group, AppModel.loading, AppModel.readingGuide) { while (true) { AppModel.renew(group); delay(60_000) } }
     // Nothing chosen yet: the guide, as soon as it is there to be had.
     var view by keptChoice("view.live", ""); val grid = Pro.owned && view != "list"
     val pick = @Composable { Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,7 +153,7 @@ fun clock(t: Long): String = DateFormat.getTimeFormat(app).format(Date(t * 1000)
         Refreshable {
             if (s.groups[Kind.LIVE].isNullOrEmpty()) LazyColumn(Modifier.fillMaxSize()) {
                 item { if (AppModel.loading) Waiting() else EmptyPlace("No live channels", AppModel.problem ?: "This source has no live channels.") }
-            } else if (grid) GuideGrid(channels, now, pick)
+            } else if (grid) GuideGrid(channels, now, group, pick)
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 item("pick") { pick() }
                 items(channels, { it.id }) { ChannelRow(it, now, channels) }
@@ -147,7 +164,9 @@ fun clock(t: Long): String = DateFormat.getTimeFormat(app).format(Date(t * 1000)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun ChannelRow(e: Entry, at: Long, among: List<Entry>) {
-    val g = AppModel.guide; val now = remember(g, e, at) { g.now(e, at) }; val next = remember(g, e, at) { g.next(e, at) }
+    val g = AppModel.guide; val list = AppModel.asked[e.id].let { a -> remember(g, e, a) { AppModel.listed(e) } }
+    val now = remember(list, at) { Guide.now(list, at) }; val next = remember(list, at) { list.firstOrNull { it.start > at } }
+    if (list.isEmpty()) LaunchedEffect(e.id, g, AppModel.loading, AppModel.readingGuide) { if (!AppModel.loading && !AppModel.readingGuide) { delay(600); AppModel.ask(e) } }
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().combinedClickable(onClickLabel = "Play", onLongClickLabel = "Favourite", onLongClick = { menu = true }) { AppModel.play(e, among = among) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {

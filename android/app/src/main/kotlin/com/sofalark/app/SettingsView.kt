@@ -88,6 +88,16 @@ object Links {
                     }
                 }
             }
+            Section(note = "The sound that plays first when a video has more than one.") {
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    Line("Sound", Icons.Rounded.RecordVoiceOver, end = com.sofalark.app.player.Sound.chosen.word) { open = true }
+                    DropdownMenu(open, { open = false }, containerColor = Velvet) {
+                        for (b in com.sofalark.app.player.Sound.entries) DropdownMenuItem({ Text(b.word) }, { com.sofalark.app.player.Sound.chosen = b; open = false }, trailingIcon = { if (b == com.sofalark.app.player.Sound.chosen) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) })
+                    }
+                }
+            }
+            Section { Line("Show or hide groups", Icons.Rounded.Checklist, arrow = true) { Go.to(Spot.Groups) } }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
                 Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }
                 if (m.hasLocks) Line(if (m.unlocked) "Hide locked groups again" else "Show locked groups", if (m.unlocked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility) { if (m.unlocked) m.showLocked(false) else ask = true }
@@ -105,11 +115,13 @@ object Links {
 @Composable fun SourceView(id: String) {
     val s = AppModel.sources.firstOrNull { it.id == id }
     if (s == null) { LaunchedEffect(Unit) { Go.close(Spot.OneSource(id)) }; return }
-    var name by remember { mutableStateOf(s.name) }; var guide by remember { mutableStateOf(s.guide ?: "") }; var sure by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(s.name) }; var guide by remember { mutableStateOf(s.guide ?: "") }; var backup by remember { mutableStateOf(s.backup ?: "") }; var sure by remember { mutableStateOf(false) }
     val save by rememberUpdatedState {
         AppModel.sources.firstOrNull { it.id == id }?.let { now -> // else: removed
             val n = name.trim(); val g = guide.trim()
             if (n.isNotEmpty() && n != now.name) AppModel.rename(now, n)
+            val b = Login.base(backup)
+            if (now.place is com.sofalark.core.Place.Service && b != now.backup && (b != null || backup.isBlank())) AppModel.setBackup(now, b)
             if (g != (now.guide ?: "") && (g.isEmpty() || Login.host(g) != null)) AppModel.setGuide(now, g.ifEmpty { null })
         }
     }
@@ -120,6 +132,10 @@ object Links {
                 Field("Name", name, { name = it })
                 Field("Link to a TV guide (optional)", guide, { guide = it }, KeyboardType.Uri)
                 Small("An XMLTV link, for sources that come without a guide.")
+                if (s.place is com.sofalark.core.Place.Service) {
+                    Field("Backup server (optional)", backup, { backup = it }, KeyboardType.Uri)
+                    Small("A second address for the same account. Sofalark moves to it when the first one doesn't answer or a video stands still, and goes on from the same place.")
+                }
             }
             Section {
                 if (AppModel.current?.id != id) Line("Use this source", Icons.Rounded.Check) { AppModel.select(s); Go.back() }

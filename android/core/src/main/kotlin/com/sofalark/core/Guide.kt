@@ -19,6 +19,8 @@ class Guide(
     fun next(e: Entry, at: Long) = list(e).let { l -> after(l, at).let { l.getOrNull(it) } }
 
     companion object {
+        /** Of two lists for the same channel the one that reaches further. */
+        fun longer(a: List<Programme>, b: List<Programme>) = if ((b.lastOrNull()?.end ?: 0) > (a.lastOrNull()?.end ?: 0)) b else a
         private fun after(l: List<Programme>, at: Long): Int { var lo = 0; var hi = l.size; while (lo < hi) { val m = (lo + hi) / 2; if (l[m].start <= at) lo = m + 1 else hi = m }; return lo }
         fun now(l: List<Programme>, at: Long): Programme? = l.getOrNull(after(l, at) - 1)?.takeIf { it.end > at }
 

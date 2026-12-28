@@ -43,6 +43,7 @@ sealed interface Spot {
     data object Devices : Spot
     data object SignIn : Spot
     data object Lock : Spot
+    data object Groups : Spot
     data object About : Spot
     data object Licences : Spot
     data object Remote : Spot
@@ -106,6 +107,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
     Spot.Devices -> DevicesView()
     Spot.SignIn -> SignInView()
     Spot.Lock -> LockView()
+    Spot.Groups -> GroupsView()
     Spot.About -> AboutView()
     Spot.Licences -> LicencesView()
     Spot.Remote -> com.sofalark.app.cast.RemoteView()

@@ -13,6 +13,8 @@ data class History(
     val locked: Set<String> = emptySet(),
     /** Groups the viewer keeps at the top, first pinned first. */
     val pinned: List<String> = emptyList(),
+    /** Groups the viewer doesn't want to see. No code needed, unlike [locked]. */
+    val hidden: Set<String> = emptySet(),
 ) {
     data class Watched(val source: String, val entry: Entry, val episode: Episode?, val seconds: Double, val length: Double, val at: Long) {
         val id get() = key(source, entry.id)
@@ -23,6 +25,8 @@ data class History(
     fun toggleFavourite(s: String, e: Entry) = copy(favourites = favourites.toggle(key(s, e.id)))
     fun isLocked(s: String, group: String) = key(s, group) in locked
     fun toggleLock(s: String, group: String) = key(s, group).let { copy(locked = if (it in locked) locked - it else locked + it) }
+    fun isHidden(s: String, group: String) = key(s, group) in hidden
+    fun hide(s: String, groups: List<String>, on: Boolean) = groups.map { key(s, it) }.toSet().let { copy(hidden = if (on) hidden + it else hidden - it) }
     fun isPinned(s: String, group: String) = key(s, group) in pinned
     fun togglePin(s: String, group: String) = copy(pinned = pinned.toggle(key(s, group)))
     private fun List<String>.toggle(k: String) = if (k in this) this - k else this + k
@@ -53,7 +57,7 @@ data class History(
         val p = "$s/"
         fun ok(k: String) = !k.startsWith(p)
         return History(favourites.filter(::ok), watched.filterNot { it.source == s }, places.filterKeys(::ok), done.filterTo(LinkedHashSet(), ::ok),
-            channels.filter(::ok), locked.filterTo(LinkedHashSet(), ::ok), pinned.filter(::ok))
+            channels.filter(::ok), locked.filterTo(LinkedHashSet(), ::ok), pinned.filter(::ok), hidden.filterTo(LinkedHashSet(), ::ok))
     }
 
     companion object { fun key(source: String, id: String) = "$source/$id" }

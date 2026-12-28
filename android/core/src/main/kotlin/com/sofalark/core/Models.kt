@@ -17,7 +17,9 @@ sealed interface Place {
 }
 
 /** A place the viewer's own videos and channels come from. */
-data class Source(val name: String, val place: Place, val guide: String? = null, val id: String = UUID.randomUUID().toString())
+data class Source(val name: String, val place: Place, val guide: String? = null, val id: String = UUID.randomUUID().toString(),
+    /** Services only: a second address with the same account, for when the first one doesn't answer. */
+    val backup: String? = null)
 
 data class Group(val id: String, val name: String, val kind: Kind)
 

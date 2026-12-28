@@ -1,15 +1,17 @@
 package com.sofalark.core
 
 /** A catalogue sorted for showing. Made away from the main thread: there can be tens of thousands of titles. */
-class Shelves(c: Catalogue, hidden: Set<String> = emptySet(), list: PlatformList = PlatformList.none) {
-    private val seen = if (hidden.isEmpty()) c.entries else c.entries.filter { it.group !in hidden }
+class Shelves(c: Catalogue, locked: Set<String> = emptySet(), list: PlatformList = PlatformList.none, hidden: Set<String> = emptySet()) {
+    private val open = if (locked.isEmpty()) c.entries else c.entries.filter { it.group !in locked }
+    private val seen = if (hidden.isEmpty()) open else open.filter { it.group !in hidden }
     /** Netflix, Disney+ and so on (see [Platforms]). Their titles are in [byGroup] as well. */
     val platforms: Map<Kind, List<Group>>
     /** The source's groups within a platform, by the platform's id. */
     val inside: Map<String, List<Group>>
     val byGroup: Map<String, List<Entry>>
     val groups: Map<Kind, List<Group>>
-    val byId: Map<String, Entry> = HashMap<String, Entry>(seen.size * 2).also { m -> for (e in seen) m.putIfAbsent(e.id, e) }
+    /** Also what is in hidden groups: a favourite is a choice of its own. Not what is locked. */
+    val byId: Map<String, Entry> = HashMap<String, Entry>(open.size * 2).also { m -> for (e in open) m.putIfAbsent(e.id, e) }
     val newest: Map<Kind, List<Entry>>
     val search by lazy { Search(seen) }
     val isEmpty = c.isEmpty

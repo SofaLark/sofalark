@@ -54,12 +54,19 @@ object AppModel {
     private val few = Semaphore(2)
     private var catalogue = Catalogue()
     private var work: Job? = null
+    /** The server that answered last, by source, for those that have two. Until the app is closed: then the first one gets another chance. */
+    private val turned = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** When a group's channels were asked for alone. */
+    private val renewed = HashMap<String, Long>()
 
     init {
         Playback.onStopped = { p, at, length ->
             keep(history.stopped(p.source, p.entry, p.episode, at, length))
             if (!Pro.owned && !isDemo(p.source)) free.watched(p.entry, p.episode, at, length).let { if (it != free) { free = it; freeFile.edit().putString("titles", it.text).apply() } }
         }
+        Playback.onWorks = { p, address -> sources.firstOrNull { it.id == p.source }?.let { s -> (s.place as? Place.Service)?.let { x ->
+            if (s.backup != null) turned[s.id] = if (address.startsWith(s.backup!! + "/") && !address.startsWith(x.server + "/")) s.backup!! else x.server
+        } } }
         Playback.allows = { mayWatch(it.entry, it.episode, it.source) }
         Playback.onRefused = { refuse(it.entry) }
         val last = prefs.getString("source", null)
@@ -112,7 +119,12 @@ object AppModel {
     }
     private fun removeFile(s: Source) { (s.place as? Place.File)?.let { File(Disk.own, it.name).delete() } }
 
-    fun login(s: Source): Login? = (s.place as? Place.Service)?.let { Login(it.server, it.user, Secrets.get(s.id) ?: "", Net) }
+    fun login(s: Source): Login? = (s.place as? Place.Service)?.let { p ->
+        val second = s.backup != null && turned[s.id] == s.backup
+        Login(if (second) s.backup!! else p.server, p.user, Secrets.get(s.id) ?: "", Net, if (second) p.server else s.backup) { turned[s.id] = it }
+    }
+    /** A second address for the same account. */
+    fun setBackup(s: Source, address: String?) { turned.remove(s.id); change(s) { it.copy(backup = address) } }
     private fun playlist(s: Source): Catalogue = when (val p = s.place) {
         is Place.Web -> Net.open(p.address)
         is Place.File -> File(Disk.own, p.name).inputStream()
@@ -181,15 +193,17 @@ object AppModel {
     private suspend fun reshelve() {
         val c = catalogue; val id = current?.id; val h = history
         val hidden = if (unlocked || id == null) emptySet() else c.groups.mapNotNullTo(HashSet()) { g -> g.id.takeIf { h.isLocked(id, it) } }
-        val s = withContext(Dispatchers.Default) { Shelves(c, hidden, PlatformFile.list) }
+        val gone = if (id == null) emptySet() else c.groups.mapNotNullTo(HashSet()) { g -> g.id.takeIf { h.isHidden(id, it) } }
+        val s = withContext(Dispatchers.Default) { Shelves(c, hidden, PlatformFile.list, gone) }
         if (current?.id == id) shelves = s
     }
 
     private suspend fun loadGuide(s: Source) {
-        val a = s.guide ?: login(s)?.guide ?: catalogue.guide ?: return
+        val l = login(s); val a = s.guide ?: l?.guide ?: catalogue.guide ?: return
+        val more = if (s.guide == null && l?.backup != null) l.backup + a.removePrefix(l.server) else null
         val now = System.currentTimeMillis() / 1000; val channels = catalogue.entries(Kind.LIVE)
         if (channels.isEmpty()) return
-        val g = scope.async(Dispatchers.IO) { try { Net.open(a).use { Guide.read(it, now - 2 * 3600, now + 48 * 3600, channels) } } catch (e: Exception) { null } }.await() ?: return
+        val g = scope.async(Dispatchers.IO) { listOfNotNull(a, more).firstNotNullOfOrNull { x -> try { Net.open(x).use { Guide.read(it, now - 2 * 3600, now + 48 * 3600, channels) } } catch (e: Exception) { null } } }.await() ?: return
         if (current?.id != s.id || work?.isActive != true) return
         guide = g
         withContext(writer) { Store.replace(guideFile(s)) { Store.write(g, it) } }
@@ -197,15 +211,40 @@ object AppModel {
 
     suspend fun ask(e: Entry) {
         val s = current ?: return
-        if (e.id in asked || login(s) == null) return
+        if (e.id in asked || login(s) == null || reaches(guide.list(e))) return
         few.withPermit { if (e.id !in asked) { val l = programmes(e); if (current?.id == s.id) asked[e.id] = l } }
     }
 
     /** What is on this channel: from the guide, else asked for this channel alone. */
     suspend fun programmes(e: Entry): List<Programme> {
-        guide.list(e).let { if (it.isNotEmpty()) return it }
-        val l = current?.let(::login) ?: return emptyList()
-        return withContext(Dispatchers.IO) { try { l.shortGuide(e) } catch (x: Exception) { emptyList() } }
+        val have = listed(e)
+        if (reaches(have)) return have
+        val l = current?.let(::login) ?: return have
+        return Guide.longer(have, withContext(Dispatchers.IO) { try { l.wholeGuide(e) } catch (x: Exception) { emptyList() } })
+    }
+    /** As much of it as is here. */
+    fun listed(e: Entry) = Guide.longer(guide.list(e), asked[e.id] ?: emptyList())
+    /** Some services' guide file ends after a few hours, while they know more when asked for one channel. */
+    private fun reaches(l: List<Programme>) = (l.lastOrNull()?.end ?: 0) > System.currentTimeMillis() / 1000 + 10 * 3600
+
+    /**
+     * In groups without a guide, sports mostly, a channel's name is the match that is on. While such a group is on the screen its names are
+     * asked for again every ten minutes. What plays goes on.
+     */
+    suspend fun renew(group: String) {
+        val s = current ?: return; val l = login(s) ?: return; val list = shelves.byGroup[group] ?: return
+        if (loading || !group.startsWith("live:") || group == "live:other" || guide.isEmpty && readingGuide) return
+        val now = System.currentTimeMillis()
+        if (now - (renewed[s.id + group] ?: 0) < 600_000 || Disk.age(catalogueFile(s)) < 600_000) return
+        val g = guide
+        if (withContext(Dispatchers.Default) { list.count { g.list(it).isNotEmpty() } * 2 >= list.size }) return
+        renewed[s.id + group] = now
+        val fresh = withContext(Dispatchers.IO) { try { l.channels(group) } catch (e: Exception) { emptyList() } }
+        val c = catalogue; val i = c.entries.indexOfFirst { it.group == group }
+        if (fresh.isEmpty() || i < 0 || current?.id != s.id || loading || c.entries.filter { it.group == group } == fresh) return
+        val new = Catalogue(c.groups, c.entries.take(i) + fresh + c.entries.drop(i).filter { it.group != group }, c.episodes, c.guide)
+        show(new)
+        withContext(writer) { val f = catalogueFile(s); val t = f.lastModified(); Store.replace(f) { Store.write(new, it) }; f.setLastModified(t) } // the rest is as old as it was
     }
     suspend fun details(e: Entry): Details {
         val l = current?.let(::login) ?: return Details(episodes = (catalogue.episodes[e.id] ?: emptyList()).sortedWith(Details.ORDER))
@@ -237,7 +276,7 @@ object AppModel {
         val s = current ?: return null
         val l = login(s)
         val a = if (l == null) listOfNotNull(ep?.address ?: e.address)
-                else if (ep != null) listOf(l.address(ep)) else listOfNotNull(l.address(e), if (e.kind == Kind.LIVE) l.address(e, hls = true) else null)
+                else if (ep != null) l.addresses(ep) else l.addresses(e)
         if (a.isEmpty()) return null
         return Playable(a, e.title, ep?.let { "Season ${it.season}, episode ${it.number}: ${it.title}" } ?: "", s.id, e, ep)
     }
@@ -283,6 +322,14 @@ object AppModel {
         return history.pinned.mapNotNull { x -> if (x.startsWith(p)) here.firstOrNull { it.id == x.substring(p.length) } else null }
     }
     val allGroups get() = catalogue.groups
+    /** Without the locked ones, unless the code was typed in. */
+    val openGroups: List<Group> get() = current?.let { s -> shelves; catalogue.groups.filter { unlocked || !history.isLocked(s.id, it.id) } } ?: emptyList()
+    fun isHidden(g: Group) = current?.let { history.isHidden(it.id, g.id) } == true
+    /** Shows after [sortAgain]. */
+    fun hide(l: List<Group>, on: Boolean) { current?.let { keep(history.hide(it.id, l.map { g -> g.id }, on)) } }
+    fun sortAgain() { scope.launch { reshelve() } }
+    /** The channel before this one, to go back to. */
+    fun before(e: Entry): Entry? = recentChannels.firstOrNull { it.id != e.id }
     fun isLocked(g: Group) = current?.let { history.isLocked(it.id, g.id) } ?: false
     fun toggleLock(g: Group) { current?.let { keep(history.toggleLock(it.id, g.id)); scope.launch { reshelve() } } }
     val hasLocks get() = history.locked.isNotEmpty()

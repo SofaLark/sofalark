@@ -10,8 +10,11 @@ import java.time.format.FormatStyle
 /** Opens an address. The app does it over the network, the tests hand out made-up answers. Called away from the main thread. */
 fun interface Fetcher { fun open(address: String): InputStream }
 
-/** A media service with a username and password (Xtream Codes compatible servers). [server] has gone through [base]. */
-class Login(val server: String, user: String, password: String, private val fetcher: Fetcher) {
+/**
+ * A media service with a username and password (Xtream Codes compatible servers). [server] and [backup] have gone through [base].
+ * When [server] doesn't answer, [backup] is asked the same, and [turned] is told if that worked.
+ */
+class Login(val server: String, user: String, password: String, private val fetcher: Fetcher, val backup: String? = null, private val turned: (String) -> Unit = {}) {
     val user = user.trim()
     val password = password.trim()
 
@@ -66,10 +69,16 @@ class Login(val server: String, user: String, password: String, private val fetc
         Kind.SERIES -> null
     }
     fun address(e: Episode) = stream("series", e.id, e.ending ?: "mp4")
+    /** Everywhere it can be had, in the order to try. */
+    fun addresses(e: Entry): List<String> = listOfNotNull(address(e), if (e.kind == Kind.LIVE) address(e, hls = true) else null).let { it + it.mapNotNull(::other) }
+    fun addresses(e: Episode): List<String> = listOfNotNull(address(e), other(address(e)))
+    /** The same at the backup server. */
+    private fun other(address: String) = backup?.let { it + address.removePrefix(server) }
     private fun stream(kind: String, id: String, ending: String) = "$server/$kind/${escaped(user)}/${escaped(password)}/${escaped(id)}.${escaped(ending)}"
 
     fun check(now: Long = System.currentTimeMillis() / 1000): Account {
-        val info = Json.map(Json.map(json(api(null)))?.get("user_info")) ?: throw SourceError.NotAService
+        fun info(a: String) = Json.map(Json.map(json(a))?.get("user_info")) ?: throw SourceError.NotAService
+        val info = try { info(api(null)) } catch (e: SourceError.NotAService) { info(other(api(null)) ?: throw e).also { turned(backup!!) } } // "We'll be back soon"
         if (Json.int(info["auth"]) == 0) throw SourceError.WrongLogin
         val ends = Json.long(info["exp_date"])
         if (ends != null && ends < now) throw SourceError.Expired(ends, DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).format(Instant.ofEpochSecond(ends).atZone(ZoneId.systemDefault())))
@@ -99,6 +108,13 @@ class Login(val server: String, user: String, password: String, private val fetc
         if (kind == Kind.LIVE) entries.sortBy { it.number ?: Int.MAX_VALUE }
         if (stray) groups.add(Group("${kind.word}:other", "Other", kind))
         return groups to entries
+    }
+
+    /** The channels of one group as they are called now. In sports groups the name is the match that is on. */
+    fun channels(group: String): List<Entry> {
+        val out = ArrayList<Entry>(); val seen = HashSet<String>()
+        each(api("get_live_streams", "category_id" to group.substringAfter(':'))) { o -> entry(o, Kind.LIVE)?.let { if (seen.add(it.id)) out.add(it.copy(group = group)) } }
+        return out.apply { sortBy { it.number ?: Int.MAX_VALUE } }
     }
 
     private fun entry(o: Map<*, *>, kind: Kind): Entry? {
@@ -145,14 +161,22 @@ class Login(val server: String, user: String, password: String, private val fetc
     }
 
     /** The next few programmes of one channel, when the whole guide is not there (yet). */
-    fun shortGuide(e: Entry, count: Int = 6): List<Programme> =
-        Json.list(Json.map(json(api("get_short_epg", "stream_id" to e.id.drop(2), "limit" to "$count")))?.get("epg_listings")).mapNotNull { x ->
+    fun shortGuide(e: Entry, count: Int = 6): List<Programme> = programmes(api("get_short_epg", "stream_id" to e.id.drop(2), "limit" to "$count"))
+    /** Everything the service knows of one channel. Some only answer the short question. */
+    fun wholeGuide(e: Entry): List<Programme> = try { programmes(api("get_simple_data_table", "stream_id" to e.id.drop(2))) } catch (x: SourceError) { emptyList() }.ifEmpty { shortGuide(e, 20) }
+    private fun programmes(address: String): List<Programme> =
+        Json.list(Json.map(json(address))?.get("epg_listings")).mapNotNull { x ->
             val a = Json.long(x["start_timestamp"]); val b = Json.long(x["stop_timestamp"]); val t = Json.base64(x["title"])
             if (a == null || b == null || b <= a || t == null) null else Programme(t, Json.base64(x["description"]), a, b)
         }.sortedBy { it.start }
 
-    private fun json(address: String): Any? = asService(fetcher.open(address)) { JsonReader(it).value() }
-    private fun each(address: String, f: (Map<*, *>) -> Unit) = asService(fetcher.open(address)) { JsonReader(it).each(f) }
+    private fun json(address: String): Any? = asService(open(address)) { JsonReader(it).value() }
+    private fun each(address: String, f: (Map<*, *>) -> Unit) = asService(open(address)) { JsonReader(it).each(f) }
+    private fun open(address: String): InputStream = try { fetcher.open(address) } catch (e: Exception) {
+        // Not for a wrong password: the other server has the same accounts.
+        val b = if (address.startsWith(server) && (e is IOException || e is SourceError.Offline || e is SourceError.Server)) other(address) else null
+        (try { b?.let(fetcher::open) } catch (x: Exception) { null } ?: throw e).also { turned(backup!!) }
+    }
     /** A connection that breaks while reading is not the same as an answer that makes no sense. */
     private inline fun <T> asService(input: InputStream, f: (InputStream) -> T): T = input.use {
         try { f(it) } catch (e: IOException) { if (e is java.net.SocketException || e is java.net.SocketTimeoutException) throw e else throw SourceError.NotAService }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,7 +42,9 @@ import com.sofalark.core.Entry
 import com.sofalark.core.Programme
 import java.util.Calendar
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val NAMES = 92.dp
 private val ROW = 64.dp
@@ -73,30 +76,41 @@ private class Window(private val perSecond: Float) {
 
 /** Channels down, time across, as satellite receivers show it. A finger moves all rows through the next two days. */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun GuideGrid(channels: List<Entry>, now: Long, head: @Composable () -> Unit) {
+@Composable fun GuideGrid(all: List<Entry>, now: Long, group: String, head: @Composable () -> Unit) {
     val perSecond = with(LocalDensity.current) { MINUTE.toPx() } / 60
     val w = remember(perSecond) { Window(perSecond) }
     var chosen by remember { mutableStateOf<Pair<Entry, Programme>?>(null) }
+    var only by keptChoice("guide.only", ""); val g = AppModel.guide
+    // Only channels with a guide. A group where most have none, sports say, is shown whole all the same: it would be nearly empty.
+    var channels by remember { mutableStateOf(all) }; var whole by remember { mutableStateOf(false) }
+    LaunchedEffect(all, only, g) {
+        if (only.isEmpty() || g.isEmpty) { channels = all; whole = false; return@LaunchedEffect }
+        val told = AppModel.asked.filterValues { it.isNotEmpty() }.keys.toSet(); val some = withContext(Dispatchers.Default) { all.filter { it.id in told || g.list(it).isNotEmpty() } }
+        whole = group.isNotEmpty() && some.size * 2 < all.size; channels = if (whole) all else some
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val lane = constraints.maxWidth - with(LocalDensity.current) { NAMES.roundToPx() }
         remember(now / HALF, lane) { w.from = now - now % HALF; w.width = lane; lane }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item("pick") { head() }
-            stickyHeader("times") { Times(w, now) }
+            stickyHeader("times") { Times(w, now, only.isNotEmpty()) { only = if (only.isEmpty()) "yes" else "" } }
+            if (whole) item("whole") { Small("Most channels in this group have no guide, so all of them show.", modifier = Modifier.padding(16.dp, 8.dp)) }
+            if (channels.isEmpty() && all.isNotEmpty()) item("none") { Text("No channel here has a guide.", Modifier.padding(20.dp), color = Quiet) }
             items(channels, { it.id }) { e -> GridRow(e, w, now, channels) { chosen = e to it } }
         }
     }
     chosen?.let { (e, p) -> About(e, p, now, channels) { chosen = null } }
 }
 
-@Composable private fun Times(w: Window, now: Long) = Column(Modifier.fillMaxWidth().background(Night)) {
-    Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+@Composable private fun Times(w: Window, now: Long, only: Boolean, filter: () -> Unit) = Column(Modifier.fillMaxWidth().background(Night)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         fun at(days: Int, hour: Int) = Calendar.getInstance().run { timeInMillis = now * 1000; add(Calendar.DAY_OF_YEAR, days); set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); timeInMillis / 1000 }
         val tonight = at(0, 20); val tomorrow = at(1, 8)
         val on by remember(w, tonight, tomorrow) { derivedStateOf { if (w.home) 0 else when (w.left.toLong()) { tonight -> 1; tomorrow -> 2; else -> 3 } } }
         Jump("Now", on == 0) { w.go(null) }
         if (tonight > now) Jump("Tonight", on == 1) { w.go(tonight) }
         Jump("Tomorrow", on == 2) { w.go(tomorrow) }
+        Jump("Only with a guide", only, filter)
     }
     Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
         val day by remember(w, now) { derivedStateOf { dayName(w.left.toLong(), now) } }
@@ -108,7 +122,7 @@ private class Window(private val perSecond: Float) {
         }
     }
 }
-@Composable private fun Jump(name: String, on: Boolean, tap: () -> Unit) = Box(Modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (on) Velvet else Panel).clickable(onClick = tap).padding(horizontal = 14.dp).semantics { selected = on }, contentAlignment = Alignment.Center) {
+@Composable internal fun Jump(name: String, on: Boolean, tap: () -> Unit) = Box(Modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (on) Velvet else Panel).clickable(onClick = tap).padding(horizontal = 14.dp).semantics { selected = on }, contentAlignment = Alignment.Center) {
     Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Lark else Color.White)
 }
 private fun dayName(t: Long, now: Long): String {
@@ -118,10 +132,9 @@ private fun dayName(t: Long, now: Long): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun GridRow(e: Entry, w: Window, now: Long, among: List<Entry>, choose: (Programme) -> Unit) {
-    val g = AppModel.guide; val own = remember(g, e) { g.list(e) }
-    val list = own.ifEmpty { AppModel.asked[e.id] ?: emptyList() }
-    // A channel the guide knows nothing about is asked for alone, once somebody stays on it.
-    if (own.isEmpty()) LaunchedEffect(e.id, g, AppModel.loading, AppModel.readingGuide) { if (!AppModel.loading && !AppModel.readingGuide) { delay(600); AppModel.ask(e) } }
+    val g = AppModel.guide; val list = AppModel.asked[e.id].let { a -> remember(g, e, a) { AppModel.listed(e) } }
+    // A channel the guide knows little about is asked for alone, once somebody stays on it.
+    LaunchedEffect(e.id, g, AppModel.loading, AppModel.readingGuide) { if (!AppModel.loading && !AppModel.readingGuide) { delay(600); AppModel.ask(e) } }
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(ROW).padding(bottom = 2.dp)) {
         Column(Modifier.width(NAMES).fillMaxHeight().combinedClickable(onClickLabel = "Watch", onLongClickLabel = "Favourite", onLongClick = { menu = true }) { AppModel.play(e, among = among) }.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -135,7 +148,9 @@ private fun dayName(t: Long, now: Long): String {
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().scrollable(w.scroll, Orientation.Horizontal)
             .drawWithContent { drawContent(); val line = w.x(now); if (line in 0f..size.width) drawLine(Beak.copy(alpha = .6f), Offset(line, 0f), Offset(line, size.height), 2.dp.toPx()) }) {
             if (shown.isEmpty()) Box(Modifier.fillMaxSize().padding(end = 2.dp).clip(RoundedCornerShape(6.dp)).background(Panel.copy(alpha = .5f)).clickable(onClickLabel = "Watch") { AppModel.play(e, among = among) }.padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-                Small(if (list.isEmpty()) (if (AppModel.loading || AppModel.readingGuide) "Getting the guide…" else "No channel information") else "Nothing listed at this time", lines = 1)
+                // In sports groups the channel's name is the match that is on, and too long for the column of names.
+                if (list.isEmpty() && e.title.length > 14) Column { Text(e.title, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis); Small(if (AppModel.loading || AppModel.readingGuide) "Getting the guide…" else "No channel information", lines = 1) }
+                else Small(if (list.isEmpty()) (if (AppModel.loading || AppModel.readingGuide) "Getting the guide…" else "No channel information") else "Nothing listed at this time", lines = 1)
             }
             Layout({ for (p in shown) key(p.start) { Block(p, now) { choose(p) } } }, Modifier.fillMaxSize()) { m, c ->
                 val all = shown; val gap = 2.dp.roundToPx()

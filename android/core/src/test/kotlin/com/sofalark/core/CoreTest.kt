@@ -56,7 +56,7 @@ class CoreTest {
 
     // MARK: services
 
-    private fun make(vararg m: Pair<String, String>): Login { val a = m.toMap(); return Login("http://example.com", "a/b", "c&d?") { u -> bytes(a[Regex("action=([a-z_]+)").find(u)?.groupValues?.get(1) ?: ""] ?: throw SourceError.Server(404)) } }
+    private fun make(vararg m: Pair<String, String>): Login { val a = m.toMap(); return Login("http://example.com", "a/b", "c&d?", { u -> bytes(a[Regex("action=([a-z_]+)").find(u)?.groupValues?.get(1) ?: ""] ?: throw SourceError.Server(404)) }) }
 
     @Test fun base() {
         assertEquals("http://example.com:8080", Login.base(" example.com:8080/ "))
@@ -97,6 +97,41 @@ class CoreTest {
         assertEquals("http://example.com/series/a%2Fb/c%26d%3F/11.mkv", l.address(d.episodes[0]))
         assertNull(l.details(Entry("m:7", Kind.MOVIE, "x", "")).plot)
         assertEquals(listOf(Programme("News", null, 100, 200)), l.shortGuide(Entry("l:7", Kind.LIVE, "x", "")))
+    }
+    @Test fun backup() {
+        val said = ArrayList<String>(); var dead = true
+        val f = Fetcher { a -> if (a.startsWith("http://a.example") && dead) throw SourceError.Offline("x"); said.add(a.substringBefore("?")); bytes(if ("get_" in a) "[]" else """{"user_info":{"auth":1}}""") }
+        var on = ""
+        val l = Login("http://a.example", "u", "p", f, "http://b.example:80") { on = it }
+        l.check(); assertEquals("http://b.example:80", on); assertEquals("http://b.example:80/player_api.php", said.single())
+        dead = false; on = ""; l.load(Kind.LIVE); assertEquals("", on); assertTrue(said.last().startsWith("http://a.example"))
+        val c = Entry("l:7", Kind.LIVE, "x", "")
+        assertEquals(listOf("http://a.example/live/u/p/7.ts", "http://a.example/live/u/p/7.m3u8", "http://b.example:80/live/u/p/7.ts", "http://b.example:80/live/u/p/7.m3u8"), l.addresses(c))
+        assertEquals(listOf("http://a.example/series/u/p/9.mkv", "http://b.example:80/series/u/p/9.mkv"), l.addresses(Episode("9", 1, 1, "x", "mkv")))
+        fails(SourceError.Offline("y")) { Login("http://a.example", "u", "p", { throw SourceError.Offline("y") }).check() }
+        // a page that says "back soon", and a wrong password
+        Login("http://a.example", "u", "p", { a -> bytes(if ("a.example" in a) "<html>" else """{"user_info":{"auth":1}}""") }, "http://b.example") { on = it }.check(); assertEquals("http://b.example", on)
+        fails(SourceError.WrongLogin) { Login("http://a.example", "u", "p", { a -> bytes("""{"user_info":{"auth":${if ("a.example" in a) 0 else 1}}}""") }, "http://b.example").check() }
+    }
+    @Test fun oneGroupAndWholeGuide() {
+        val l = make("get_live_streams" to """[{"num":2,"name":"NHL: Halifax - Boston","stream_id":22,"category_id":"1"},{"num":1,"name":"One","stream_id":"21"}]""",
+            "get_simple_data_table" to """{"epg_listings":[{"title":"TmV3cw==","description":"","start_timestamp":"100","stop_timestamp":"200"},{"title":"TmV3cw==","start_timestamp":"50","stop_timestamp":"100"}]}""")
+        assertEquals(listOf("One", "NHL: Halifax - Boston"), l.channels("live:2").map { it.title }); assertTrue(l.channels("live:2").all { it.group == "live:2" })
+        assertEquals(listOf(50L, 100L), l.wholeGuide(Entry("l:7", Kind.LIVE, "x", "")).map { it.start })
+        val short = make("get_short_epg" to """{"epg_listings":[{"title":"TmV3cw==","start_timestamp":"100","stop_timestamp":"200"}]}""")
+        assertEquals(1, short.wholeGuide(Entry("l:7", Kind.LIVE, "x", "")).size)
+        val a = listOf(Programme("a", null, 0, 10)); val b = listOf(Programme("b", null, 0, 20)); assertEquals(b, Guide.longer(a, b)); assertEquals(b, Guide.longer(b, a)); assertEquals(a, Guide.longer(a, emptyList()))
+    }
+    @Test fun regions() {
+        for ((n, p) in mapOf("USA | News" to "USA", "[EN] Kids" to "EN", "Canada - Sports" to "Canada", "UK Sports" to "UK", "★ FR: Cinéma" to "FR", "News" to "", "Kids Movies" to "", "24/7 Shows" to "", "" to "", "NF ┃ Drama" to "NF")) assertEquals(n, p, Regions.prefix(n))
+        val g = listOf("USA | News", "Canada - Sports", "Local", "usa | Kids", "CANADA | French", "MX | One").mapIndexed { i, n -> Group("live:$i", n, Kind.LIVE) }
+        assertEquals(listOf("USA" to 2, "Canada" to 2, "Other" to 2), Regions.of(g).map { it.name to it.groups.size }); assertTrue(Regions.of(g.subList(2, 3)).isEmpty())
+    }
+    @Test fun hiddenGroups() {
+        val c = Catalogue(listOf(Group("a", "A", Kind.LIVE), Group("b", "B", Kind.LIVE), Group("c", "C", Kind.LIVE)), listOf("a", "b", "c").map { Entry("l:$it", Kind.LIVE, "Channel $it", it) })
+        val x = Shelves(c, setOf("a"), hidden = setOf("b"))
+        assertEquals(listOf("C"), x.groups[Kind.LIVE]!!.map { it.name }); assertEquals(setOf("l:b", "l:c"), x.byId.keys); assertEquals(1, x.search.find("channel").size)
+        var h = History().hide(s, listOf("a", "b"), true); assertTrue(h.isHidden(s, "a")); assertEquals(h, Store.history(Store.history(h))); h = h.hide(s, listOf("a"), false); assertFalse(h.isHidden(s, "a")); assertEquals(History(), h.forgetSource(s))
     }
     @Test fun json() {
         val o = Json.parse(bytes("""{"a":"q\"\\\u00e9\n\/","b":[1,-2.5,1e3,true,null],"c":{}}""")) as Map<*, *>
@@ -153,7 +188,7 @@ class CoreTest {
         for (i in 0..30) h = h.tunedIn(s, film.copy(id = "l:$i")); assertEquals(20, h.channels.size); assertEquals("src/l:30", h.channels[0])
         assertEquals(h, Store.history(Store.history(h))); assertEquals(History(), Store.history("rubbish"))
         assertEquals(History(), h.forgetSource(s))
-        val all = listOf(Source("A", Place.Web("http://a.example/x?y=\"1\"")), Source("B", Place.File("b.m3u"), "http://g.example"), Source("C", Place.Service("http://c.example", "me")), Source("D", Place.Demo))
+        val all = listOf(Source("A", Place.Web("http://a.example/x?y=\"1\"")), Source("B", Place.File("b.m3u"), "http://g.example"), Source("C", Place.Service("http://c.example", "me"), backup = "http://d.example"), Source("D", Place.Demo))
         assertEquals(all, Store.sources(Store.sources(all))); assertTrue(Store.sources("[]").isEmpty())
     }
     @Test fun search() {

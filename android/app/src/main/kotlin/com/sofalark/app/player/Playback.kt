@@ -65,6 +65,8 @@ object Playback {
     /** Whether the next episode may start by itself, and what to do when it may not. */
     var allows: (Playable) -> Boolean = { true }
     var onRefused: ((Playable) -> Unit)? = null
+    /** It plays, from this address: the server there is the one that works. */
+    var onWorks: ((Playable, String) -> Unit)? = null
 
     var player by mutableStateOf<ExoPlayer?>(null); private set
     var item by mutableStateOf<Playable?>(null); private set
@@ -149,8 +151,7 @@ object Playback {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
-        x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .setPreferredAudioLanguage(Locale.getDefault().language).build() // of several sounds the one in the phone's language
+        x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
         x.addListener(listener); x.addAnalyticsListener(watch); drawn = false
         return x
     }
@@ -158,6 +159,7 @@ object Playback {
     private fun open(p: Playable, seconds: Double) {
         retry?.let(main::removeCallbacks); retry = null
         if (player == null || item?.live != p.live || made != way || madeBuffer != Buffer.chosen || drawn) build(p.live) // live and films buffer differently
+        player?.let { x -> x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().run { Sound.chosen.language?.let { setPreferredAudioLanguages(it) } ?: setPreferredAudioLanguages() }.build() }
         item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; noIndex = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()
@@ -186,10 +188,17 @@ object Playback {
         override fun onIsPlayingChanged(on: Boolean) { playing = on; if (!on) report() }
         override fun onPlaybackStateChanged(state: Int) {
             waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && problem == null
-            if (state == Player.STATE_READY) { ready = true; problem = null; if (item?.live == true) main.postDelayed({ if (playing) tries = 0 }, 20_000) }
+            if (state == Player.STATE_READY) {
+                ready = true; problem = null
+                val p = item; if (p != null) { onWorks?.invoke(p, p.addresses[address]); main.postDelayed({ if (playing && item == p) tries = 0 }, if (p.live) 20_000 else 60_000) }
+            }
             stalled?.let(main::removeCallbacks); stalled = null
             // A channel that sends nothing for a while without breaking off: a fresh connection often helps.
             if (state == Player.STATE_BUFFERING && item?.live == true) stalled = Runnable { if (player?.playbackState == Player.STATE_BUFFERING && player?.playWhenReady == true) again("The channel stopped sending.") }.also { main.postDelayed(it, 18_000) }
+            // A film that stands still: only when there is another server to go on from.
+            if (state == Player.STATE_BUFFERING && item?.live == false && elsewhere() != null) stalled = Runnable { val x = player
+                if (x != null && x.playbackState == Player.STATE_BUFFERING && x.playWhenReady) { if (ready) startAt = x.currentPosition; again("The server stopped sending.") }
+            }.also { main.postDelayed(it, if (ready) 15_000 else 25_000) }
             if (state == Player.STATE_ENDED) if (item?.live == true) again("The channel stopped sending.") else finished()
         }
         override fun onTracksChanged(t: Tracks) { tracks++; look(t); choose(t) }
@@ -246,15 +255,20 @@ object Playback {
     /** A film gets two more tries, a channel three: servers take a moment to notice that the last viewer has gone. */
     private fun again(why: String) {
         val p = item ?: return
-        if (tries < if (p.live) 3 else 2) {
+        val other = elsewhere()
+        if (tries < (if (p.live) 3 else 2) + if (other != null) 1 else 0) {
             tries++; waiting = true
-            if (p.live && !ready) { address = (address + 1) % p.addresses.size; asHls = false }
+            if (other != null) { address = other; asHls = false }
+            else if (p.live && !ready) { address = (address + 1) % p.addresses.size; asHls = false }
             retry = Runnable { if (item == p) prepare() }.also { main.postDelayed(it, if (tries == 1) 700L else 1_500L * tries) }
             return
         }
         waiting = false
         problem = (if (p.live) "This channel isn't playing right now." else "This video couldn't be played.") + "\n\n" + why
     }
+    /** The same at the source's other server, when it has one. */
+    private fun elsewhere(): Int? { val a = item?.addresses ?: return null; val now = com.sofalark.core.Login.base(a[address])?.let(::root); return a.indexOfFirst { com.sofalark.core.Login.base(it)?.let(::root) != now }.takeIf { it >= 0 } }
+    private fun root(a: String) = a.substringBefore("/live/").substringBefore("/movie/").substringBefore("/series/")
     /** Hands what plays to a TV. The phone lets go of it first: many accounts allow one viewer at a time. */
     fun toTV(tv: UpnpCast.Renderer) {
         val p = item ?: return; val x = player ?: return
@@ -328,6 +342,9 @@ object Playback {
         val e = channels[Math.floorMod(i + step, channels.size)]
         AppModel.tuned(e)?.let { open(it, 0.0) }
     }
+
+    /** The channel that was on before this one. */
+    fun last() { item?.entry?.let(AppModel::before)?.let(AppModel::tuned)?.let { open(it, 0.0) } }
 
     fun report() {
         val p = item ?: return; val x = player ?: return

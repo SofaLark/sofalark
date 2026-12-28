@@ -150,6 +150,7 @@ private enum class Sheet { NONE, TRACKS, TV }
                             val line = if (item?.live == true) AppModel.guide.now(item.entry, minute())?.title else item?.subtitle?.ifEmpty { null }
                             if (line != null) Small(line, lines = 1)
                         }
+                        if (item?.live == true && AppModel.before(item.entry) != null) Key(Icons.Rounded.History, "Last channel") { p.last(); touched++ }
                         Key(if (fill) Icons.Rounded.FitScreen else Icons.Rounded.ZoomOutMap, if (fill) "Show the whole picture" else "Fill the screen") { fill = !fill; touched++ }
                         Key(Icons.Rounded.Cast, "Play on a TV") { sheet = Sheet.TV }
                         Key(Icons.Rounded.Subtitles, "Subtitles and sound") { sheet = Sheet.TRACKS }
