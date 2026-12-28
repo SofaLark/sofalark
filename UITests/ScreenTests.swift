@@ -70,7 +70,7 @@ final class ScreenTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("59 wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.buttons["Only with a guide"].tap(); sleep(3); shot("59b only with a guide"); app.buttons["Only with a guide"].tap(); sleep(2)
         app.buttons["List"].tap(); sleep(2); shot("60 list again"); XCTAssertFalse(grid.exists)
-        let channel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sofa Sports'")).firstMatch
+        let channel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'News Coast'")).firstMatch
         XCTAssertTrue(channel.waitForExistence(timeout: 60)); channel.tap()
         let next = app.buttons["Next channel"]
         XCTAssertTrue(next.waitForExistence(timeout: 60)); sleep(8); app.tap(); sleep(1); shot("60b player"); if !next.isHittable { app.tap(); sleep(1) }; next.tap(); sleep(8); app.tap(); sleep(1); shot("60c next channel")

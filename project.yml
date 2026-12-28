@@ -43,7 +43,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true # viewers add their own servers, and many of those (home servers too) have no https
-        NSLocalNetworkUsageDescription: Sofalark uses your Wi-Fi to send a film to your TV with AirPlay, and to reach media servers in your home.
+        NSLocalNetworkUsageDescription: Sofalark uses your Wi-Fi to find your TV and send a film to it, and to reach media servers in your home.
   SofalarkTests:
     type: bundle.unit-test
     platform: iOS
