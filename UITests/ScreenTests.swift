@@ -117,7 +117,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try it with free films"].waitForExistence(timeout: 60)); app.buttons["Try it with free films"].tap()
         XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60)); app.buttons["Get Sofalark Pro"].tap()
-        let start = app.buttons["Sign in to use Pro from another phone"]
+        let start = app.buttons["Sign in to use Pro"]
         XCTAssertTrue(start.waitForExistence(timeout: 60)); if !start.isHittable { app.swipeUp() }; shot("30 offer"); start.tap()
         let field = app.textFields["Email"]
         XCTAssertTrue(field.waitForExistence(timeout: 60)); field.tap(); field.typeText(email); shot("31 email"); app.buttons["Send the code"].tap()
@@ -125,14 +125,37 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(digits.waitForExistence(timeout: 60)); shot("32 code"); digits.typeText("000000")
         XCTAssertTrue(app.staticTexts["That's not the code. Look for the newest email from Sofalark."].waitForExistence(timeout: 60)); shot("33 wrong")
         digits.tap(); digits.typeText(try get("code?email=" + email))
-        let row = app.buttons["Pro, on 3 of 5 devices"]
+        // The buyer's own code: this phone may add people and remove phones.
+        let row = app.buttons["Pro, on 3 of 5 devices"], friend = "f" + email
         XCTAssertTrue(row.waitForExistence(timeout: 60)); shot("34 on"); row.tap()
-        XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 60)); shot("35 devices"); app.buttons["Remove Living room"].tap()
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 60)); app.buttons["Remove"].tap()
-        XCTAssertTrue(digits.waitForExistence(timeout: 60)); sleep(2); shot("36 prove"); digits.tap(); digits.typeText(try get("code?email=" + email))
-        XCTAssertTrue(app.staticTexts["2 of 5 devices"].waitForExistence(timeout: 60) || app.staticTexts["2 OF 5 DEVICES"].exists); shot("37 removed")
-        app.buttons["Sign out"].tap(); shot("38 leave"); app.sheets.buttons["Sign out"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("39 out")
+        XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 60)); shot("35 devices")
+        let add = app.buttons["Add someone"]; if !add.isHittable { app.swipeUp() }; add.tap()
+        let their = app.textFields["Their email"]
+        XCTAssertTrue(their.waitForExistence(timeout: 60)); their.tap(); their.typeText(friend); shot("36 add"); app.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Send it"].waitForExistence(timeout: 60)); sleep(1); shot("37 let them know"); app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["Hasn't signed in yet"].waitForExistence(timeout: 60)); shot("38 added")
+        _ = try get("friend?email=" + friend)
+        app.navigationBars.buttons.element(boundBy: 0).tap(); XCTAssertTrue(app.buttons["Pro, on 3 of 5 devices"].waitForExistence(timeout: 60)); app.buttons["Pro, on 3 of 5 devices"].tap()
+        XCTAssertTrue(app.buttons["Remove Sam's phone"].waitForExistence(timeout: 60)); shot("39 they are in")
+        let stop = app.buttons["Stop sharing with \(friend)"]; if !stop.exists || !stop.isHittable { app.swipeUp() }; stop.tap()
+        XCTAssertTrue(app.buttons["Stop sharing"].waitForExistence(timeout: 60)); app.buttons["Stop sharing"].firstMatch.tap(); sleep(4)
+        XCTAssertFalse(app.buttons["Remove Sam's phone"].exists); shot("40 stopped")
+        let out = app.buttons["Sign out"]; for _ in 0..<3 where !out.exists || !out.isHittable { app.swipeUp() }
+        out.tap(); shot("41 leave"); app.sheets.buttons["Sign out"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60) || app.staticTexts["This phone is signed out, and Pro is off here."].exists); shot("42 out")
+
+        // Somebody it is shared with
+        let host = "h" + email, guest = "g" + email
+        _ = try get("buyer?email=\(host)&adds=\(guest)")
+        app.terminate(); app.launchArguments = ["--signin", "http://127.0.0.1:8788"]; app.launch()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Get Sofalark Pro"].waitForExistence(timeout: 60)); app.buttons["Get Sofalark Pro"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 60)); if !start.isHittable { app.swipeUp() }; start.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 60)); field.tap(); field.typeText(guest); app.buttons["Send the code"].tap()
+        XCTAssertTrue(digits.waitForExistence(timeout: 60)); digits.tap(); digits.typeText(try get("code?email=" + guest))
+        let shared = app.buttons["Pro, shared with you"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 60)); shot("43 shared"); shared.tap()
+        XCTAssertTrue(app.buttons["Stop using their Pro"].waitForExistence(timeout: 60)); shot("44 guest"); XCTAssertFalse(app.buttons["Remove Living room"].exists); XCTAssertFalse(add.exists)
     }
 
     func testWalk() {

@@ -137,7 +137,12 @@ final class Pro: ObservableObject {
     var shared: Bool { signIn.map { $0.state != .nopro || !bought } ?? false }
     var me: String { shared ? signIn?.devices.first { $0.me }?.id ?? "" : seats.me }
     var canSignIn: Bool { account != nil }
-    /// Changing another device needs a code from the buyer's email first.
+    /// Places in use, by everybody.
+    var used: Int { shared ? signIn?.used ?? devices.count : devices.count }
+    /// Who shares their Pro with this phone, partly hidden.
+    var sharedBy: String? { signIn?.plan }
+    func person(_ d: Seats.Device) -> String? { signIn?.devices.first { $0.id == d.id }?.who }
+    /// Changing another device needs a code from the email first, on phones signed in before 1.4.
     func needsCode(_ d: Seats.Device) -> Bool { shared && d.id != me && signIn?.manage != true }
 
     func remove(_ d: Seats.Device) { change { try await $0.remove(d.id) } orCloud: { $0.remove(d.id) } }
@@ -168,6 +173,10 @@ final class Pro: ObservableObject {
     }
     func sendManageCode() async -> String? { await run { try await $0.sendManageCode() } }
     func manage(code: String) async -> String? { await run { try await $0.manage(code: code) } }
+    func add(member email: String) async -> String? { await run { try await $0.add(member: email) } }
+    func remove(member id: String) async -> String? { await run { try await $0.remove(member: id) } }
+    func join() async -> String? { await run { try await $0.join() } }
+    func leave() async -> String? { await run { try await $0.leave() } }
     func signOut() async -> String? { await run { try await $0.signOut() } }
     func deleteSignIn() async -> String? {
         let why = await run { try await $0.delete() }

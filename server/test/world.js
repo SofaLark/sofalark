@@ -68,10 +68,11 @@ export async function startServer(apple, { port, mails = "95", review, testers }
   let n = 0;
   const phone = (name = "iPhone") => ({ device: `device-${String(++n).padStart(12, "0")}`, name, platform: "ios" });
   let ips = 0;
-  const signin = async (email, d) => {
+  /** v: 2 as the app does since 1.4, nothing as before. */
+  const signin = async (email, d, v) => {
     const ip = `10.1.${++ips >> 8}.${ips & 255}`;
-    await post("/v1/code", { email }, undefined, ip);
-    return post("/v1/signin", { email, code: await code(email.trim().toLowerCase()), ...d }, undefined, ip);
+    await post("/v1/code", { email, v }, undefined, ip);
+    return post("/v1/signin", { email, code: await code(email.trim().toLowerCase()), v, ...d }, undefined, ip);
   };
   return { mf, url, db, raw, post, mail, last, code, phone, signin, skip: (ms) => raw(`/test/skip?ms=${ms}`), night: () => raw("/test/night"), stop: () => mf.dispose() };
 }

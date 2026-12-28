@@ -5,6 +5,8 @@ import { APPLE_ROOT, purchase, verify } from "./apple.js";
  * It knows an email address, the number of a purchase and a list of device names. It never learns what anybody watches.
  */
 export const LIMIT = 5;
+/** People a buyer can share with, besides themselves. The places are counted by phone, so more would never fit. */
+export const MEMBERS = LIMIT - 1;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
 
@@ -53,6 +55,15 @@ function device(b) {
 }
 
 const mails = {
+  // Since version 1.4 of the app everybody signs in with their own email, and nobody has to read out a code.
+  own: (c) => ({
+    subject: `${c} is your Sofalark code`,
+    text: `Your Sofalark code is ${c}. It works for 10 minutes.\n\nType it in Sofalark on your own phone. Don't read it out to anyone: whoever has it can sign in as you.\n\nTo share Sofalark Pro with someone, add their email in the app under Settings. They get a code of their own.\n\nIf you didn't ask for this code, you can ignore this email.`,
+  }),
+  member: (c) => ({
+    subject: `${c} is your Sofalark code`,
+    text: `Your Sofalark code is ${c}. It works for 10 minutes.\n\nType it in Sofalark on your phone. Someone who has Sofalark Pro added your email to their plan, and signing in turns Pro on for you.\n\nDon't read the code out to anyone: whoever has it can sign in as you. If you didn't ask for it, you can ignore this email.`,
+  }),
   signin: (c) => ({
     subject: `${c} is your Sofalark code`,
     text: `Your Sofalark code is ${c}. It works for 10 minutes.\n\nType it on the phone you want to sign in. That phone then uses one of your ${LIMIT} places.\n\nOnly read it out to someone you want to share Sofalark Pro with. If you didn't ask for it, you can ignore this email.`,
@@ -87,7 +98,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
    */
   async function dayMail(env, to, now) {
     const all = Number(env.MAILS_A_DAY || 95), key = await keyed(env, "mail:all");
-    const known = await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?1").bind(to).first();
+    const known = await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?1 UNION SELECT 1 FROM members WHERE email = ?1").bind(to).first();
     const r = await env.DB.prepare("INSERT INTO hits (key, at) SELECT ?1, ?2 WHERE (SELECT count(*) FROM hits WHERE key = ?1 AND at > ?3) < ?4 RETURNING at")
       .bind(key, now, now - DAY, known ? all : Math.floor(all * 0.6)).first();
     if (!r) throw new Stop(429, "busy");
@@ -100,7 +111,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     return (ip.includes("::") ? [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill("0"), ...r] : l).slice(0, 4).join(":");
   }
 
-  async function sendCode(env, to, purpose, now) {
+  async function sendCode(env, to, purpose, now, mail = purpose) {
     if (reviewer(env, to) || TESTERS.test(to)) return; // nobody reads mail there
     await slow(env, `mail:${to}`, 5, HOUR, now);
     await slow(env, `mailday:${to}`, 15, DAY, now);
@@ -108,7 +119,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO codes (email, purpose, hash, tries, expires) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (email, purpose) DO UPDATE SET hash = excluded.hash, tries = 0, expires = excluded.expires")
       .bind(to, purpose, await keyed(env, `${to}|${purpose}|${code}`), now + 10 * MIN).run();
-    try { await send(env, to, mails[purpose](code)); } catch (e) { console.error("mail failed:", e.message); throw new Stop(502, "mail"); }
+    try { await send(env, to, mails[mail](code)); } catch (e) { console.error("mail failed:", e.message); throw new Stop(502, "mail"); }
   }
   /** Each try counts before the code is looked at, so many tries at the same moment don't help. */
   async function useCode(env, who, purpose, code, now) {
@@ -135,37 +146,71 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     if (!s) throw new Stop(401, "signedout");
     return s;
   }
-  async function start(env, account, d, owner) {
+  /** owner: this phone showed the purchase's receipt, or a code that only the owner of the email could read. */
+  async function start(env, account, d, owner, typed) {
     const token = random(32);
-    // Coming back with the code is the buyer saying yes again; coming back with only the receipt doesn't undo a removal.
+    // Coming back with the code is saying yes again; coming back with only the receipt doesn't undo a removal.
     await env.DB.prepare(`INSERT INTO sessions (token, account, device, name, platform, owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
       ON CONFLICT (account, device) DO UPDATE SET token = excluded.token, name = excluded.name, platform = excluded.platform,
-        owner = max(owner, excluded.owner), removed = CASE WHEN excluded.owner = 1 THEN removed ELSE 0 END, manage_until = 0`)
-      .bind(await sha(token), account, d.device, d.name, d.platform, owner ? 1 : 0).run();
+        owner = max(owner, excluded.owner), removed = CASE WHEN ?7 = 1 THEN 0 ELSE removed END, manage_until = 0`)
+      .bind(await sha(token), account, d.device, d.name, d.platform, owner ? 1 : 0, typed ? 1 : 0).run();
     return token;
   }
   const hasPro = async (env, account, now) => Boolean(await env.DB.prepare("SELECT 1 FROM purchases WHERE account = ?1 AND revoked = 0 AND (store <> 'tester' OR ?2 = 1)").bind(account, testing(env, now) ? 1 : 0).first());
 
+  /** Whose Pro this is: their own when they have one, else that of the buyer who shares with them. Sets s.plan. False: none. */
+  async function plan(env, s, now) {
+    s.plan = s.account; s.host = null;
+    if (await hasPro(env, s.account, now)) return s.bought = true;
+    s.bought = false;
+    const m = await shared(env, s.email, now, 1);
+    if (m) { s.plan = m.account; s.host = m.host; }
+    return Boolean(m);
+  }
+  /** The plan this email has joined, or (joined = 0) the newest one it was added to. Only plans that have Pro. */
+  const shared = (env, who, now, joined) => env.DB.prepare(`SELECT m.id, m.account, a.email AS host FROM members m JOIN accounts a ON a.id = m.account WHERE m.email = ?1 AND m.joined = ?2
+    AND EXISTS (SELECT 1 FROM purchases p WHERE p.account = m.account AND p.revoked = 0 AND (p.store <> 'tester' OR ?3 = 1)) ORDER BY m.added DESC, m.id LIMIT 1`).bind(who, joined, testing(env, now) ? 1 : 0).first();
+  const join = (env, who, id) => env.DB.batch([
+    env.DB.prepare("UPDATE members SET joined = 0 WHERE email = ?1 AND joined = 1").bind(who),
+    env.DB.prepare("UPDATE members SET joined = 1 WHERE id = ?1 AND email = ?2").bind(id, who),
+  ]);
+  /** One person, one plan; one phone, one person: what they held elsewhere is free again. */
+  const settle = (env, s) => env.DB.batch([
+    env.DB.prepare("DELETE FROM seats WHERE who = ?1 AND account <> ?2").bind(s.account, s.plan),
+    env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2 AND coalesce(who, account) <> ?3").bind(s.plan, s.device, s.account),
+  ]);
+
   /** Takes a place if there is one. One statement, so two phones can't both get the last. */
   async function claim(env, s, now) {
     // iOS calls every phone just "iPhone": the second one becomes "iPhone (2)".
-    const { results } = await env.DB.prepare("SELECT name FROM seats WHERE account = ?1 AND device <> ?2").bind(s.account, s.device).all();
+    const { results } = await env.DB.prepare("SELECT name FROM seats WHERE account = ?1 AND device <> ?2").bind(s.plan, s.device).all();
     const taken = new Set(results.map((r) => r.name)), base = s.name;
     for (let i = 2; taken.has(s.name) && i < 99; i++) s.name = `${base} (${i})`;
-    await env.DB.prepare(`INSERT INTO seats (account, device, id, name, platform, added, seen)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6 WHERE (SELECT count(*) FROM seats WHERE account = ?1) < ${LIMIT}
+    await env.DB.prepare(`INSERT INTO seats (account, device, id, name, platform, added, seen, who)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7 WHERE (SELECT count(*) FROM seats WHERE account = ?1) < ${LIMIT}
       ON CONFLICT (account, device) DO UPDATE SET seen = CASE WHEN excluded.seen - seen > ${DAY / 2} THEN excluded.seen ELSE seen END`)
-      .bind(s.account, s.device, random(8), s.name, s.platform, now).run();
+      .bind(s.plan, s.device, random(8), s.name, s.platform, now, s.account).run();
   }
   async function state(env, s, now) {
-    const pro = await hasPro(env, s.account, now);
+    const pro = await plan(env, s, now);
     if (pro && !s.removed) await claim(env, s, now);
-    const { results } = await env.DB.prepare("SELECT device, id, name, platform, added, seen FROM seats WHERE account = ?1 ORDER BY added, id").bind(s.account).all();
-    const mine = results.some((d) => d.device === s.device);
+    const { results } = await env.DB.prepare(`SELECT s.device, s.id, s.name, s.platform, s.added, s.seen, coalesce(s.who, s.account) AS who, a.email
+      FROM seats s LEFT JOIN accounts a ON a.id = coalesce(s.who, s.account) WHERE s.account = ?1 ORDER BY s.added, s.id`).bind(s.plan).all();
+    const mine = results.some((d) => d.device === s.device && d.who === s.account), admin = own(s, now) && s.plan === s.account;
+    // Whoever is shared with sees their own phones, and only how many places the others use.
+    const seen = s.plan === s.account ? results : results.filter((d) => d.who === s.account);
+    const more = {};
+    if (admin && pro) {
+      const m = await env.DB.prepare("SELECT id, email, joined FROM members WHERE account = ?1 ORDER BY added, id").bind(s.account).all();
+      more.members = m.results.map((x) => ({ id: x.id, email: x.email, joined: Boolean(x.joined), devices: results.filter((d) => d.who !== s.account && d.email === x.email).length }));
+      more.most = MEMBERS;
+    }
+    if (s.host) more.plan = mask(s.host);
+    if (!pro) { const i = await shared(env, s.email, now, 0); if (i) more.invite = mask(i.host); }
     return {
-      email: mask(s.email), limit: LIMIT, owner: Boolean(s.owner), manage: Boolean(s.owner) || s.manage_until > now,
-      state: !pro ? "nopro" : s.removed ? "removed" : mine ? "active" : "full",
-      devices: results.map((d) => ({ id: d.id, name: d.name, platform: d.platform, added: d.added, seen: d.seen, me: d.device === s.device })),
+      email: mask(s.email), limit: LIMIT, used: results.length, owner: Boolean(s.owner) && s.plan === s.account, admin, bought: s.bought, manage: own(s, now),
+      state: !pro ? "nopro" : s.removed ? "removed" : mine ? "active" : "full", ...more,
+      devices: seen.map((d) => ({ id: d.id, name: d.name, platform: d.platform, added: d.added, seen: d.seen, me: d.device === s.device && d.who === s.account, ...(admin && d.who !== s.account ? { who: d.email } : {}) })),
     };
   }
   const receipt = async (jws, now) => { try { return await purchase(jws, { root, now, ...APP }); } catch (e) { console.warn("receipt refused:", e.message); throw new Stop(400, "receipt"); } };
@@ -179,15 +224,28 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     if (row.revoked) throw new Stop(409, "refunded");
     if (row.account !== s.account) {
       if (row.account && !move) throw new Stop(409, "linked", { email: mask(row.email) });
+      // The people it is shared with come along.
       await env.DB.batch([
         env.DB.prepare("UPDATE sessions SET owner = 0 WHERE account = ?1").bind(row.account),
+        env.DB.prepare("DELETE FROM seats WHERE account = ?1").bind(row.account),
+        env.DB.prepare("UPDATE OR IGNORE members SET account = ?1 WHERE account = ?2 AND email <> ?3").bind(s.account, row.account, s.email),
+        env.DB.prepare("DELETE FROM members WHERE account = ?1").bind(row.account),
         env.DB.prepare("UPDATE purchases SET account = ?1 WHERE store = 'apple' AND id = ?2").bind(s.account, p.id),
       ]);
     }
     await env.DB.prepare("UPDATE sessions SET owner = 1 WHERE token = ?1").bind(s.token).run();
     s.owner = 1;
+    await plan(env, s, now); await settle(env, s);
   }
-  const right = (s, now) => { if (!s.owner && s.manage_until <= now) throw new Stop(403, "manage"); };
+  /** This phone speaks for its email: it had the receipt or the code, or a code for changes a moment ago. */
+  const own = (s, now) => Boolean(s.owner) || s.manage_until > now;
+  const right = (s, now) => { if (!own(s, now)) throw new Stop(403, "manage"); };
+  /** Only the buyer, on a phone that speaks for them. */
+  async function admin(env, s, now) {
+    if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+    if (s.plan !== s.account) throw new Stop(403, "member");
+    right(s, now);
+  }
 
   const routes = {
     /** Sends a code to an address. The answer is the same whether the address is known or not. */
@@ -195,7 +253,9 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       const to = email(body.email);
       await slow(env, `ip:${ip}`, 20, HOUR, now);
       await slow(env, `ipday:${ip}`, 20, DAY, now);
-      await sendCode(env, to, "signin", now);
+      const pro = await env.DB.prepare("SELECT 1 FROM purchases p JOIN accounts a ON a.id = p.account WHERE a.email = ?1 AND p.revoked = 0").bind(to).first();
+      const member = !pro && (await shared(env, to, now, 1) || await shared(env, to, now, 0));
+      await sendCode(env, to, "signin", now, member ? "member" : body.v >= 2 ? "own" : "signin");
       return {};
     },
     async "POST /v1/signin"({ env, body, ip, now }) {
@@ -214,10 +274,14 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('review', 'review', ?1, 1, ?2) ON CONFLICT (store, id) DO UPDATE SET account = excluded.account, revoked = 0").bind(id, now),
         // Every check is done on new phones and nobody signs out: the ones longest unused make room.
         env.DB.prepare(`DELETE FROM seats WHERE account = ?1 AND device <> ?2 AND device NOT IN (SELECT device FROM seats WHERE account = ?1 AND device <> ?2 ORDER BY seen DESC, added DESC LIMIT ${LIMIT - 1})`).bind(id, d.device),
+        env.DB.prepare("DELETE FROM members WHERE account = ?1").bind(id),
       ]);
       if (tester) await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('tester', ?1, ?1, 1, ?2) ON CONFLICT DO NOTHING").bind(id, now).run();
-      const token = await start(env, id, d, false);
-      return { token, ...await state(env, await fresh(env, token), now) };
+      // Up to version 1.3 the buyer read their code out to friends: there, knowing it doesn't make anybody the owner.
+      const token = await start(env, id, d, body.v >= 2, true), s = await fresh(env, token);
+      if (!await plan(env, s, now)) { const m = await shared(env, who, now, 0); if (m) { await join(env, who, m.id); await plan(env, s, now); } }
+      await settle(env, s);
+      return { token, ...await state(env, s, now) };
     },
     /** Another phone of the buyer: the store's receipt is enough, nothing to type. Only once the buyer has signed in somewhere. */
     async "POST /v1/join"({ env, body, ip, now }) {
@@ -226,8 +290,9 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       const p = await receipt(body.receipt, now);
       const row = p.revoked ? null : await env.DB.prepare("SELECT account FROM purchases WHERE store = 'apple' AND id = ?1 AND revoked = 0 AND account IS NOT NULL").bind(p.id).first();
       if (!row) throw new Stop(404, "notlinked");
-      const token = await start(env, row.account, d, true);
-      return { token, ...await state(env, await fresh(env, token), now) };
+      const token = await start(env, row.account, d, true, false), s = await fresh(env, token);
+      await plan(env, s, now); await settle(env, s);
+      return { token, ...await state(env, s, now) };
     },
     async "GET /v1/me"({ env, s, now }) { return state(env, s, now); },
     async "POST /v1/purchase"({ env, s, body, now }) { await attach(env, s, body.receipt, body.move === true, now); return state(env, s, now); },
@@ -241,34 +306,79 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     async "POST /v1/manage"({ env, s, body, now }) {
       await useCode(env, s.email, "manage", body.code, now);
       s.manage_until = now + 15 * MIN;
-      await env.DB.prepare("UPDATE sessions SET manage_until = ?1 WHERE token = ?2").bind(s.manage_until, s.token).run();
+      if (body.v >= 2) s.owner = 1; // the newer app: whoever could read this code owns the email
+      await env.DB.prepare("UPDATE sessions SET manage_until = ?1, owner = ?3 WHERE token = ?2").bind(s.manage_until, s.token, s.owner).run();
+      return state(env, s, now);
+    },
+    /** Lets somebody sign in with their own email and use this Pro. No email goes out: they get a code when they sign in. */
+    async "POST /v1/members/add"({ env, s, body, now }) {
+      await admin(env, s, now);
+      const who = email(body.email);
+      if (who === s.email) throw new Stop(400, "self");
+      if (who === REVIEW || TESTERS.test(who)) throw new Stop(400, "email");
+      await slow(env, `add:${s.account}`, 20, DAY, now);
+      await env.DB.prepare(`INSERT INTO members (id, account, email, added) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM members WHERE account = ?2) < ${MEMBERS} ON CONFLICT (account, email) DO NOTHING`)
+        .bind(random(8), s.account, who, now).run();
+      if (!await env.DB.prepare("SELECT 1 FROM members WHERE account = ?1 AND email = ?2").bind(s.account, who).first()) throw new Stop(409, "members");
+      return state(env, s, now);
+    },
+    async "POST /v1/members/remove"({ env, s, body, now }) {
+      await admin(env, s, now);
+      const m = typeof body.id === "string" && await env.DB.prepare("SELECT email FROM members WHERE account = ?1 AND id = ?2").bind(s.account, body.id).first();
+      if (!m) throw new Stop(404, "gone");
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM members WHERE account = ?1 AND email = ?2").bind(s.account, m.email),
+        env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND who <> ?1 AND who = (SELECT id FROM accounts WHERE email = ?2)").bind(s.account, m.email),
+      ]);
+      return state(env, s, now);
+    },
+    /** Somebody who was signed in already when they were added says yes. */
+    async "POST /v1/members/join"({ env, s, now }) {
+      right(s, now);
+      if (!await plan(env, s, now)) {
+        const m = await shared(env, s.email, now, 0);
+        if (!m) throw new Stop(404, "gone");
+        await join(env, s.email, m.id); await plan(env, s, now); await settle(env, s);
+      }
+      return state(env, s, now);
+    },
+    /** Out of the plan with all their phones. */
+    async "POST /v1/members/leave"({ env, s, now }) {
+      right(s, now);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM members WHERE email = ?1 AND joined = 1").bind(s.email),
+        env.DB.prepare("DELETE FROM seats WHERE who = ?1 AND account <> ?1").bind(s.account),
+      ]);
       return state(env, s, now);
     },
     async "POST /v1/devices/remove"({ env, s, body, now }) {
-      const t = await seat(env, s, body.id);
-      if (t.device !== s.device) right(s, now);
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2").bind(s.account, t.device),
-        // A phone of the buyer remembers it; anyone else is signed out and needs a new code from the buyer.
+      const t = await seat(env, s, body.id, now);
+      if (t.who !== s.account) { // a phone of somebody this is shared with: signed out. They can come back while their email is on the plan.
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2").bind(s.plan, t.device),
+          env.DB.prepare("DELETE FROM sessions WHERE account = ?1 AND device = ?2").bind(t.who, t.device),
+        ]);
+      } else await env.DB.batch([
+        env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2").bind(s.plan, t.device),
+        // A phone that speaks for its email remembers it; anyone else is signed out and needs a new code.
         env.DB.prepare("UPDATE sessions SET removed = 1 WHERE account = ?1 AND device = ?2 AND owner = 1").bind(s.account, t.device),
         env.DB.prepare("DELETE FROM sessions WHERE account = ?1 AND device = ?2 AND owner = 0").bind(s.account, t.device),
       ]);
-      if (t.device === s.device) { if (!s.owner) return { state: "signedout" }; s.removed = 1; }
+      if (t.device === s.device && t.who === s.account) { if (!s.owner) return { state: "signedout" }; s.removed = 1; }
       else if (s.removed) { await env.DB.prepare("UPDATE sessions SET removed = 0 WHERE token = ?1").bind(s.token).run(); s.removed = 0; }
       return state(env, s, now);
     },
     async "POST /v1/devices/rename"({ env, s, body, now }) {
-      const t = await seat(env, s, body.id), name = label(body.name);
-      if (t.device !== s.device) right(s, now);
+      const t = await seat(env, s, body.id, now), name = label(body.name);
       await env.DB.batch([
-        env.DB.prepare("UPDATE seats SET name = ?1 WHERE account = ?2 AND device = ?3").bind(name, s.account, t.device),
-        env.DB.prepare("UPDATE sessions SET name = ?1 WHERE account = ?2 AND device = ?3").bind(name, s.account, t.device),
+        env.DB.prepare("UPDATE seats SET name = ?1 WHERE account = ?2 AND device = ?3").bind(name, s.plan, t.device),
+        env.DB.prepare("UPDATE sessions SET name = ?1 WHERE account = ?2 AND device = ?3").bind(name, t.who, t.device),
       ]);
       return state(env, s, now);
     },
     async "POST /v1/signout"({ env, s }) {
       await env.DB.batch([
-        env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2").bind(s.account, s.device),
+        env.DB.prepare("DELETE FROM seats WHERE coalesce(who, account) = ?1 AND device = ?2").bind(s.account, s.device),
         env.DB.prepare("DELETE FROM sessions WHERE token = ?1").bind(s.token),
       ]);
       return { state: "signedout" };
@@ -294,17 +404,21 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   const open = new Set(["POST /v1/code", "POST /v1/signin", "POST /v1/join", "POST /v1/apple"]);
 
   const fresh = async (env, token) => env.DB.prepare("SELECT s.*, a.email FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?1").bind(await sha(token)).first();
-  async function seat(env, s, id) {
-    const t = typeof id === "string" && await env.DB.prepare("SELECT device FROM seats WHERE account = ?1 AND id = ?2").bind(s.account, id).first();
-    if (!t) throw new Stop(404, "gone");
+  /** A device this phone may change: itself; with the right to it, all the buyer sees, or one's own on somebody else's plan. */
+  async function seat(env, s, id, now) {
+    await plan(env, s, now);
+    const t = typeof id === "string" && await env.DB.prepare("SELECT device, coalesce(who, account) AS who FROM seats WHERE account = ?1 AND id = ?2").bind(s.plan, id).first();
+    if (!t || s.plan !== s.account && t.who !== s.account) throw new Stop(404, "gone");
+    if (t.device !== s.device || t.who !== s.account) right(s, now);
     return t;
   }
   async function erase(env, accounts) {
     for (const a of accounts) await env.DB.batch([
       env.DB.prepare("DELETE FROM codes WHERE email = (SELECT email FROM accounts WHERE id = ?1)").bind(a),
+      env.DB.prepare("DELETE FROM members WHERE account = ?1 OR email = (SELECT email FROM accounts WHERE id = ?1)").bind(a),
       env.DB.prepare("DELETE FROM purchases WHERE account = ?1 AND revoked = 0").bind(a),
       env.DB.prepare("UPDATE purchases SET account = NULL WHERE account = ?1").bind(a),
-      env.DB.prepare("DELETE FROM seats WHERE account = ?1").bind(a),
+      env.DB.prepare("DELETE FROM seats WHERE account = ?1 OR who = ?1").bind(a),
       env.DB.prepare("DELETE FROM sessions WHERE account = ?1").bind(a),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(a),
     ]);
@@ -340,7 +454,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("DELETE FROM hits WHERE at < ?1").bind(now - DAY),
       ]);
       if (!testing(env, now)) await env.DB.prepare("DELETE FROM purchases WHERE store = 'tester'").run();
-      const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) LIMIT 100").bind(now - 30 * DAY).all();
+      const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) AND NOT EXISTS (SELECT 1 FROM members m WHERE m.email = accounts.email) LIMIT 100").bind(now - 30 * DAY).all();
       await erase(env, results.map((r) => r.id));
     },
   };

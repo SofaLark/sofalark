@@ -38,10 +38,15 @@ import FoundationNetworking
         try await signIn(a, mail, receipt: r)
         XCTAssertEqual(a.state?.state, .active); XCTAssertTrue(a.state!.owner); XCTAssertTrue(v.linked); XCTAssertTrue(a.allows(bought: true))
 
-        let fv = Memory(), f = phone(fv)
-        try await signIn(f, mail)
-        XCTAssertTrue(f.allows(bought: false)); XCTAssertEqual(f.state?.devices.map(\.name), ["iPhone", "iPhone (2)"]); XCTAssertFalse(fv.linked)
-        do { try await f.remove(f.state!.devices[0].id); XCTFail("a friend can't") } catch { XCTAssertEqual(error as? AccountError, .said("manage")) }
+        XCTAssertEqual(a.state?.admin, true); XCTAssertEqual(a.state?.members, [])
+        let friend = "friend\(n)@example.com", fv = Memory(), f = phone(fv)
+        do { try await a.add(member: mail); XCTFail() } catch { XCTAssertEqual(error as? AccountError, .said("self")) }
+        try await a.add(member: friend); XCTAssertEqual(a.state?.members?.first?.joined, false)
+        try await signIn(f, friend)
+        XCTAssertTrue(f.allows(bought: false)); XCTAssertEqual(f.state?.devices.map(\.name), ["iPhone (2)"]); XCTAssertEqual(f.state?.used, 2); XCTAssertNotNil(f.state?.plan); XCTAssertFalse(fv.linked)
+        await a.refresh(receipt: nil); XCTAssertEqual(a.state?.devices.last?.who, friend); XCTAssertEqual(a.state?.members?.first?.devices, 1)
+        do { try await f.remove(a.state!.devices[0].id); XCTFail("a friend can't") } catch { XCTAssertEqual(error as? AccountError, .said("gone")) }
+        do { try await f.add(member: "x\(n)@example.com"); XCTFail("a friend can't") } catch { XCTAssertEqual(error as? AccountError, .said("member")) }
         XCTAssertTrue(f.signedIn)
 
         up = false // no internet: stays on, for a month
@@ -55,6 +60,11 @@ import FoundationNetworking
         try await a.remove(a.state!.devices.first { !$0.me }!.id)
         await f.refresh(receipt: nil)
         XCTAssertFalse(f.signedIn); XCTAssertFalse(f.allows(bought: false)); XCTAssertNil(fv.token)
+        try await signIn(f, friend); XCTAssertTrue(f.allows(bought: false)) // still on the plan
+        try await a.remove(member: a.state!.members![0].id)
+        await f.refresh(receipt: nil); XCTAssertEqual(f.state?.state, .nopro); XCTAssertFalse(f.allows(bought: false))
+        try await a.add(member: friend); await f.refresh(receipt: nil); XCTAssertNotNil(f.state?.invite)
+        try await f.join(); XCTAssertTrue(f.allows(bought: false)); try await f.leave(); XCTAssertFalse(f.allows(bought: false))
     }
 
     func testBuyersOtherPhonesNeedNoTyping() async throws {

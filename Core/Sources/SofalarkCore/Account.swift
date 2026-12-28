@@ -3,14 +3,20 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Sofalark's optional sign-in: one purchase, five places, on any phone the buyer signs in on. The server side is in `server/`.
+/// Sofalark's optional sign-in: one purchase, five places, on any phone of the buyer and of the people they add by email. The server side is in `server/`.
 /// Nobody needs it to use or buy the app. Without it nothing here talks to a server.
 public struct AccountState: Codable, Equatable, Sendable {
     public struct Device: Codable, Equatable, Identifiable, Sendable {
         public var id: String, name: String, added: Double, seen: Double, me: Bool
+        /// The email of whoever uses it. Only the buyer sees this, and only for other people's phones.
+        public var who: String?
+    }
+    /// Somebody the buyer shares Pro with. They sign in with this email of their own.
+    public struct Member: Codable, Equatable, Identifiable, Sendable {
+        public var id: String, email: String, joined: Bool, devices: Int
     }
     public enum Standing: String, Codable, Sendable { case active, full, removed, nopro }
-    /// Partly hidden ("o•••n@example.com"): a phone Pro is shared with sees it too.
+    /// Whose sign-in this is. Partly hidden ("o•••n@example.com").
     public var email: String
     public var limit: Int
     /// This phone showed the App Store's receipt for the purchase.
@@ -19,6 +25,18 @@ public struct AccountState: Codable, Equatable, Sendable {
     public var manage: Bool
     public var state: Standing
     public var devices: [Device]
+    /// Places in use, other people's too: `devices` shows somebody Pro is shared with only their own.
+    public var used: Int?
+    /// This phone may add and remove people.
+    public var admin: Bool?
+    /// Pro was bought with this email.
+    public var bought: Bool?
+    public var members: [Member]?
+    public var most: Int?
+    /// Who shares Pro with this email, partly hidden.
+    public var plan: String?
+    /// Somebody added this email to their Pro; it waits for a yes.
+    public var invite: String?
 }
 
 public enum AccountError: Error, Equatable, LocalizedError {
@@ -35,7 +53,10 @@ public enum AccountError: Error, Equatable, LocalizedError {
         case "signedout": return "This phone is no longer signed in."
         case "manage": return "Changing the devices needs a new code from the buyer's email."
         case "refunded": return "The App Store refunded this purchase, so it can't be used."
-        case "gone": return "That device is already off the list."
+        case "self": return "That's your own email. Add the email of someone else."
+        case "members": return "You already share Pro with the most people possible. Remove someone first."
+        case "nopro", "member": return "Only the person who has Sofalark Pro can do that."
+        case "gone": return "That is already off the list."
         default: return "Something went wrong on our side. Try again in a while."
         }
     }
@@ -96,7 +117,7 @@ public enum AccountError: Error, Equatable, LocalizedError {
         if signedIn {
             do {
                 try await ask("GET", "me")
-                if let r = receipt, state?.owner == false { try await attach(r) }
+                if let r = receipt, (state?.bought ?? state?.owner) == false { try await attach(r) }
                 return
             } catch AccountError.said("signedout") {} // removed by the buyer, or the sign-in was deleted
             catch { return }
@@ -107,11 +128,11 @@ public enum AccountError: Error, Equatable, LocalizedError {
 
     // MARK: signing in
 
-    public func sendCode(to email: String) async throws { _ = try await call("POST", "code", ["email": email], signed: false) }
+    public func sendCode(to email: String) async throws { _ = try await call("POST", "code", ["email": email, "v": 2], signed: false) }
     public func signIn(email: String, code: String, receipt: String?) async throws {
         await running?.value
         elsewhere = nil
-        try await enter("signin", ["email": email, "code": code])
+        try await enter("signin", ["email": email, "code": code, "v": 2])
         // Signed in either way: a receipt that can't be tied to this email is told apart, not an error.
         if let r = receipt { try? await attach(r) }
     }
@@ -130,7 +151,12 @@ public enum AccountError: Error, Equatable, LocalizedError {
     public func rename(_ id: String, _ name: String) async throws { try await ask("POST", "devices/rename", ["id": id, "name": name]) }
     public func useHere() async throws { try await ask("POST", "here", [:]) }
     public func sendManageCode() async throws { _ = try await call("POST", "manage/code", [:]) }
-    public func manage(code: String) async throws { try await ask("POST", "manage", ["code": code]) }
+    public func manage(code: String) async throws { try await ask("POST", "manage", ["code": code, "v": 2]) }
+    /// Shares Pro with whoever signs in with this email. Nothing is sent to them.
+    public func add(member email: String) async throws { try await ask("POST", "members/add", ["email": email]) }
+    public func remove(member id: String) async throws { try await ask("POST", "members/remove", ["id": id]) }
+    public func join() async throws { try await ask("POST", "members/join", [:]) }
+    public func leave() async throws { try await ask("POST", "members/leave", [:]) }
     public func signOut() async throws { try await ask("POST", "signout", [:]) }
     /// The email address, the list and every sign-in are deleted on the server.
     public func delete() async throws { try await ask("POST", "delete", [:]); vault.linked = false }

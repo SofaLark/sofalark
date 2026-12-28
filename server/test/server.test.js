@@ -294,3 +294,134 @@ test("testers: one code for all, a place of their own for each, and an end to it
   // Without the secret there is no such login.
   assert.equal((await w.post("/v1/signin", { email: T, code: "135790", ...w.phone() }, undefined, "10.22.0.1")).status, 403);
 });
+
+// ---- sharing by email, since version 1.4 of the app ----
+
+/** A buyer with the new app. */
+async function host(email = someone()) {
+  const d = w.phone("Buyer's iPhone"), n = next(), receipt = apple.buy(n), s = await w.signin(email, d, 2);
+  const r = await w.post("/v1/purchase", { receipt }, s.token); assert.equal(r.state, "active");
+  return { ...r, email, d, n, receipt, token: s.token, me: () => w.raw("/v1/me", { token: s.token }), do: (p, b) => w.post("/v1/" + p, b, s.token) };
+}
+const who = async (h, email) => (await h.me()).members.find((m) => m.email === email);
+
+test("the buyer adds an email; that person signs in with their own code and has Pro", async () => {
+  const h = await host(), e = someone(), mails = (await w.mail()).length;
+  const r = await h.do("members/add", { email: ` ${e.toUpperCase()} ` });
+  assert.deepEqual(r.members.map((m) => [m.email, m.joined, m.devices]), [[e, false, 0]]); assert.equal(r.most, 4);
+  assert.equal((await w.mail()).length, mails, "adding sends nothing");
+  const s = await w.signin(e, w.phone("Sam's phone"), 2);
+  assert.equal(s.state, "active"); assert.equal(s.admin, false); assert.equal(s.manage, true, "their own phones"); assert.equal(s.owner, false); assert.equal(s.bought, false);
+  assert.match((await w.last(e)).text, /added your email/); assert.match(s.plan, /•••/); assert.equal(s.used, 2);
+  assert.deepEqual(s.devices.map((d) => d.name), ["Sam's phone"], "they don't see the buyer's phones"); assert.equal(s.members, undefined); assert.ok(!JSON.stringify(s).includes(h.email));
+  const now = await h.me();
+  assert.deepEqual(now.members.map((m) => [m.email, m.joined, m.devices]), [[e, true, 1]]);
+  assert.deepEqual(now.devices.map((d) => [d.name, d.who]), [["Buyer's iPhone", undefined], ["Sam's phone", e]]);
+  // Also with the app as it was before.
+  const o = someone(); await h.do("members/add", { email: o }); assert.equal((await w.signin(o, w.phone())).state, "active"); assert.match((await w.last(o)).text, /added your email/);
+});
+
+test("signing in with the buyer's own code makes that phone the buyer's, only in the new app", async () => {
+  const h = await host(), mine = await w.signin(h.email, { ...w.phone("My Android"), platform: "android" }, 2);
+  assert.equal(mine.admin, true); assert.ok(mine.members); assert.match((await w.last(h.email)).text, /Don't read it out/);
+  const old = await w.signin(h.email, w.phone("Read out"));
+  assert.equal(old.admin, false); assert.equal(old.members, undefined); assert.ok(!old.devices.some((d) => d.who));
+  for (const [p, b] of [["members/add", { email: someone() }], ["members/remove", { id: "x" }]]) assert.equal((await w.post("/v1/" + p, b, old.token)).error, "manage");
+  // A phone from before, updated: with a code for changes it is the buyer's from then on.
+  await w.post("/v1/manage/code", {}, old.token); await w.post("/v1/manage", { code: await w.code(h.email), v: 2 }, old.token); await w.skip(HOUR);
+  assert.equal((await w.raw("/v1/me", { token: old.token })).admin, true);
+});
+
+test("whoever is shared with changes nothing but their own", async () => {
+  const h = await host(), a = someone(), b = someone(); for (const email of [a, b]) await h.do("members/add", { email });
+  const s = await w.signin(a, w.phone("A1"), 2), s2 = await w.signin(a, w.phone("A2"), 2); await w.signin(b, w.phone("B"), 2);
+  const all = (await h.me()).devices;
+  for (const n of ["Buyer's iPhone", "B"]) for (const p of ["remove", "rename"]) assert.equal((await w.post(`/v1/devices/${p}`, { id: all.find((d) => d.name === n).id, name: "x" }, s.token)).error, "gone");
+  for (const [p, x] of [["members/add", { email: someone() }], ["members/remove", { id: (await who(h, b)).id }]]) assert.equal((await w.post("/v1/" + p, x, s.token)).error, "member");
+  const r = await w.post("/v1/devices/remove", { id: s2.devices.find((d) => d.name === "A1").id }, s2.token);
+  assert.deepEqual(r.devices.map((d) => d.name), ["A2"]); assert.equal((await w.raw("/v1/me", { token: s.token })).state, "removed");
+  // Deleting their own sign-in leaves the buyer's alone, and takes their email off.
+  assert.equal((await w.post("/v1/delete", {}, s2.token)).state, "signedout");
+  const after = await h.me(); assert.equal(after.state, "active"); assert.deepEqual(after.members.map((m) => m.email), [b]); assert.deepEqual(after.devices.map((d) => d.name), ["Buyer's iPhone", "B"]);
+});
+
+test("taking an email off ends Pro on all their phones; taking one phone off doesn't end it for them", async () => {
+  const h = await host(), e = someone(); await h.do("members/add", { email: e });
+  const p = w.phone("P1"), s = await w.signin(e, p, 2), t = await w.signin(e, w.phone("P2"), 2);
+  const r = await h.do("devices/remove", { id: (await h.me()).devices.find((d) => d.name === "P1").id });
+  assert.equal(r.devices.length, 2); assert.equal((await w.raw("/v1/me", { token: s.token })).status, 401);
+  assert.equal((await w.signin(e, p, 2)).state, "active");
+  const gone = await h.do("members/remove", { id: (await who(h, e)).id });
+  assert.equal(gone.devices.length, 1); assert.deepEqual(gone.members, []);
+  assert.equal((await w.raw("/v1/me", { token: t.token })).state, "nopro"); assert.equal((await w.signin(e, p, 2)).state, "nopro");
+  assert.equal((await h.do("members/remove", { id: "x' OR 1=1" })).error, "gone");
+});
+
+test("five phones in all, whoever they belong to, and four people", async () => {
+  const h = await host(), e = [someone(), someone()]; for (const email of e) await h.do("members/add", { email });
+  const s = []; for (let i = 0; i < 5; i++) s.push(await w.signin(e[i % 2], w.phone(`P${i}`), 2));
+  assert.deepEqual(s.map((x) => x.state), ["active", "active", "active", "active", "full"]); assert.equal(s[4].used, 5);
+  await h.do("members/remove", { id: (await who(h, e[1])).id }); // two phones less
+  assert.equal((await w.raw("/v1/me", { token: s[4].token })).state, "active", "the waiting one gets in");
+  const many = await Promise.all(Array.from({ length: 8 }, () => h.do("members/add", { email: someone() })));
+  assert.equal(many.filter((r) => r.status === 200).length, 3); assert.ok(many.filter((r) => r.status !== 200).every((r) => r.error === "members"));
+  assert.equal((await h.do("members/add", { email: h.email })).error, "self"); assert.equal((await h.do("members/add", { email: "nonsense" })).error, "email");
+  assert.equal((await h.do("members/add", { email: "testers@sofalark.com" })).error, "email");
+  assert.equal((await h.do("members/add", { email: e[0] })).members.length, 4, "twice is once");
+  const n = await w.signin(someone(), w.phone(), 2); assert.equal((await w.post("/v1/members/add", { email: someone() }, n.token)).error, "nopro");
+  let slow; for (let i = 0; i < 25 && !slow; i++) slow = (await h.do("members/add", { email: e[0] })).error; assert.equal(slow, "slow");
+});
+
+test("somebody who is signed in already is asked first, and is in one plan at a time", async () => {
+  const h = await host(), k = await host(), e = someone(), s = await w.signin(e, w.phone("S"), 2), me = () => w.raw("/v1/me", { token: s.token }), go = (p) => w.post("/v1/members/" + p, {}, s.token);
+  assert.equal(s.state, "nopro"); assert.equal((await go("join")).error, "gone");
+  await h.do("members/add", { email: e });
+  const asked = await me(); assert.equal(asked.state, "nopro"); assert.match(asked.invite, /•••/);
+  assert.ok(!JSON.stringify(await h.me()).includes('"S"'), "nothing about them before they say yes");
+  const yes = await go("join"); assert.equal(yes.state, "active"); assert.equal(yes.invite, undefined);
+  await k.do("members/add", { email: e }); assert.equal((await go("join")).state, "active");
+  await w.signin(e, w.phone("S2"), 2); assert.equal((await k.me()).devices.length, 1, "a second invitation doesn't pull them over"); assert.equal((await h.me()).devices.length, 3);
+  const out = await go("leave"); assert.equal(out.state, "nopro"); assert.match(out.invite, /•••/); assert.equal((await h.me()).devices.length, 1); assert.deepEqual((await h.me()).members, []);
+  assert.equal((await go("join")).state, "active"); assert.equal((await k.me()).devices.length, 2);
+});
+
+test("somebody with a Pro of their own keeps to it", async () => {
+  const h = await host(), e = someone(); await h.do("members/add", { email: e });
+  const s = await w.signin(e, w.phone("S"), 2); assert.equal(s.state, "active");
+  const n = next(), r = await w.post("/v1/purchase", { receipt: apple.buy(n) }, s.token);
+  assert.equal(r.admin, true); assert.equal(r.bought, true); assert.equal(r.plan, undefined); assert.deepEqual(r.devices.map((d) => d.name), ["S"]);
+  assert.equal((await h.me()).devices.length, 1, "their place in the other plan is free");
+  await w.post("/v1/apple", { signedPayload: apple.notice("REFUND", n) }); assert.equal((await w.raw("/v1/me", { token: s.token })).admin, false);
+});
+
+test("a refund ends it for everybody; moving the purchase takes the people along", async () => {
+  const h = await host(), e = someone(), to = someone(); await h.do("members/add", { email: e }); await h.do("members/add", { email: to });
+  const s = await w.signin(e, w.phone("S"), 2), me = () => w.raw("/v1/me", { token: s.token }), t = await w.signin(to, w.phone("New"), 2);
+  const r = await w.post("/v1/purchase", { receipt: h.receipt, move: true }, t.token);
+  assert.equal(r.admin, true); assert.deepEqual(r.members.map((m) => m.email), [e]); assert.equal((await me()).state, "active"); assert.equal((await h.me()).state, "nopro");
+  assert.equal((await w.raw("/v1/me", { token: t.token })).devices.length, 2);
+  await w.post("/v1/apple", { signedPayload: apple.notice("REFUND", h.n) });
+  assert.equal((await me()).state, "nopro"); assert.equal((await w.raw("/v1/me", { token: t.token })).state, "nopro");
+});
+
+test("one phone, one after the other: the place goes to whoever is signed in there now", async () => {
+  const h = await host(), e = someone(), f = someone(), d = w.phone("Shared"); for (const email of [e, f]) await h.do("members/add", { email });
+  await w.signin(e, d, 2); assert.equal((await w.signin(f, d, 2)).state, "active");
+  assert.deepEqual((await h.me()).devices.map((x) => x.who), [undefined, f]);
+  const s = await w.signin(h.email, d, 2); assert.equal(s.admin, true); assert.equal((await h.me()).devices.length, 2);
+  await w.post("/v1/signout", {}, s.token); assert.equal((await h.me()).devices.length, 1);
+});
+
+test("emails of others go with the buyer's sign-in; people who were added stay through the night", async () => {
+  const h = await host(), e = someone(), s = await w.signin(e, w.phone(), 2); await h.do("members/add", { email: e }); await w.post("/v1/members/join", {}, s.token);
+  await w.skip(31 * 24 * HOUR); await w.night(); assert.equal((await w.raw("/v1/me", { token: s.token })).state, "active");
+  await h.do("delete"); assert.equal((await w.raw("/v1/me", { token: s.token })).state, "nopro");
+  assert.equal((await w.db.prepare("SELECT count(*) AS n FROM members WHERE email = ?").bind(e).first()).n, 0);
+  await w.night(); assert.equal((await w.raw("/v1/me", { token: s.token })).status, 401);
+});
+
+test("reviewers find an empty list of people every time", async () => {
+  const v = await startServer(apple, { review: "246810" }), go = (i) => v.post("/v1/signin", { email: "review@sofalark.com", code: "246810", v: 2, ...v.phone() }, undefined, `10.30.0.${i}`);
+  const s = await go(1); assert.equal(s.admin, true); assert.equal((await v.post("/v1/members/add", { email: "a@example.com" }, s.token)).members.length, 1);
+  assert.deepEqual((await go(2)).members, []); await v.stop();
+});

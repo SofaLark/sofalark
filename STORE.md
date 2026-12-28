@@ -75,6 +75,11 @@ Order: Cloudflare and Resend accounts, the three secrets, `SERVER` changed (depl
 Guide with all channels side by side (Pro), .mkv films without an index, refresh button, buffer size, backup server, groups to hide and sorted by country, channel names kept current in groups without a guide, whole schedules, English sound first (can be changed), next/previous/last channel and next episode in the player, TVs without AirPlay (DLNA). Tried in the simulator with a made-up TV and server; not on a real iPhone or TV.
 - "What's New": The TV guide now shows all channels side by side. Send movies and channels to many TVs without AirPlay. Next and previous channel in the player, a backup server, a buffer setting, and a way to hide groups you don't need.
 - The description's Pro paragraph may say "the whole TV guide, all channels side by side".
+- **Sharing by email** (owner's wish, 2026-12-28): the buyer adds a person's email, that person signs in with their own email and code. Five devices in all. The server has to be deployed before the app goes to TestFlight or Google Play.
+- "What's New", added: Share Sofalark Pro with family: add their email, and they sign in with their own. Pro works on five devices in total.
+- **App privacy:** nothing new to tick: Email Address (also of people the buyer adds), Purchase History, Device ID, Other Data; linked, not for tracking, App Functionality. Google's Data safety: the same.
+- **For the reviewer:** Signing in is optional. The buyer can add the email addresses of people they share with; those sign in with their own email. Five devices in all. Pro is sold only through In-App Purchase, and the server accepts only a purchase signed by the App Store.
+- **Website:** branch `sharing` of SofaLark/website: first commit (privacy, delete) with the server, second (help, what's new) when 1.4 is out. It replaces the branch `sign-in`.
 
 ## Deadline: April 2027, build with Xcode 27
 Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.

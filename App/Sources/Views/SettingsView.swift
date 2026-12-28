@@ -33,7 +33,7 @@ struct SettingsView: View {
                 Section {
                     if pro.bought || pro.signIn != nil {
                         NavigationLink { DevicesView() } label: {
-                            Label(pro.owned ? "Pro, on \(pro.devices.count) of \(Seats.limit) devices" : "Pro isn't on for this device", systemImage: pro.owned ? "heart.fill" : "exclamationmark.triangle.fill")
+                            Label(pro.owned ? pro.sharedBy != nil ? "Pro, shared with you" : "Pro, on \(pro.used) of \(Seats.limit) devices" : "Pro isn't on for this device", systemImage: pro.owned ? "heart.fill" : "exclamationmark.triangle.fill")
                         }
                     }
                     if !pro.bought, !pro.owned, pro.signIn == nil || pro.signIn?.state == .nopro {
@@ -250,11 +250,15 @@ struct ProOffer: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    if pro.signIn?.state == .nopro { Text("You're signed in, but there is no Pro with this email yet. You can get it here, or sign in with this email on the phone that bought it.").font(.subheadline).foregroundStyle(Color.lark) }
+                    if let i = pro.signIn?.invite { Invited(by: i) }
+                    else if let s = pro.signIn, s.state == .nopro { Text("You're signed in as \(s.email), and there is no Pro with this email yet. You can get it here, or ask someone who has it to add your email.").font(.subheadline).foregroundStyle(Color.lark) }
                     if let m = pro.message { Text(m).font(.subheadline).foregroundStyle(Color.lark) }
                     Button("Restore purchase") { Task { await pro.restore() } }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
                     if pro.canSignIn, pro.signIn == nil {
-                        Button("Sign in to use Pro from another phone") { signIn = true }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
+                        VStack(spacing: 0) {
+                            Button("Sign in to use Pro") { signIn = true }.frame(maxWidth: .infinity, minHeight: 44).disabled(pro.busy)
+                            Text("When someone shares it with you, or you bought it on another phone.").font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
+                        }
                     }
                     HStack(spacing: 24) { Link("Terms of use", destination: Links.terms); Link("Privacy", destination: Links.privacy) }
                         .font(.footnote).frame(maxWidth: .infinity)
@@ -277,7 +281,20 @@ struct ProOffer: View {
     }
 }
 
-/// The devices Pro is on, and a way to free a place for a new one.
+/// Somebody added this email to their Pro while this phone was signed in with it.
+private struct Invited: View {
+    @EnvironmentObject var pro: Pro
+    let by: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(by) shares Sofalark Pro with you.").font(.headline).foregroundStyle(Color.lark)
+            Button("Turn Pro on here") { Task { pro.message = await pro.join() } }.frame(minHeight: 44).disabled(pro.busy)
+            Text("They will see your email and the name of your phone, not what you watch.").font(.footnote).foregroundStyle(Color.quiet)
+        }
+    }
+}
+
+/// The devices Pro is on, a way to free a place for a new one, and the people it is shared with.
 struct DevicesView: View {
     @EnvironmentObject var pro: Pro
     @State private var going: Seats.Device?
@@ -285,20 +302,23 @@ struct DevicesView: View {
     @State private var name = ""
     @State private var signIn = false
     @State private var prove: Seats.Device?
+    @State private var add = false
+    @State private var out: AccountState.Member?
 
     var body: some View {
         List {
             SwiftUI.Group {
                 if let m = pro.message { Section { Text(m).foregroundStyle(Color.lark) } }
-                if let e = pro.elsewhere { Elsewhere(email: e) }
+                if let e = pro.elsewhere, e != pro.sharedBy { Elsewhere(email: e) }
                 if !pro.owned { Section { off } }
                 if pro.bought || (pro.signIn != nil && pro.signIn?.state != .nopro) { list }
+                if let m = pro.signIn?.members { people(m) }
                 if pro.canSignIn {
                     if let s = pro.signIn { SignedIn(state: s) } else if pro.bought {
                         Section {
-                            Button { signIn = true } label: { Label("Use Pro on another phone", systemImage: "iphone") }
+                            Button { signIn = true } label: { Label("Share with family", systemImage: "person.2.fill") }
                         } footer: {
-                            Text("Sign in here with your email. Then sign in with the same email on the other phone. It takes one of your \(Seats.limit) places, and you can take it back any time.")
+                            Text("Sign in with your email first. Then add the emails of the people you share Pro with, or sign in with your own on another phone. All phones together share your \(Seats.limit) devices.")
                         }
                     }
                 }
@@ -306,7 +326,7 @@ struct DevicesView: View {
             .listRowBackground(Color.panel)
         }
         .scrollContentBackground(.hidden).nightBackground()
-        .navigationTitle(pro.bought || pro.signIn?.owner == true ? "Your devices" : "Devices").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(pro.signIn?.members != nil ? "Family and devices" : "Devices").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(going.map { $0.id == pro.me ? "Turn Pro off on this device?" : "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { d in
             Button("Remove", role: .destructive) { if pro.needsCode(d) { prove = d } else { pro.remove(d) } }
         }
@@ -317,6 +337,10 @@ struct DevicesView: View {
         }
         .sheet(isPresented: $signIn) { SignInView() }
         .sheet(item: $prove) { d in ProveView(what: "To remove \(d.name)") { pro.remove(d) } }
+        .sheet(isPresented: $add) { AddPerson() }
+        .confirmationDialog(out.map { "Stop sharing Pro with \($0.email)?" } ?? "", isPresented: Binding(get: { out != nil }, set: { if !$0 { out = nil } }), titleVisibility: .visible, presenting: out) { m in
+            Button("Stop sharing", role: .destructive) { Task { pro.message = await pro.remove(member: m.id) } }
+        } message: { _ in Text("Pro turns off on all their phones.") }
         .task { pro.message = nil; await pro.refresh() }
     }
 
@@ -324,8 +348,12 @@ struct DevicesView: View {
         if pro.signIn == nil, !pro.bought {
             Text("This phone is signed out, and Pro is off here.")
         } else if pro.signIn?.state == .nopro, !pro.bought {
-            Text("There is no Pro with this email yet. If Pro was bought on another phone, open Settings there, then the Pro line, and sign in with this same email.")
-        } else if pro.devices.count >= Seats.limit {
+            if let i = pro.signIn?.invite { Invited(by: i) }
+            else { Text("There is no Pro with this email yet. Ask the person who has it to add this email: in Sofalark, under Settings, then the Pro line. If you bought it on another phone, sign in there with this same email.") }
+        } else if pro.used >= Seats.limit, pro.sharedBy != nil {
+            Text(pro.devices.isEmpty ? "All \(Seats.limit) devices are in use. Ask the person who shares Pro with you to make room, and Pro turns on here."
+                                     : "All \(Seats.limit) devices are in use. Remove a phone of yours you don't use anymore, or ask the person who shares Pro with you to make room.")
+        } else if pro.used >= Seats.limit {
             Text("Pro is already on \(Seats.limit) devices. Remove one you don't use anymore and Pro turns on here.")
         } else {
             Text("Pro is off on this device. There is room for it.")
@@ -339,6 +367,7 @@ struct DevicesView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.name).fontWeight(.semibold)
+                        if let p = pro.person(d) { Text(p).font(.footnote).foregroundStyle(Color.lark).lineLimit(1).truncationMode(.middle) }
                         Text(d.id == pro.me ? "This device" : "Last used \(d.seen.formatted(date: .abbreviated, time: .omitted))").font(.footnote).foregroundStyle(Color.quiet)
                     }
                     Spacer()
@@ -351,10 +380,80 @@ struct DevicesView: View {
                 }
                 .buttonStyle(.borderless)
             }
-        } header: { Text("\(pro.devices.count) of \(Seats.limit) devices") } footer: {
-            Text(pro.shared ? "Removing a device turns Pro off there and makes room for another. It can take until Sofalark is opened there again."
+        } header: { Text("\(pro.used) of \(Seats.limit) devices") } footer: {
+            Text(pro.sharedBy != nil ? "Your own phones are listed here. The rest are used by the person who shares Pro with you and others they added."
+                : pro.signIn?.members?.isEmpty == false ? "Removing a device turns Pro off there and makes room for another. Someone you share with can sign in again on it: to stop that, stop sharing with them below."
+                : pro.shared ? "Removing a device turns Pro off there and makes room for another. It can take until Sofalark is opened there again."
                             : "Removing a device turns Pro off there and makes room for another. The list is kept in your own iCloud, so changes can take a few minutes to reach your other devices.")
         }
+    }
+}
+
+extension DevicesView {
+    fileprivate func people(_ all: [AccountState.Member]) -> some View {
+        Section {
+            ForEach(all) { m in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(m.email).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                        Text(!m.joined ? "Hasn't signed in yet" : m.devices == 0 ? "No phone right now" : m.devices == 1 ? "1 phone" : "\(m.devices) phones").font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                    Spacer()
+                    if !m.joined { ShareLink(item: AddPerson.message(m.email)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel("Send instructions to \(m.email)") }
+                    Button { out = m } label: { Image(systemName: "minus.circle.fill").frame(width: 44, height: 44) }
+                        .foregroundStyle(Color.beak).accessibilityLabel("Stop sharing with \(m.email)")
+                }
+                .buttonStyle(.borderless)
+            }
+            if all.count < pro.signIn?.most ?? 4 { Button { add = true } label: { Label("Add someone", systemImage: "person.badge.plus") }.disabled(pro.busy) }
+        } header: { Text("Shared with") } footer: {
+            Text("They sign in with their own email and get their own code. Only you can add and remove people.")
+        }
+    }
+}
+
+/// An email that may use this Pro, then a message for that person: we send none ourselves.
+private struct AddPerson: View {
+    @EnvironmentObject var pro: Pro
+    @Environment(\.dismiss) private var dismiss
+    @State private var email = ""
+    @State private var added: String?
+    @State private var wrong: String?
+    static func message(_ email: String) -> String {
+        "I'm sharing my Sofalark Pro with you. Get the app at https://sofalark.com, open Settings, tap Get Sofalark Pro, then Sign in to use Pro, and sign in with \(email). You'll get a code by email."
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let a = added {
+                        Text("Now let them know").font(.title.weight(.heavy))
+                        Text("\(a) can use your Pro. Sofalark doesn't email them, so send them how it works:").foregroundStyle(Color.quiet)
+                        Text(Self.message(a)).font(.subheadline).padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.panel, in: RoundedRectangle(cornerRadius: 12))
+                        ShareLink(item: Self.message(a)) { Text("Send it") }.buttonStyle(LarkButton())
+                        Button("Done") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
+                    } else {
+                        Text("Add someone").font(.title.weight(.heavy))
+                        Text("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your \(Seats.limit) devices.").foregroundStyle(Color.quiet)
+                        TextField("Their email", text: $email)
+                            .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).onSubmit(go)
+                        if let w = wrong { Text(w).font(.subheadline).foregroundStyle(Color.beak) }
+                        Button(action: go) { if pro.busy { ProgressView().tint(Color.night) } else { Text("Add") } }
+                            .buttonStyle(LarkButton()).disabled(pro.busy || typed.isEmpty)
+                        Text("Check the spelling: whoever has this email can use your Pro. We keep it until you remove it.").font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+            }
+            .nightBackground()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+    }
+    private var typed: String { email.trimmingCharacters(in: .whitespaces).lowercased() }
+    private func go() {
+        guard !typed.isEmpty, !pro.busy else { return }
+        Task { wrong = await pro.add(member: typed); if wrong == nil { added = typed } }
     }
 }
 
@@ -380,22 +479,35 @@ private struct SignedIn: View {
     @State private var leave = false
     @State private var delete = false
     @State private var prove = false
+    @State private var mine = false
+    @State private var part = false
+    /// Signed in before 1.4 with a code that may have been read out: it has to be shown once that this is the buyer.
+    private var unsure: Bool { state.admin == false && state.plan == nil && state.state != .nopro && !pro.bought }
     var body: some View {
         Section {
             LabeledContent("Signed in", value: state.email)
+            if let p = state.plan {
+                LabeledContent("Shared by", value: p)
+                Button("Stop using their Pro") { part = true }.disabled(pro.busy)
+            }
+            if unsure { Button("This is my email: manage family and devices") { mine = true }.disabled(pro.busy) }
             // The buyer's own phone has Pro from the App Store: turning it off here is what the list is for.
             if !pro.bought { Button("Sign out") { leave = true }.disabled(pro.busy) }
             Button("Delete this sign-in", role: .destructive) { delete = true }.disabled(pro.busy)
         } footer: {
-            if state.owner { Text("To use Pro on another phone, tap Settings there, then Get Sofalark Pro, then Sign in, and use the same email.") }
+            if state.admin == true { Text("On another phone of your own, tap Settings, then Get Sofalark Pro, then Sign in to use Pro, with this same email.") }
+        }
+        .confirmationDialog("Stop using the Pro of \(state.plan ?? "someone else")? It turns off on all your phones.", isPresented: $part, titleVisibility: .visible) {
+            Button("Stop using it", role: .destructive) { Task { pro.message = await pro.leave() } }
         }
         .confirmationDialog("Sign out? Pro turns off on this phone.", isPresented: $leave, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { pro.message = await pro.signOut() } }
         }
-        .confirmationDialog("Delete the sign-in? The email address and the list of devices are deleted, and Pro turns off on phones that didn't buy it. The purchase stays with the buyer's Apple Account.", isPresented: $delete, titleVisibility: .visible) {
+        .confirmationDialog("Delete the sign-in? The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. The purchase stays with the buyer's Apple Account.", isPresented: $delete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if state.manage { erase() } else { prove = true } }
         }
         .sheet(isPresented: $prove) { ProveView(what: "To delete the sign-in") { erase() } }
+        .sheet(isPresented: $mine) { ProveView(what: "To manage family and devices") {} }
     }
     private func erase() { Task { pro.message = await pro.deleteSignIn() } }
 }
@@ -414,7 +526,7 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if sent {
                         Text("Check your email").font(.title.weight(.heavy))
-                        Text("We sent a 6-digit code to \(typed). If that isn't your own email, ask its owner to read the code to you.").foregroundStyle(Color.quiet)
+                        Text("We sent a 6-digit code to \(typed).").foregroundStyle(Color.quiet)
                         SixDigits { c in
                             wrong = await pro.signIn(email: typed, code: c)
                             if wrong == nil { dismiss() }
@@ -424,15 +536,15 @@ struct SignInView: View {
                         Button("Use another email") { sent = false; wrong = nil }.frame(minHeight: 44).disabled(pro.busy)
                     } else {
                         Text("Sign in").font(.title.weight(.heavy))
-                        Text(pro.bought ? "Use your email, and Pro can also be on phones with another Apple Account. No password: you get a code each time."
-                                        : "Use the email of the person who bought Pro. They get a code, and this phone takes one of their \(Seats.limit) places.").foregroundStyle(Color.quiet)
+                        Text(pro.bought ? "Use your own email. Then you can share Pro with family and use it on phones with another Apple Account. No password: you get a code each time."
+                                        : "Use your own email. If someone shares Pro with you, use the one they added. No password: you get a code each time.").foregroundStyle(Color.quiet)
                         TextField("Email", text: $email)
                             .keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).onSubmit(send)
                         if let w = wrong { Text(w).font(.subheadline).foregroundStyle(Color.beak) }
                         Button(action: send) { if pro.busy { ProgressView().tint(Color.night) } else { Text("Send the code") } }
                             .buttonStyle(LarkButton()).disabled(pro.busy || typed.isEmpty)
-                        Text("We keep the email address, the purchase and the list of devices, and nothing about what you watch. You can delete it in the app at any time.").font(.footnote).foregroundStyle(Color.quiet)
+                        Text("We keep the email address, the purchase, the list of devices and the people you share with, and nothing about what you watch. You can delete it in the app at any time.").font(.footnote).foregroundStyle(Color.quiet)
                         Link("Privacy", destination: Links.privacy).font(.footnote)
                     }
                 }
