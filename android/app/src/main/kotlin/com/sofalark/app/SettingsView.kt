@@ -165,7 +165,7 @@ object Links {
 private val parts = listOf(
     Triple(Icons.Rounded.Movie, "Every movie and series", "Without Pro: ${FreeTitles.MOVIES} movies and ${FreeTitles.EPISODES} episodes. Live channels are always free."),
     Triple(Icons.Rounded.Layers, "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
-    Triple(Icons.Rounded.CalendarMonth, "The whole TV guide", "Everything on a channel for the next two days."),
+    Triple(Icons.Rounded.CalendarMonth, "The whole TV guide", "All channels side by side, for the next two days."),
     Triple(Icons.Rounded.PictureInPictureAlt, "Small window", "Keep watching while you use other apps."),
     Triple(Icons.Rounded.Lock, "Locked groups", "Hide what isn't for everyone behind a code."))
 

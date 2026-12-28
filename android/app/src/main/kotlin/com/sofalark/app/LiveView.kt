@@ -125,16 +125,20 @@ fun clock(t: Long): String = DateFormat.getTimeFormat(app).format(Date(t * 1000)
     val s = AppModel.shelves; val now = minute()
     var group by keptChoice("group.live", "")
     val channels = remember(s, group) { s.byGroup[group] ?: s.all(Kind.LIVE) }
+    // Nothing chosen yet: the guide, as soon as it is there to be had.
+    var view by keptChoice("view.live", ""); val grid = Pro.owned && view != "list"
+    val pick = @Composable { Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.padding(horizontal = 16.dp)) { GroupPick(Kind.LIVE, "All channels", group) { group = it } }
+        QuickGroups(Kind.LIVE, group) { group = it }
+    } }
     Column {
-        Header("Live")
+        Header("Live") { ListOrGuide(grid) { g -> view = if (g) "" else "list"; if (g && !Pro.owned) Go.to(Spot.Offer("The guide with all channels side by side comes with Pro.")) } }
         Refreshable {
             if (s.groups[Kind.LIVE].isNullOrEmpty()) LazyColumn(Modifier.fillMaxSize()) {
                 item { if (AppModel.loading) Waiting() else EmptyPlace("No live channels", AppModel.problem ?: "This source has no live channels.") }
-            } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                item("pick") { Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.padding(horizontal = 16.dp)) { GroupPick(Kind.LIVE, "All channels", group) { group = it } }
-                    QuickGroups(Kind.LIVE, group) { group = it }
-                } }
+            } else if (grid) GuideGrid(channels, now, pick)
+            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                item("pick") { pick() }
                 items(channels, { it.id }) { ChannelRow(it, now, channels) }
             }
         }

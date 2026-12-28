@@ -366,6 +366,71 @@ static void free_conv(Conv *c) {
     av_packet_free(&c->opkt);
 }
 
+/* ---- jumping in an .mkv without an index ----
+ * FFmpeg then reads everything up to that time, which takes minutes over a network. But the film is made of clusters of a few
+ * seconds that carry their time: guess where the time is, read what time is there, guess better. */
+static int64_t be(const uint8_t *p, int n) { int64_t v = 0; while (n--) v = v << 8 | *p++; return v; }
+
+/* The time of the cluster that begins at p (n bytes are there), in the file's own unit; -1 when none does. */
+static int64_t cluster_time(const uint8_t *p, int n) {
+    if (n < 48 || p[0] != 0x1F || p[1] != 0x43 || p[2] != 0xB6 || p[3] != 0x75 || !p[4]) return -1;
+    int k = 5, first = p[4];
+    while (!(first & 0x80)) { first <<= 1; k++; }
+    while (k + 11 <= 48) {
+        int len = p[k + 1] & 0x7f;
+        if (!(p[k + 1] & 0x80)) return -1;
+        if (p[k] == 0xE7) return len < 1 || len > 8 ? -1 : be(p + k + 2, len);
+        if (p[k] != 0xBF && p[k] != 0xEC) return -1; /* a checksum or padding may come first */
+        k += 2 + len;
+    }
+    return -1;
+}
+
+/* The first cluster at or after pos. */
+static int next_cluster(DtsJob *job, AVIOContext *pb, int64_t pos, int64_t *at, int64_t *time) {
+    enum { N = 32768 };
+    uint8_t b[N];
+    int have = 0;
+    if (avio_seek(pb, pos, SEEK_SET) < 0) return -1;
+    for (int64_t read = 0; read < 48 << 20 && !job->cancel;) {
+        int n = avio_read(pb, b + have, N - have);
+        if (n <= 0) return -1;
+        have += n; read += n;
+        int i = 0;
+        for (; i + 48 <= have; i++) {
+            if (b[i] != 0x1F) continue;
+            int64_t t = cluster_time(b + i, have - i);
+            if (t >= 0) { *at = pos + i; *time = t; return 0; }
+        }
+        memmove(b, b + i, have - i);
+        pos += i; have -= i;
+    }
+    return -1;
+}
+
+/* Puts the cluster before ts (in the stream's time base) into FFmpeg's index, when the film's own index doesn't reach that far. */
+static void help_index(DtsJob *job, AVFormatContext *ic, int stream, int64_t ts) {
+    AVStream *st = ic->streams[stream];
+    int64_t size = avio_size(ic->pb), sec = av_rescale_q(AV_TIME_BASE, AV_TIME_BASE_Q, st->time_base);
+    if (strncmp(ic->iformat->name, "matroska", 8) || size <= 0 || ic->duration <= 0 || !(ic->pb->seekable & AVIO_SEEKABLE_NORMAL)) return;
+    av_seek_frame(ic, stream, 0, AVSEEK_FLAG_BACKWARD); /* makes FFmpeg read the index, if there is one */
+    int n = avformat_index_get_entries_count(st);
+    if (n < 1 || avformat_index_get_entry(st, n - 1)->timestamp > ts) return;
+    int64_t lt = avformat_index_get_entry(st, n - 1)->timestamp, lp = avformat_index_get_entry(st, n - 1)->pos;
+    int64_t ht = av_rescale_q(ic->duration, AV_TIME_BASE_Q, st->time_base), hp = size, limit = size, aim = ts - 2 * sec;
+    if (aim <= lt) return;
+    for (int i = 0; i < 12 && !job->cancel; i++) {
+        int64_t at, t, g = lp + 1 + (int64_t)((double)(hp - lp) * (aim - lt) / (ht > lt ? ht - lt : 1));
+        if (g >= limit) g = (lp + limit) / 2;
+        if (g <= lp || limit - lp < 65536) break;
+        if (next_cluster(job, ic->pb, g, &at, &t) < 0) { limit = g; continue; }
+        if (t > ts) { limit = g; if (at < hp) { hp = at; ht = t; } }
+        else { lp = at; lt = t; if (ts - t < 5 * sec) break; }
+    }
+    av_add_index_entry(st, lp, lt, 0, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(st, lp, ts + 1, 0, 0, AVINDEX_KEYFRAME); /* FFmpeg reads on to the end when its last entry is the one */
+}
+
 int dts_convert(DtsJob *job, const char *url, const char *ua, const DtsIO *in, const DtsIO *out, int out_channels,
                 long long start_ms) {
     Conv c;
@@ -392,6 +457,7 @@ int dts_convert(DtsJob *job, const char *url, const char *ua, const DtsIO *in, c
     if (start_ms > 0) {
         /* Start inside the film (resume, skip): jump to the picture before that time. Only for films FFmpeg opened
          * itself over http (a piped stream cannot be jumped into). The output then starts at its first picture. */
+        help_index(job, c.ic, c.vi, av_rescale_q(start + start_ms * 1000, AV_TIME_BASE_Q, iv->time_base));
         ret = av_seek_frame(c.ic, -1, start + start_ms * 1000, AVSEEK_FLAG_BACKWARD);
         if (ret < 0) {
             set_message(job, "could not jump to that time in the film", ret);

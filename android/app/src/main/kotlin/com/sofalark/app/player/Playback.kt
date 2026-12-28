@@ -89,9 +89,11 @@ object Playback {
     private val main = Handler(Looper.getMainLooper())
     private var address = 0
     private var asHls = false
+    /** Not to look for an .mkv's index: some say they have one and don't, and some servers answer with the wrong bytes. */
+    private var noIndex = false
     private var tries = 0
     private var startAt = 0L
-    private var ready = false
+    var ready = false; private set
     private var retry: Runnable? = null
 
     fun play(p: Playable, seconds: Double, queue: List<Playable>, channels: List<Entry>) {
@@ -143,7 +145,7 @@ object Playback {
         extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         made = way
         val memory = if (live) DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_200, 3_000).build() else DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 4_000).build()
-        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, extractors).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
+        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, Readers(extractors)).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
@@ -156,7 +158,7 @@ object Playback {
     private fun open(p: Playable, seconds: Double) {
         retry?.let(main::removeCallbacks); retry = null
         if (player == null || item?.live != p.live || made != way || drawn) build(p.live) // live and films buffer differently
-        item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; tries = 0; ready = false
+        item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; noIndex = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()
     }
@@ -173,8 +175,7 @@ object Playback {
         http.setUserAgent(p.entry.agent ?: Net.agent)
         val m = MediaItem.Builder().setUri(p.addresses[address])
             .setMediaMetadata(MediaMetadata.Builder().setTitle(p.title).setArtist(p.subtitle.ifEmpty { null }).setArtworkUri((p.episode?.art ?: p.entry.art)?.let(android.net.Uri::parse)).build())
-        // Third try: without jumping to the index at the end of an .mkv. Some servers answer that with the wrong bytes.
-        extractors.setMatroskaExtractorFlags(if (tries >= 2) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
+        extractors.setMatroskaExtractorFlags(if (noIndex || tries >= 2) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
         if (asHls) m.setMimeType(MimeTypes.APPLICATION_M3U8)
         waiting = true
         if (startAt > 0) x.setMediaItem(m.build(), startAt) else x.setMediaItem(m.build())
@@ -235,7 +236,8 @@ object Playback {
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { x.seekToDefaultPosition(); x.prepare(); return }
         // An address without an ending can be a playlist after all.
         val strange = e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
-        if (strange && !asHls && !ready) { asHls = true; prepare(); return }
+        if (strange && !ready && !asHls) { if (!p.live && !noIndex) noIndex = true else asHls = true; prepare(); return }
+        if (asHls && !ready) asHls = false // it wasn't one
         if (!p.live && ready) startAt = x.currentPosition
         if (p.live && !ready && address + 1 < p.addresses.size) { address++; asHls = false; prepare(); return }
         again(reason(e))
@@ -263,7 +265,7 @@ object Playback {
         Cast.play(tv, p, if (p.live) 0.0 else at / 1000.0, long / 1000.0, queue) { ok ->
             handing = false
             if (item != p) return@play
-            if (ok) { item = null; close() } else { startAt = if (p.live) 0 else at; address = 0; asHls = false; tries = 0; prepare() }
+            if (ok) { item = null; close() } else { startAt = if (p.live) 0 else at; address = 0; asHls = false; noIndex = false; tries = 0; prepare() }
         }
     }
     /** A TV is being asked. */

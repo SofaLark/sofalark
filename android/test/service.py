@@ -1,4 +1,4 @@
-"""A made-up media service for trying the app out: channels, films, series, a guide. python3 service.py <folder with film.mp4, subs.mkv, live.ts, p1-6.jpg, c1-6.jpg>
+"""A made-up media service for trying the app out: channels, films, series, a guide. python3 service.py <folder with film.mp4, subs.mkv, live.ts, p1-6.jpg, c1-6.jpg; noindex.mkv, a film whose index is gone, for the second season>
 Login: any address of this computer on port 8077 (the emulator sees it as 10.0.2.2:8077), viewer / sofa."""
 import base64, http.server, json, os, re, sys, time, urllib.parse
 ROOT = sys.argv[1]
@@ -26,7 +26,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p[-1].endswith("m3u8"): return self.say(404)
             if len(p) == 5: return self.say(302, Location=me + "/edge/live.ts")
         if p[1] == "edge": return self.stream(os.path.join(ROOT, "live.ts"), True)
-        f = {"movie": "subs.mkv" if p[-1].endswith("mkv") else "film.mp4", "series": "film.mp4"}.get(p[1], p[-1])
+        f = {"movie": "subs.mkv" if p[-1].endswith("mkv") else "film.mp4", "series": "noindex.mkv" if p[-1].endswith("mkv") else "film.mp4"}.get(p[1], p[-1])
         self.stream(os.path.join(ROOT, os.path.basename(f)), False)
     def api(self, q, me):
         a = q.get("action"); cat = lambda *n: [{"category_id": str(i + 1), "category_name": x} for i, x in enumerate(n)]
@@ -35,7 +35,7 @@ class H(http.server.BaseHTTPRequestHandler):
             "get_vod_streams": [{"name": n, "stream_id": i + 1, "stream_icon": f"{me}/p{i+1}.jpg", "container_extension": "mkv" if i == 1 else "mp4", "category_id": str(i % 3 + 1), "rating": str(6 + i / 2), "added": str(1700000000 + i)} for i, n in enumerate(FILMS)],
             "get_series": [{"name": n, "series_id": i + 1, "cover": f"{me}/p{6-i}.jpg", "category_id": str(i % 2 + 1), "last_modified": "1700000000"} for i, n in enumerate(["Lighthouse Road", "The Night Shift", "Coastline"])],
             "get_vod_info": {"info": {"plot": "A keeper returns to the harbour she left as a girl, and finds the light still burning.", "genre": "Drama", "cast": "Ada Vane, Tom Reed", "director": "I. Marsh", "duration_secs": 240}},
-            "get_series_info": {"info": {"plot": "Five keepers, one road.", "genre": "Drama"}, "episodes": {str(s): [{"id": str(s * 100 + n), "episode_num": n, "title": f"Part {n}", "container_extension": "mp4", "season": s, "info": {"duration_secs": 240, "plot": "The storm comes closer."}} for n in range(1, 5)] for s in (1, 2)}},
+            "get_series_info": {"info": {"plot": "Five keepers, one road.", "genre": "Drama"}, "episodes": {str(s): [{"id": str(s * 100 + n), "episode_num": n, "title": f"Part {n}", "container_extension": "mkv" if s == 2 else "mp4", "season": s, "info": {"duration_secs": 1320 if s == 2 else 240, "plot": "The storm comes closer."}} for n in range(1, 5)] for s in (1, 2)}},
             "get_short_epg": {"epg_listings": []}}.get(a, [])
     def guide(self):
         t0 = int(time.time()) // 3600 * 3600 - 3600; f = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t)); o = ["<?xml version='1.0'?><tv>"]

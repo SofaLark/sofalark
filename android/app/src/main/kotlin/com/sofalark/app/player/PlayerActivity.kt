@@ -112,8 +112,10 @@ private enum class Sheet { NONE, TRACKS, TV }
         delay(500)
     } }
     LaunchedEffect(shown, touched, p.playing, sheet, drag) { if (shown && p.playing && sheet == Sheet.NONE && drag == null) { delay(4000); shown = false } }
-    LaunchedEffect(hint, at / 10_000) { if (hint != null) { delay(700); hint = null } }
-    fun jump(ms: Long) { x?.let { it.seekTo((it.currentPosition + ms).coerceIn(0, if (length > 0) length else Long.MAX_VALUE)); at = it.currentPosition; touched++ } }
+    LaunchedEffect(hint, at / 10_000) { if (hint != null) { delay(if (hint?.startsWith("This") == true) 2500 else 700); hint = null } }
+    /** Whether the player can move in what it plays. A server that can't send a file from the middle makes that impossible. */
+    fun fixed() = (x != null && item?.live == false && p.ready && !x.isCurrentMediaItemSeekable).also { if (it) hint = "This server doesn't allow skipping" }
+    fun jump(ms: Long) { if (fixed()) { touched++; return }; x?.let { it.seekTo((it.currentPosition + ms).coerceIn(0, if (length > 0) length else Long.MAX_VALUE)); at = it.currentPosition; touched++ } }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // A new player gets a new surface: one that the app's own decoder has drawn on is no use to the phone's.
@@ -123,7 +125,7 @@ private enum class Sheet { NONE, TRACKS, TV }
         }
         if (small) return@Box
         Box(Modifier.fillMaxSize().pointerInput(item?.live) {
-            detectTapGestures(onDoubleTap = { o -> if (item?.live == false) { if (o.x < size.width / 2) { jump(-10_000); hint = "10 seconds back" } else { jump(10_000); hint = "10 seconds ahead" } } }) { shown = !shown; touched++ }
+            detectTapGestures(onDoubleTap = { o -> if (item?.live == false) { if (o.x < size.width / 2) { hint = "10 seconds back"; jump(-10_000) } else { hint = "10 seconds ahead"; jump(10_000) } } }) { shown = !shown; touched++ }
         })
         if (p.waiting && p.problem == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(if (shown) 86.dp else 52.dp), color = Lark, strokeWidth = 4.dp)
         hint?.let { Text(it, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .6f), CircleShape).padding(18.dp, 10.dp), fontWeight = FontWeight.SemiBold) }
@@ -159,7 +161,7 @@ private enum class Sheet { NONE, TRACKS, TV }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val here = drag?.let { (it * length).toLong() } ?: at
                             Text(timer(here / 1000.0), Modifier.widthIn(min = 56.dp), fontSize = 14.sp, textAlign = TextAlign.Center)
-                            TimeBar(if (length > 0) here.toFloat() / length else 0f, if (length > 0) loaded.toFloat() / length else 0f, length > 0, Modifier.weight(1f).padding(horizontal = 6.dp), { drag = it }) { f -> x?.seekTo((f * length).toLong()); at = (f * length).toLong(); drag = null; touched++ }
+                            TimeBar(if (length > 0) here.toFloat() / length else 0f, if (length > 0) loaded.toFloat() / length else 0f, length > 0, Modifier.weight(1f).padding(horizontal = 6.dp), { drag = it }) { f -> if (!fixed()) { x?.seekTo((f * length).toLong()); at = (f * length).toLong() }; drag = null; touched++ }
                             Text(if (length > 0) "-" + timer(maxOf(0, length - here) / 1000.0) else "", Modifier.widthIn(min = 56.dp), fontSize = 14.sp, textAlign = TextAlign.Center)
                         }
                     }

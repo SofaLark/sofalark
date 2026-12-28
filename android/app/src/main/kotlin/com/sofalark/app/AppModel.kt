@@ -2,6 +2,7 @@ package com.sofalark.app
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sofalark.app.player.Playable
@@ -18,6 +19,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayInputStream
 import java.io.File
 
@@ -44,6 +47,11 @@ object AppModel {
     /** Why Pro is being offered, when somebody wanted to watch something it takes Pro for. */
     var offer by mutableStateOf<String?>(null)
 
+    /** The whole guide is on its way: that can take a minute. */
+    var readingGuide by mutableStateOf(false); private set
+    /** What channels the guide knows nothing about said when they were asked alone, by their id. For the guide's grid. */
+    val asked = mutableStateMapOf<String, List<Programme>>()
+    private val few = Semaphore(2)
     private var catalogue = Catalogue()
     private var work: Job? = null
 
@@ -121,16 +129,16 @@ object AppModel {
     fun select(s: Source) {
         current = s
         prefs.edit().putString("source", s.id).apply()
-        shelves = Shelves.none; guide = Guide(); problem = null; catalogue = Catalogue()
+        shelves = Shelves.none; guide = Guide(); problem = null; catalogue = Catalogue(); asked.clear()
         run(s, false)
     }
-    fun refresh() { current?.let { run(it, true) } }
+    fun refresh() { asked.clear(); current?.let { run(it, true) } }
     /** Android keeps an app for days: what is on now has to come from today's guide. */
     fun lookAgain() { current?.let { if (work?.isActive != true && Disk.age(guideFile(it)) > HALF_DAY && Disk.age(catalogueFile(it)) > HALF_DAY) run(it, false) } }
 
     private fun run(s: Source, force: Boolean) {
         work?.cancel()
-        loading = true; problem = null
+        loading = true; readingGuide = false; problem = null
         work = scope.launch {
             if (catalogue.isEmpty) withContext(Dispatchers.IO) { read(catalogueFile(s)) { Store.catalogue(it) } }?.let { c ->
                 ensureActive(); show(c)
@@ -142,7 +150,7 @@ object AppModel {
             }
             ensureActive()
             loading = false
-            if (force || guide.isEmpty || Disk.age(guideFile(s)) > HALF_DAY) loadGuide(s)
+            if (force || guide.isEmpty || Disk.age(guideFile(s)) > HALF_DAY) { readingGuide = true; try { loadGuide(s) } finally { if (current?.id == s.id && isActive) readingGuide = false } }
         }
     }
     private fun <T> read(f: File, how: (java.io.InputStream) -> T?): T? = if (f.exists()) try { how(f.inputStream()) } catch (e: java.io.IOException) { null } else null
@@ -185,6 +193,12 @@ object AppModel {
         if (current?.id != s.id || work?.isActive != true) return
         guide = g
         withContext(writer) { Store.replace(guideFile(s)) { Store.write(g, it) } }
+    }
+
+    suspend fun ask(e: Entry) {
+        val s = current ?: return
+        if (e.id in asked || login(s) == null) return
+        few.withPermit { if (e.id !in asked) { val l = programmes(e); if (current?.id == s.id) asked[e.id] = l } }
     }
 
     /** What is on this channel: from the guide, else asked for this channel alone. */
