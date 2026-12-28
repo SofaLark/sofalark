@@ -305,6 +305,28 @@ async function host(email = someone()) {
 }
 const who = async (h, email) => (await h.me()).members.find((m) => m.email === email);
 
+test("testers in the app with sharing by email: Pro, a list of their own, and it ends with the test", async () => {
+  const DAY = 24 * HOUR, T = "testers@sofalark.com", v = await startServer(apple, { testers: { code: "135790", until: new Date(Date.now() + 60 * DAY).toISOString().slice(0, 10) } });
+  try {
+    const go = (d, i, n) => v.post("/v1/signin", { email: T, code: "135790", v: n, ...d }, undefined, `10.40.0.${i}`);
+    assert.equal((await v.post("/v1/code", { email: T, v: 2 })).status, 200); assert.equal((await v.mail()).length, 0);
+    const phones = [], all = [];
+    for (let i = 0; i < 18; i++) { phones.push(v.phone(`Phone ${i}`)); const s = await go(phones[i], i + 1, 2); assert.equal(s.state, "active", `phone ${i}: ${JSON.stringify(s)}`); assert.equal(s.devices.length, 1); assert.equal(s.used, 1); all.push(s); }
+    // Signed in with the app before, then updated: still Pro.
+    const old = v.phone("Old app"), o = await go(old, 30); assert.equal(o.state, "active");
+    assert.equal((await v.raw("/v1/me", { token: o.token })).state, "active");
+    assert.equal((await go(old, 31, 2)).state, "active");
+    // Trying out the sharing works, and is over with the test as well.
+    const f = "friend.of.tester@example.com"; const a = await v.post("/v1/members/add", { email: f }, all[0].token); assert.equal(a.status, 200); assert.equal(a.members.length, 1);
+    const fr = await v.signin(f, v.phone("Friend"), 2); assert.equal(fr.state, "active");
+    assert.equal((await v.post("/v1/members/add", { email: T }, all[1].token)).status, 400);
+    assert.equal((await v.raw("/v1/me", { token: all[1].token })).devices.length, 1);
+    await v.night(); assert.equal((await v.raw("/v1/me", { token: all[17].token })).state, "active");
+    await v.skip(61 * DAY);
+    assert.equal((await v.raw("/v1/me", { token: all[2].token })).state, "nopro"); assert.equal((await v.raw("/v1/me", { token: fr.token })).state, "nopro");
+  } finally { await v.stop(); }
+});
+
 test("the buyer adds an email; that person signs in with their own code and has Pro", async () => {
   const h = await host(), e = someone(), mails = (await w.mail()).length;
   const r = await h.do("members/add", { email: ` ${e.toUpperCase()} ` });
