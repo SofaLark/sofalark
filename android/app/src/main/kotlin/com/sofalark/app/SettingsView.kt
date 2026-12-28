@@ -79,6 +79,15 @@ object Links {
             if (BuildConfig.TRIAL) Section(note = "This switch is only in the test app.") {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Try Pro", Modifier.weight(1f), fontSize = 16.sp); Switch(Pro.bought, Pro::tryOut) }
             }
+            Section(note = "How much of a video is ready ahead. A bigger buffer helps when playback keeps stopping, but takes a little longer to start. It counts from the next thing you play.") {
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    Line("Buffer size", Icons.Rounded.Speed, end = com.sofalark.app.player.Buffer.chosen.word) { open = true }
+                    DropdownMenu(open, { open = false }, containerColor = Velvet) {
+                        for (b in com.sofalark.app.player.Buffer.entries) DropdownMenuItem({ Text(b.word) }, { com.sofalark.app.player.Buffer.chosen = b; open = false }, trailingIcon = { if (b == com.sofalark.app.player.Buffer.chosen) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) })
+                    }
+                }
+            }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
                 Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }
                 if (m.hasLocks) Line(if (m.unlocked) "Hide locked groups again" else "Show locked groups", if (m.unlocked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility) { if (m.unlocked) m.showLocked(false) else ask = true }

@@ -22,7 +22,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -132,6 +131,7 @@ object Playback {
     }
     private var way = Way.FIRST
     private var made = Way.FIRST
+    private var madeBuffer = Buffer.NORMAL
     private var extractors = DefaultExtractorsFactory()
     /** What the tracks said they are: the player forgets it when a decoder fails. */
     private var picture: Format? = null
@@ -144,8 +144,8 @@ object Playback {
             .setEnableDecoderFallback(true).setMediaCodecSelector(way.decoders)
         extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         made = way
-        val memory = if (live) DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_200, 3_000).build() else DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 4_000).build()
-        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, Readers(extractors)).setLoadErrorHandlingPolicy(patience)).setLoadControl(memory)
+        madeBuffer = Buffer.chosen
+        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, Readers(extractors)).setLoadErrorHandlingPolicy(patience)).setLoadControl(madeBuffer.control(live))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
@@ -157,7 +157,7 @@ object Playback {
 
     private fun open(p: Playable, seconds: Double) {
         retry?.let(main::removeCallbacks); retry = null
-        if (player == null || item?.live != p.live || made != way || drawn) build(p.live) // live and films buffer differently
+        if (player == null || item?.live != p.live || made != way || madeBuffer != Buffer.chosen || drawn) build(p.live) // live and films buffer differently
         item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; noIndex = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()

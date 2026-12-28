@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +49,9 @@ import kotlinx.coroutines.delay
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         more()
+        // Everything of the source once more: channels, movies, series and the guide.
+        if (AppModel.loading || AppModel.readingGuide) Box(Modifier.size(48.dp).semantics { contentDescription = "Loading the list" }, contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = Lark, strokeWidth = 2.dp) }
+        else IconButton({ AppModel.refresh() }) { Icon(Icons.Rounded.Refresh, "Refresh the list", tint = Lark) }
         IconButton({ Go.to(Spot.Settings) }) { Icon(Icons.Rounded.Settings, "Settings", tint = Lark) }
     }
 
