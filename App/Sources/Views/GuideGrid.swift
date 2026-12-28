@@ -374,6 +374,6 @@ private final class EmptyRow: UICollectionReusableView {
 }
 
 private final class NowLine: UICollectionReusableView {
-    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = UIColor(Color.beak); isUserInteractionEnabled = false }
+    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = UIColor(Color.beak.opacity(0.6)); isUserInteractionEnabled = false }
     required init?(coder: NSCoder) { nil }
 }
