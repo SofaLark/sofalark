@@ -1,0 +1,49 @@
+#EXTM3U url-tvg="http://127.0.0.1:8099/guide.xml"
+#EXTINF:-1 tvg-id="ch1" group-title="General",Harbour One
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch2" group-title="Sport",Sofa Sports
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch3" group-title="General",News Coast
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch4" group-title="General",Kids Corner
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch5" group-title="General",Movie Nook
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch6" group-title="General",Nature View
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch7" group-title="Sport",Village Cam
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch8" group-title="General",Old Films
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch9" group-title="General",Rail Channel
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch10" group-title="General",Cooking Now
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch11" group-title="General",Mountain Live
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch12" group-title="Sport",City Desk
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch13" group-title="General",Quiet Music
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch14" group-title="General",Classic Match
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch15" group-title="General",Garden TV
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch16" group-title="General",Science Hour
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch17" group-title="Sport",Lake View
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch18" group-title="General",Night Owl
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch19" group-title="General",Story Time
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch20" group-title="General",Workshop
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch21" group-title="General",History Road
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch22" group-title="Sport",Weather Now
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch23" group-title="General",Two Wheels
+http://127.0.0.1:8099/live/7.m3u8
+#EXTINF:-1 tvg-id="ch24" group-title="General",Open Stage
+http://127.0.0.1:8099/live/7.m3u8

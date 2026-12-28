@@ -73,6 +73,8 @@ struct MkvFile {
     int vt, at; /* chosen tracks, at = -1: no sound */
     int64_t first_cluster, cues_pos;
     Seg *segs; int nsegs;
+    /* a film without an index: where its clusters were found so far, by time. The pieces are then of even length. */
+    int guessing; Seg *known; int nknown, capknown;
     /* sound format, from the track header and the first frame */
     int a_rate, a_channels, a_frame; /* samples per frame */
     uint8_t *aframe; size_t aframen;
@@ -467,6 +469,98 @@ static int parse_cues(MkvFile *f, const uint8_t *p, uint64_t n) {
     return 1;
 }
 
+/* ---- films without an index ----
+ * Their clusters, of a few seconds each, carry their time. So: guess where a time is, read what time is there, guess better. */
+static void know(MkvFile *f, int64_t ns, int64_t pos) {
+    int i = f->nknown;
+    while (i > 0 && f->known[i - 1].ns >= ns) i--;
+    if (i < f->nknown && f->known[i].ns == ns) return;
+    if (f->nknown == f->capknown) {
+        int c = f->capknown ? f->capknown * 2 : 64;
+        Seg *q = realloc(f->known, sizeof *q * (size_t)c);
+        if (!q) return;
+        f->known = q; f->capknown = c;
+    }
+    memmove(f->known + i + 1, f->known + i, sizeof(Seg) * (size_t)(f->nknown - i));
+    f->known[i].ns = ns; f->known[i].pos = pos; f->known[i].seconds = 0; f->nknown++;
+}
+
+/* The time of the cluster that begins at p, where 48 bytes are; -1 when none does. */
+static int64_t cluster_time(const uint8_t *p) {
+    if (p[0] != 0x1F || p[1] != 0x43 || p[2] != 0xB6 || p[3] != 0x75 || !p[4]) return -1;
+    int k = 5;
+    for (unsigned b = p[4]; !(b & 0x80); b <<= 1) k++;
+    while (k + 11 <= 48) {
+        int n = p[k + 1] & 0x7f;
+        if (!(p[k + 1] & 0x80)) return -1;
+        if (p[k] == 0xE7) { int64_t t = n < 1 || n > 8 ? -1 : (int64_t)uintv(p + k + 2, (uint64_t)n); return t > 1LL << 40 ? -1 : t; }
+        if (p[k] != 0xBF && p[k] != 0xEC) return -1; /* a checksum or padding may come first */
+        k += 2 + n;
+    }
+    return -1;
+}
+
+/* The first cluster at or after pos. 1 = found, 0 = none up to the end or for a long way, -1 = could not be read. */
+static int next_cluster(MkvFile *f, int64_t pos, int64_t *at, int64_t *ns) {
+    enum { N = 64 * 1024 };
+    uint8_t *b = malloc(N);
+    int found = 0;
+    if (!b) return -1;
+    for (int64_t end = pos + (48 << 20); pos < end && !found;) {
+        int64_t n = rd(f, pos, b, N), i = 0;
+        if (n < 0) { free(b); return -1; }
+        for (; i + 48 <= n; i++) {
+            int64_t t = b[i] == 0x1F ? cluster_time(b + i) : -1;
+            if (t >= 0) { *at = pos + i; *ns = t * f->scale; found = 1; break; }
+        }
+        if (n < N || i == 0) break;
+        pos += i;
+    }
+    free(b);
+    return found;
+}
+
+/* A cluster that begins shortly before ns, or at it; -1 = could not be read. */
+static int64_t cluster_before(MkvFile *f, int64_t ns) {
+    int64_t limit = f->seg_end;
+    for (int tries = 0;; tries++) {
+        int a = 0;
+        while (a + 1 < f->nknown && f->known[a + 1].ns <= ns) a++;
+        Seg lo = f->known[a], hi = { (int64_t)f->duration_ns, f->seg_end, 0 };
+        if (a + 1 < f->nknown) hi = f->known[a + 1];
+        if (hi.pos < limit) limit = hi.pos;
+        int64_t aim = ns - 3000000000LL, at, t;
+        if (ns - lo.ns < 8000000000LL || tries >= 12 || limit - lo.pos < 65536 || hi.ns <= lo.ns) return lo.pos;
+        int64_t g = lo.pos + 1 + (int64_t)((double)(hi.pos - lo.pos) * (double)(aim - lo.ns) / (double)(hi.ns - lo.ns));
+        if (g >= limit) g = lo.pos + (limit - lo.pos) / 2;
+        int r = next_cluster(f, g, &at, &t);
+        if (r < 0) return -1;
+        if (r == 0 || t > ns) limit = g;
+        if (r) know(f, t, at);
+    }
+}
+
+/* Pieces of even length. mkv_segment cuts them at the first starting point after each border, which is where the next begins:
+ * so they fit together, whichever is made first. Longer than the longest usual distance between two starting points. */
+static int guess_pieces(MkvFile *f) {
+    const int64_t each = 15000000000LL;
+    int64_t at, t;
+    if (f->duration_ns < 1e9 || f->duration_ns > 1e14 || f->seg_end == INT64_MAX) return 0;
+    if (next_cluster(f, f->first_cluster, &at, &t) != 1) return 0;
+    know(f, t, f->first_cluster);
+    /* Can this server send the film from the middle at all? */
+    if (next_cluster(f, f->first_cluster + (f->seg_end - f->first_cluster) / 2, &at, &t) < 0) return 0;
+    if (t > f->known[0].ns && t < (int64_t)f->duration_ns) know(f, t, at);
+    int n = (int)((int64_t)f->duration_ns / each);
+    if (n < 1 || (int64_t)f->duration_ns - n * each > each / 2) n++; /* a short rest goes into the last one */
+    f->segs = calloc((size_t)n, sizeof(Seg));
+    if (!f->segs) return 0;
+    for (int i = 0; i < n; i++) { f->segs[i].ns = i * each; f->segs[i].seconds = (double)((i + 1 < n ? (i + 1) * each : (int64_t)f->duration_ns) - i * each) / 1e9; }
+    f->segs[0].pos = f->first_cluster;
+    f->nsegs = n; f->guessing = 1;
+    return 1;
+}
+
 /* Finds the first frame of the chosen sound track: its bytes describe the format, its time anchors the sound clock. */
 static int find_first_audio(MkvFile *f) {
     int64_t pos = f->first_cluster, ts = 0, limit = pos + 48LL * 1024 * 1024;
@@ -597,11 +691,14 @@ MkvFile *mkv_open(mkv_read_fn read, void *ctx, char *err, size_t errlen) {
         if (elem(f, f->cues_pos, &id, &size, &h) == 1 && id == 0x1C53BB6B) { cues = load(f, f->cues_pos + h, size, 32 << 20); cuesn = size; }
     }
     int ok = cues && parse_cues(f, cues, (uint64_t)cuesn);
+    /* An index that ends long before the film does is as good as none. */
+    if (ok && f->duration_ns > 60e9 && (double)f->segs[f->nsegs - 1].ns < f->duration_ns / 2) { free(f->segs); f->segs = NULL; f->nsegs = 0; ok = 0; }
+    if (!ok) ok = guess_pieces(f);
     free(cues);
     if (!ok) return fail(f, err, errlen, "This .mkv file has no index, or the server does not allow jumping inside it, so the iPhone can't play it yet.");
 
-    snprintf(f->summary, sizeof f->summary, "%s %dx%d, sound %s%s %s (%d sound tracks), %d pieces", v->codec, v->w, v->h,
-             f->at >= 0 ? f->tr[f->at].codec : "none usable", f->conv ? " (converted)" : "", f->at >= 0 ? f->tr[f->at].lang : f->silent, naudio, f->nsegs);
+    snprintf(f->summary, sizeof f->summary, "%s %dx%d, sound %s%s %s (%d sound tracks), %d pieces%s", v->codec, v->w, v->h,
+             f->at >= 0 ? f->tr[f->at].codec : "none usable", f->conv ? " (converted)" : "", f->at >= 0 ? f->tr[f->at].lang : f->silent, naudio, f->nsegs, f->guessing ? ", no index" : "");
     return f;
 }
 
@@ -610,7 +707,7 @@ void mkv_close(MkvFile *f) {
     for (int i = 0; i < f->ntr; i++) free(f->tr[i].priv);
     sc_close(f->conv);
     free(f->texts.t); free(f->texts.at); free(f->texts.data.p);
-    free(f->segs); free(f->aframe); free(f->win); free(f);
+    free(f->segs); free(f->known); free(f->aframe); free(f->win); free(f);
 }
 
 int mkv_segment_count(const MkvFile *f) { return f->nsegs; }
@@ -850,14 +947,14 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
     int64_t pos, ts = 0, half = f->scale / 2;
     int started;
     if (f->next_index == index) { pos = f->next_pos; ts = f->next_cluster_ts; started = 1; }
-    else { pos = f->segs[index].pos; started = index == 0; if (f->conv) sc_reset(f->conv); }
+    else { pos = f->guessing && index ? cluster_before(f, f->segs[index].ns) : f->segs[index].pos; if (pos < 0) return -1; started = index == 0; if (f->conv) sc_reset(f->conv); }
     f->next_index = -1;
     Track *vt = &f->tr[f->vt], *at = f->at >= 0 ? &f->tr[f->at] : NULL;
     Buf vd = { 0 }, ad = { 0 };
     Samples vs = { 0 }, as = { 0 };
     SoundOut conv_out = { &ad, &as };
     int rc = 0, group_key = 1, group_text = -1;
-    int64_t group_pos = 0;
+    int64_t group_pos = 0, cluster = -1;
     f->texts.n = 0; f->texts.data.n = 0; f->texts.data.bad = 0;
     uint32_t id; int64_t size; int h;
     while (pos < f->seg_end) {
@@ -865,12 +962,13 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
         if (r == 0) break;
         if (r < 0) { rc = r == -1 || !vs.n ? -1 : 0; break; }
         int64_t d = pos + h;
-        if (id == 0x1F43B675) { pos = d; continue; }
+        if (id == 0x1F43B675) { cluster = pos; pos = d; continue; }
         if (size < 0) { rc = vs.n ? 0 : -1; break; }
         if (id == 0xE7) {
             uint8_t b[8];
             if (size > 8 || rd(f, d, b, size) != size) { rc = -1; break; }
             ts = (int64_t)uintv(b, (uint64_t)size);
+            if (f->guessing && cluster >= 0) know(f, ts * f->scale, cluster);
         } else if (id == 0xA0) { /* BlockGroup: a picture that refers to no other one is a starting point */
             group_key = 1; group_pos = pos; group_text = -1;
             for (int64_t q = d; q < d + size;) {
@@ -906,7 +1004,7 @@ int mkv_segment(MkvFile *f, int index, uint8_t **out, size_t *len) {
                 int key = id == 0xA3 ? fl >> 7 & 1 : group_key;
                 /* A frame the index points at is a starting point even when the file does not flag it as one: without this a
                    piece of such a film had no end and the whole film was read (2026-12-22). */
-                if (t == vt && !key && (llabs(ns - stop_ns) <= half || (!started && llabs(ns - f->segs[index].ns) <= half))) key = 1;
+                if (t == vt && !key && !f->guessing && (llabs(ns - stop_ns) <= half || (!started && llabs(ns - f->segs[index].ns) <= half))) key = 1;
                 if (t == vt && !key && stop_ns != INT64_MAX && ns > stop_ns + 20000000000LL) key = 1; /* the index is wrong: cut anyway */
                 if (t == vt && key) {
                     if (ns >= stop_ns - half) { f->next_index = index + 1; f->next_pos = id == 0xA3 ? pos : group_pos; f->next_cluster_ts = ts; break; }

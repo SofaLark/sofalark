@@ -32,6 +32,26 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// An .mkv whose index is gone: begins in the middle, plays over the borders of its pieces, and can be moved in.
+    func testFilmWithoutIndex() async throws {
+        let p = Playback.shared, asked = Date()
+        p.play(film("h264_noindex.mkv"), from: 200)
+        try await wait(60, "start") { (p.position ?? 0) > 202 }
+        print("FILM without index: at \(p.position ?? -1) after \(Date().timeIntervalSince(asked)) s, length \(p.player?.currentItem?.duration.seconds ?? -1)")
+        XCTAssertLessThan(p.position ?? 999, 215)
+        let from = Date(), at = p.position ?? 0
+        try await wait(60, "over two borders") { (p.position ?? 0) > at + 32 }
+        print("FILM without index: 32 s took \(Date().timeIntervalSince(from)) s")
+        XCTAssertLessThan(Date().timeIntervalSince(from), 45)
+        for to in [40.0, 281, 117, 8] {
+            let began = Date()
+            _ = await p.player?.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            try await wait(60, "jump to \(to)") { (p.position ?? 0) > to + 3 && (p.position ?? 0) < to + 16 }
+            print("FILM without index: jumped to \(to), at \(p.position ?? -1) after \(Date().timeIntervalSince(began)) s")
+        }
+        p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
+    }
+
     /// An .mp4 goes straight to Apple's player. On 2026-12-27 one took 33 s instead of 5 on a slow Mac: several in a row, and is the app itself stuck meanwhile?
     func testPlainFilmAgainAndAgain() async throws {
         for n in 1...5 {

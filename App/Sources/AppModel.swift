@@ -71,7 +71,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var sources: [Source]
     @Published private(set) var current: Source?
     @Published private(set) var shelves = Shelves.none
-    @Published private(set) var guide = Guide()
+    @Published private(set) var guide = Guide() { didSet { guideStamp += 1 } }
+    /// The whole guide is on its way: that can take a minute.
+    @Published private(set) var readingGuide = false
+    /// What channels the guide knows nothing about said when they were asked alone, by their id. For the guide's grid.
+    @Published private(set) var asked: [String: [Programme]] = [:] { didSet { guideStamp += 1 } }
+    private(set) var guideStamp = 0
     @Published private(set) var loading = false
     @Published private(set) var problem: String?
     @Published private(set) var history: History { didSet { if history != oldValue { Disk.write(history, historyFile) } } }
@@ -187,14 +192,14 @@ final class AppModel: ObservableObject {
     func select(_ s: Source) {
         current = s
         UserDefaults.standard.set(s.id.uuidString, forKey: "source")
-        shelves = .none; guide = Guide(); problem = nil; catalogue = Catalogue()
+        shelves = .none; guide = Guide(); problem = nil; catalogue = Catalogue(); asked = [:]
         run(s, force: false)
     }
-    func refresh() { if let s = current { run(s, force: true) } }
+    func refresh() { asked = [:]; if let s = current { run(s, force: true) } }
 
     private func run(_ s: Source, force: Bool) {
         work?.cancel()
-        loading = true
+        loading = true; readingGuide = false
         problem = nil
         work = Task {
             let file = catalogueFile(s), gfile = guideFile(s)
@@ -213,7 +218,11 @@ final class AppModel: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             loading = false
-            if force || guide.isEmpty || (Disk.age(gfile) ?? .infinity) > 12 * 3600 { await loadGuide(s) }
+            if force || guide.isEmpty || (Disk.age(gfile) ?? .infinity) > 12 * 3600 {
+                readingGuide = true
+                await loadGuide(s)
+                if !Task.isCancelled { readingGuide = false }
+            }
         }
     }
 
@@ -267,6 +276,27 @@ final class AppModel: ObservableObject {
         guide = got
         let file = guideFile(s)
         await Task.detached { Disk.write(got, file) }.value
+    }
+
+    private var toAsk: [Entry] = [], asking = 0
+    /// Two at a time, what is in sight now before what was passed.
+    func ask(_ e: Entry) {
+        guard asked[e.id] == nil, let s = current, login(s) != nil else { return }
+        toAsk.removeAll { $0.id == e.id }
+        toAsk.append(e)
+        askNext()
+    }
+    private func askNext() {
+        guard asking < 2, let e = toAsk.popLast() else { return }
+        guard asked[e.id] == nil else { return askNext() }
+        asking += 1
+        let from = current?.id
+        Task {
+            let l = await programmes(e)
+            asking -= 1
+            if current?.id == from { asked[e.id] = l } else { toAsk = [] }
+            askNext()
+        }
     }
 
     /// What is on this channel: from the guide, else asked for this channel alone.

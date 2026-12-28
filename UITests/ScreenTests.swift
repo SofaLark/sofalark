@@ -43,6 +43,33 @@ final class ScreenTests: XCTestCase {
         app.tap(); sleep(1); shot("34 before the list") // the button goes after 5 s, too quick for this test to press it
     }
 
+    /// The guide with all channels side by side: there with Pro, offered without.
+    func testGuide() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh"]; app.launch()
+        XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
+        XCTAssertTrue(app.buttons["Playlist link"].waitForExistence(timeout: 60)); app.buttons["Playlist link"].tap()
+        let link = app.textFields["Link to an M3U playlist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 60)); link.tap(); link.typeText("http://127.0.0.1:8099/guide.m3u")
+        app.buttons["Add source"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 60)); app.tabBars.buttons["Live"].tap()
+        XCTAssertTrue(app.buttons["Guide"].waitForExistence(timeout: 60)); sleep(3); shot("50 list"); app.buttons["Guide"].tap()
+        XCTAssertTrue(app.buttons["Restore purchase"].waitForExistence(timeout: 60)); shot("51 offer")
+        // with Pro, and nothing else chosen
+        app.terminate(); app.launchArguments = ["--pro"]; app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 60)); app.tabBars.buttons["Live"].tap()
+        let grid = app.collectionViews["guide grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout: 60)); sleep(5); shot("52 guide")
+        grid.swipeUp(); sleep(2); shot("53 down"); grid.swipeLeft(); sleep(2); shot("54 later"); grid.swipeLeft(); sleep(2); shot("55 later still")
+        app.buttons["Tomorrow"].firstMatch.tap(); sleep(2); shot("56 tomorrow"); app.buttons["Now"].firstMatch.tap(); sleep(2); shot("57 now")
+        let news = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'News at Noon, '")).firstMatch
+        XCTAssertTrue(news.waitForExistence(timeout: 60)); news.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Everything on'")).firstMatch.waitForExistence(timeout: 60)); sleep(1); shot("58 about")
+        app.swipeDown(velocity: .fast); sleep(2)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("59 wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
+        app.buttons["List"].tap(); sleep(2); shot("60 list again"); XCTAssertFalse(grid.exists)
+    }
+
     /// The free movies and episodes are used up.
     func testLimit() {
         let app = XCUIApplication()

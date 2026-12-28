@@ -27,8 +27,15 @@ class H(http.server.BaseHTTPRequestHandler):
             os.makedirs("shots", exist_ok=True)
             subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", "shots/" + os.path.basename(self.path) + ".png"])
             self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if self.path == "/guide.xml": # half an hour to two hours each, from an hour ago to the day after tomorrow
+            t0 = int(time.time()) // 3600 * 3600 - 3600; f = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t)); o = ["<?xml version='1.0'?><tv>"]
+            for c in range(1, 25):
+                t = t0; i = 0
+                while c != 4 and t < t0 + 50 * 3600:
+                    n = [1800, 5400, 3600, 7200][(i + c) % 4]; o.append(f'<programme start="{f(t)}" stop="{f(t + n)}" channel="ch{c}"><title>{["Morning in the Harbour", "News at Noon", "The Garden Hour", "Two Kitchens", "Evening Match"][(i * 2 + c) % 5]}</title><desc>Made up for the test.</desc></programme>'); t += n; i += 1
+            b = "".join(o + ["</tv>"]).encode(); self.send_response(200); self.send_header("Content-Type", "application/xml"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
-        if self.path in ("/shelves.m3u", "/free.m3u", "/cast.m3u"): p = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.path[1:])
+        if self.path in ("/shelves.m3u", "/free.m3u", "/cast.m3u", "/guide.m3u"): p = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.path[1:])
         if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
         size = os.path.getsize(p); a, b = 0, size - 1
         m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))

@@ -143,7 +143,10 @@ struct QuickGroups: View {
 
 struct LiveView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var pro: Pro
     @AppStorage("group.live") private var group = ""
+    /// "list" when that was chosen. Else the guide, as soon as there is Pro.
+    @AppStorage("view.live") private var view = ""
     @State private var guide: Entry?
 
     private var groups: [SofalarkCore.Group] { model.shelves.groups[.live] ?? [] }
@@ -152,11 +155,26 @@ struct LiveView: View {
         return groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
     }
 
+    private var grid: Bool { pro.owned && view != "list" }
+    private var listOrGuide: Binding<Bool> {
+        Binding(get: { grid }, set: { g in
+            view = g ? "" : "list"
+            if g, !pro.owned { model.offer = AppModel.Offer(reason: "The guide with all channels side by side comes with Pro.") }
+        })
+    }
+
     var body: some View {
         SwiftUI.Group {
             if groups.isEmpty {
                 if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else { ScrollView { EmptyPlace(title: "No live channels", text: model.problem ?? "This source has no live channels.") } }
+            } else if grid {
+                TimelineView(.everyMinute) { t in
+                    VStack(spacing: 0) {
+                        if !model.pinned(.live).isEmpty { QuickGroups(kind: .live, chosen: $group) }
+                        GuideGrid(channels: channels, now: t.date) { GroupPick(kind: .live, all: "All channels", chosen: $group) }
+                    }
+                }
             } else {
                 TimelineView(.periodic(from: .now, by: 60)) { t in
                     List {
@@ -181,6 +199,12 @@ struct LiveView: View {
             }
         }
         .navigationTitle("Live")
+        .navigationBarTitleDisplayMode(grid ? .inline : .automatic)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Show as", selection: listOrGuide) { Text("List").tag(false); Text("Guide").tag(true) }.pickerStyle(.segmented).frame(width: 180)
+            }
+        }
         .sheet(item: $guide) { DayGuide(entry: $0) }
     }
 }

@@ -109,6 +109,9 @@ final class Pro: ObservableObject {
             seat = seats.state
             owned = bought && seat == .active
         }
+        #if DEBUG
+        if CommandLine.arguments.contains("--pro") { owned = true } // for the pictures of the screens
+        #endif
         UserDefaults.standard.set(owned, forKey: "pro")
     }
 

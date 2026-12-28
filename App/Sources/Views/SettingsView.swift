@@ -212,7 +212,7 @@ struct ProOffer: View {
     private let parts: [(String, String, String)] = [
         ("film.fill", "Every movie and series", "Without Pro: \(FreeTitles.movies) movies and \(FreeTitles.episodes) episodes. Live channels are always free."),
         ("square.stack.3d.up.fill", "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
-        ("calendar", "The whole TV guide", "Everything on a channel for the next two days."),
+        ("calendar", "The whole TV guide", "All channels side by side, for the next two days."),
         ("pip.fill", "Small window", "Keep watching while you use other apps."),
         ("lock.fill", "Locked groups", "Hide what isn't for everyone behind a code."),
     ]
