@@ -1,5 +1,5 @@
-1798429485
-SofalarkTests/AppTests/testOtherServer
-SofalarkTests/AppTests/testOtherTV
+1798431525
 SofalarkUITests/ScreenTests/testGuide
-SofalarkUITests/ScreenTests/testCast
+SofalarkTests/AppTests/testLiveThroughThePhone
+SofalarkTests/AppTests/testSubtitles
+SofalarkTests/AppTests/testFreeTitles

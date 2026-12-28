@@ -22,17 +22,22 @@ struct GuideGrid<First: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 first
+                Button { only.toggle() } label: {
+                    Image(systemName: only ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title3)
+                        .foregroundStyle(only ? Color.lark : Color.white).frame(width: 44, height: 44).background(Color.panel, in: Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Only with a guide").accessibilityAddTraits(only ? .isSelected : [])
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         go("Now", nil)
                         if let t = at(0, 20), t > now { go("Tonight", t) }
                         go("Tomorrow", at(1, 8))
-                        Button { only.toggle() } label: { Chip(name: "Only with a guide", on: only) }.buttonStyle(.plain).accessibilityAddTraits(only ? .isSelected : [])
                     }
                     .padding(.trailing, 16)
                 }
             }
             .padding(.leading, 16).padding(.vertical, 6)
+            if only, !whole { Text("Only channels with a guide.").font(.footnote).foregroundStyle(Color.quiet).padding(.bottom, 6) }
             if whole { Text("Most channels in this group have no guide, so all of them show.").font(.footnote).foregroundStyle(Color.quiet).padding(.horizontal, 16).padding(.bottom, 6) }
             if channels.isEmpty, only, !all.isEmpty { Text("No channel here has a guide.").foregroundStyle(Color.quiet).padding(20) }
             GridBox(channels: channels, now: now, jump: jump, stamp: model.guideStamp, busy: model.loading || model.readingGuide, model: model) { chosen = Chosen(entry: $0, programme: $1) }
@@ -209,7 +214,7 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
             h.show(kind == GridLayout.corner ? dayName(from.addingTimeInterval(Double(first) * Size.half)) : clock(from.addingTimeInterval(Double(i.item) * Size.half)), strong: kind == GridLayout.corner)
         case let e as EmptyRow:
             let c = box.channels[i.section], model = box.model
-            e.show(box.busy ? "Getting the guide…" : "No channel information") { [weak self] in model.play(c, among: self?.box.channels ?? []) }
+            e.show(box.busy ? "Getting the guide…" : "No channel information", title: c.title.count > 14 ? c.title : nil) { [weak self] in model.play(c, among: self?.box.channels ?? []) }
             // Asked for alone, once somebody stays on it.
             if !box.busy, model.asked[c.id] == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak e] in if e?.window != nil { model.ask(c) } }
@@ -385,10 +390,15 @@ private final class EmptyRow: UICollectionReusableView {
         addSubview(button)
     }
     required init?(coder: NSCoder) { nil }
-    func show(_ t: String, tap: @escaping () -> Void) {
+    /// In sports groups the channel's name is the match that is on, and too long for the column of names.
+    func show(_ t: String, title: String?, tap: @escaping () -> Void) {
         self.tap = tap
         var c = UIButton.Configuration.plain()
-        c.attributedTitle = AttributedString(t, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor(Color.quiet)]))
+        let small = AttributedString(t, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor(Color.quiet)]))
+        if let n = title {
+            c.attributedTitle = AttributedString(n, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor.white]))
+            c.attributedSubtitle = small; c.titleAlignment = .leading
+        } else { c.attributedTitle = small }
         c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 6)
         button.configuration = c
     }
