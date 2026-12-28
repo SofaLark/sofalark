@@ -5,12 +5,17 @@ import UIKit
 /// Channels down, time across, as satellite receivers show it: the next two days of all channels, moved with a finger.
 struct GuideGrid<First: View>: View {
     @EnvironmentObject var model: AppModel
-    let channels: [Entry]
+    let all: [Entry]
+    let group: String
     let now: Date
     /// Stands before the buttons that jump to a time.
     @ViewBuilder var first: First
     @State private var jump = GridBox.Jump()
     @State private var chosen: Chosen?
+    /// Only channels with a guide. A group where most have none, sports say, is shown whole all the same: it would be nearly empty.
+    @AppStorage("guide.only") private var only = false
+    @State private var channels: [Entry] = []
+    @State private var whole = false
     struct Chosen: Identifiable { let id = UUID(); let entry: Entry; let programme: Programme }
 
     var body: some View {
@@ -22,16 +27,29 @@ struct GuideGrid<First: View>: View {
                         go("Now", nil)
                         if let t = at(0, 20), t > now { go("Tonight", t) }
                         go("Tomorrow", at(1, 8))
+                        Button { only.toggle() } label: { Chip(name: "Only with a guide", on: only) }.buttonStyle(.plain).accessibilityAddTraits(only ? .isSelected : [])
                     }
                     .padding(.trailing, 16)
                 }
             }
             .padding(.leading, 16).padding(.vertical, 6)
+            if whole { Text("Most channels in this group have no guide, so all of them show.").font(.footnote).foregroundStyle(Color.quiet).padding(.horizontal, 16).padding(.bottom, 6) }
+            if channels.isEmpty, only, !all.isEmpty { Text("No channel here has a guide.").foregroundStyle(Color.quiet).padding(20) }
             GridBox(channels: channels, now: now, jump: jump, stamp: model.guideStamp, busy: model.loading || model.readingGuide, model: model) { chosen = Chosen(entry: $0, programme: $1) }
         }
+        .task(id: Wanted(only: only, guide: only ? model.guide.programmes.count : 0, all: all)) { await sift() }
         .sheet(item: $chosen) { AboutProgramme(entry: $0.entry, programme: $0.programme) }
     }
 
+    private struct Wanted: Equatable { let only: Bool, guide: Int, all: [Entry] }
+    private func sift() async {
+        let l = all, g = model.guide, told = Set(model.asked.filter { !$0.value.isEmpty }.keys)
+        guard only, !g.isEmpty else { channels = l; whole = false; return }
+        let some = await Task.detached(operation: { l.filter { told.contains($0.id) || !g.list($0).isEmpty } }).value
+        guard !Task.isCancelled else { return }
+        whole = !group.isEmpty && some.count * 2 < l.count
+        channels = whole ? l : some
+    }
     private func at(_ days: Int, _ hour: Int) -> Date? {
         let c = Calendar.current
         return c.date(byAdding: .day, value: days, to: now).flatMap { c.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
@@ -143,7 +161,7 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
     }
 
     func update(_ b: GridBox, _ v: UICollectionView) {
-        let old = box, before = from, same = b.stamp == old.stamp && b.busy == old.busy && b.channels.count == ids.count && b.channels.map(\.id) == ids
+        let old = box, before = from, same = b.stamp == old.stamp && b.busy == old.busy && b.channels == box.channels
         if same, b.now == old.now { box = b } else {
             take(b)
             // The clock went on by half an hour: whoever looks at a later time keeps looking at it.
@@ -163,8 +181,8 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
     func list(_ row: Int) -> [Programme] {
         let e = box.channels[row]
         if let l = lists[e.id] { return l }
-        let own = box.model.guide.list(e), end = from.addingTimeInterval(Size.all)
-        let l = (own.isEmpty ? box.model.asked[e.id] ?? [] : own).filter { $0.end > from && $0.start < end }
+        let own = box.model.listed(e), end = from.addingTimeInterval(Size.all)
+        let l = own.filter { $0.end > from && $0.start < end }
         lists[e.id] = l
         return l
     }
@@ -182,13 +200,16 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
     func collectionView(_ v: UICollectionView, viewForSupplementaryElementOfKind kind: String, at i: IndexPath) -> UICollectionReusableView {
         let w = v.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "v", for: i)
         switch w {
-        case let n as NameView: n.show(box.channels[i.section], box.model)
+        case let n as NameView: n.show(box.channels[i.section], box.channels, box.model)
+            // What the guide file ends too early for is asked for alone as well.
+            let e = box.channels[i.section], m = box.model
+            if !box.busy, m.asked[e.id] == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak n] in if n?.window != nil { m.ask(e) } } }
         case let h as HourView:
             let first = Int(max(0, v.contentOffset.x) / Size.x(Size.half))
             h.show(kind == GridLayout.corner ? dayName(from.addingTimeInterval(Double(first) * Size.half)) : clock(from.addingTimeInterval(Double(i.item) * Size.half)), strong: kind == GridLayout.corner)
         case let e as EmptyRow:
             let c = box.channels[i.section], model = box.model
-            e.show(box.busy ? "Getting the guide…" : "No channel information") { model.play(c) }
+            e.show(box.busy ? "Getting the guide…" : "No channel information") { [weak self] in model.play(c, among: self?.box.channels ?? []) }
             // Asked for alone, once somebody stays on it.
             if !box.busy, model.asked[c.id] == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak e] in if e?.window != nil { model.ask(c) } }
@@ -304,9 +325,9 @@ private final class ProgrammeCell: UICollectionViewCell {
 
 private struct NameBox: View {
     @EnvironmentObject var model: AppModel
-    let entry: Entry
+    let entry: Entry, among: [Entry]
     var body: some View {
-        Button { model.play(entry) } label: {
+        Button { model.play(entry, among: among) } label: {
             VStack(spacing: 3) {
                 Picture(address: entry.art, size: 52, fill: false, fallback: entry.number.map(String.init) ?? String(entry.title.prefix(2))).frame(width: 52, height: 32)
                     .overlay(alignment: .topTrailing) { if model.isFavourite(entry) { Image(systemName: "heart.fill").font(.system(size: 10)).foregroundStyle(Color.lark).offset(x: 10) } }
@@ -324,8 +345,8 @@ private struct NameBox: View {
 }
 private final class NameView: UICollectionReusableView {
     private var inner: (UIView & UIContentView)?
-    func show(_ e: Entry, _ model: AppModel) {
-        let c = UIHostingConfiguration { NameBox(entry: e).id(e.id).environmentObject(model) }.margins(.all, 0)
+    func show(_ e: Entry, _ among: [Entry], _ model: AppModel) {
+        let c = UIHostingConfiguration { NameBox(entry: e, among: among).id(e.id).environmentObject(model) }.margins(.all, 0)
         if let i = inner { i.configuration = c; return }
         let i = c.makeContentView()
         i.frame = bounds; i.autoresizingMask = [.flexibleWidth, .flexibleHeight]

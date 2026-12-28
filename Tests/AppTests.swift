@@ -52,6 +52,39 @@ final class AppTests: XCTestCase {
         p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
     }
 
+    /// The first server is down, or stops in the middle: the same goes on at the other one.
+    func testOtherServer() async throws {
+        let p = Playback.shared
+        var works: [String] = []
+        p.onWorks = { works.append($0.url.path) }
+        for (bad, name) in [("gone", "plain.mp4"), ("gone", "h264_ac3.mkv"), ("stall", "plain.mp4")] {
+            var f = film(name); f.other = f.url; f.url = URL(string: "http://127.0.0.1:8099/\(bad)/\(name)")!
+            let asked = Date()
+            p.play(f, from: 20)
+            try await wait(75, "\(bad) \(name)") { (p.position ?? 0) > 22 && works.last == "/" + name }
+            print("FILM other server: \(bad) \(name) at \(p.position ?? -1) after \(Date().timeIntervalSince(asked)) s")
+            XCTAssertLessThan(p.position ?? 999, 55)
+            p.stop(); works = []; try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        p.onWorks = nil
+    }
+
+    /// A TV without AirPlay (Tests/tv.py): found, begins where the viewer was, moves, pauses, goes on to the next episode.
+    func testOtherTV() async throws {
+        let t = TVs.shared
+        t.search(); try await wait(30, "search") { !t.searching }
+        let tv = try XCTUnwrap(t.found.first { $0.name == "Living room TV" }, "\(t.found)")
+        t.play(film("h264_aac.mkv"), on: tv, from: 100, length: 300, then: [film("plain.mp4")])
+        try await wait(60, "begins at 100") { !t.busy && t.seconds > 100 && t.seconds < 130 }
+        print("FILM TV at \(t.seconds) of \(t.length), \(t.note ?? "")"); XCTAssertNil(t.note)
+        t.seek(200); try await wait(30, "moves") { t.note == nil && t.seconds >= 200 && t.seconds < 230 }
+        t.toggle(); try await wait(10, "pauses") { t.paused }; t.toggle(); try await wait(10, "goes on") { !t.paused }
+        t.next(); try await wait(30, "next") { !t.busy && t.item?.title == "plain.mp4" && t.queue.isEmpty }
+        t.stop(); XCTAssertNil(t.tv)
+        var no = film("x.mp4"); no.url = URL(string: "http://127.0.0.1:8099/gone/x.mp4")!
+        t.play(no, on: tv, from: 0); try await wait(30, "says no") { t.tv == nil && t.note != nil }; print("FILM TV: \(t.note ?? "")"); t.note = nil
+    }
+
     /// An .mp4 goes straight to Apple's player. On 2026-12-27 one took 33 s instead of 5 on a slow Mac: several in a row, and is the app itself stuck meanwhile?
     func testPlainFilmAgainAndAgain() async throws {
         for n in 1...5 {

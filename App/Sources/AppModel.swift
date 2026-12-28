@@ -14,9 +14,10 @@ struct Shelves: Sendable {
     let search: Search
     let empty: Bool
 
-    static let none = Shelves(Catalogue(), hidden: [])
-    init(_ c: Catalogue, hidden: Set<String>) {
-        let seen = hidden.isEmpty ? c.entries : c.entries.filter { !hidden.contains($0.group) }
+    static let none = Shelves(Catalogue(), locked: [], hidden: [])
+    init(_ c: Catalogue, locked: Set<String>, hidden: Set<String>) {
+        let open = locked.isEmpty ? c.entries : c.entries.filter { !locked.contains($0.group) }
+        let seen = hidden.isEmpty ? open : open.filter { !hidden.contains($0.group) }
         var by: [String: [Entry]] = [:]
         for e in seen { by[e.group, default: []].append(e) }
         var made: [Kind: [SofalarkCore.Group]] = [:], within: [String: [SofalarkCore.Group]] = [:]
@@ -29,7 +30,8 @@ struct Shelves: Sendable {
         inside = within
         byGroup = by
         groups = Dictionary(grouping: c.groups.filter { by[$0.id] != nil }, by: \.kind)
-        byID = Dictionary(seen.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Also what is in hidden groups: a favourite is a choice of its own. Not what is locked.
+        byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var n: [Kind: [Entry]] = [:]
         for k in [Kind.movie, .series] {
             n[k] = Array(seen.lazy.filter { $0.kind == k && $0.added != nil }.sorted { $0.added! > $1.added! }.prefix(20))
@@ -96,6 +98,10 @@ final class AppModel: ObservableObject {
 
     private var catalogue = Catalogue()
     private var work: Task<Void, Never>?
+    /// The server that answered last, by source, for those that have two. Until the app is closed: then the first one gets another chance.
+    private var turned: [UUID: String] = [:]
+    /// When a group's channels were asked for alone.
+    private var renewed: [String: Date] = [:]
     private let sourcesFile = Disk.support.appendingPathComponent("sources.json")
     private let historyFile = Disk.support.appendingPathComponent("history.json")
 
@@ -114,7 +120,15 @@ final class AppModel: ObservableObject {
                 if !self.hasPro, !self.isDemo(p.source) { self.free.watched(p.entry, p.episode, at: at, of: length) }
             }
         }
+        Playback.shared.onWorks = { [weak self] p in
+            MainActor.assumeIsolated {
+                guard let self = self, let s = self.sources.first(where: { $0.id == p.source }), let b = s.backup, case .login(let server, _) = s.place else { return }
+                self.turned[s.id] = p.url.absoluteString.hasPrefix(b + "/") && !p.url.absoluteString.hasPrefix(server + "/") ? b : server
+            }
+        }
         Playback.shared.allows = { [weak self] p in MainActor.assumeIsolated { self?.mayWatch(p.entry, p.episode, source: p.source) ?? true } }
+        Playback.shared.tune = { [weak self] e in MainActor.assumeIsolated { self?.tuned(e) } }
+        Playback.shared.before = { [weak self] e in MainActor.assumeIsolated { self?.before(e) } }
         Playback.shared.onRefused = { [weak self] p in
             // once the player has gone from the screen
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self?.refuse(p.entry) } }
@@ -168,8 +182,13 @@ final class AppModel: ObservableObject {
 
     func login(_ s: Source) -> Login? {
         guard case .login(let server, let user) = s.place else { return nil }
-        return Login(server: server, user: user, password: Keychain.get(s.id.uuidString) ?? "", fetcher: WebFetcher())
+        let second = s.backup != nil && turned[s.id] == s.backup, id = s.id
+        return Login(server: second ? s.backup! : server, user: user, password: Keychain.get(s.id.uuidString) ?? "", fetcher: WebFetcher(), backup: second ? server : s.backup) { on in
+            Task { @MainActor [weak self] in self?.turned[id] = on }
+        }
     }
+    /// A second address for the same account.
+    func setBackup(_ s: Source, _ address: String?) { turned[s.id] = nil; change(s) { $0.backup = address } }
 
     private func playlist(_ s: Source) async throws -> Catalogue {
         let d: Data
@@ -260,28 +279,31 @@ final class AppModel: ObservableObject {
     private func reshelve() async {
         let c = catalogue, id = current?.id
         let hidden = unlocked || id == nil ? [] : Set(c.groups.map(\.id).filter { history.isLocked(id!, group: $0) })
-        let s = await Task.detached(priority: .userInitiated) { Shelves(c, hidden: hidden) }.value
+        let gone = id == nil ? [] : Set(c.groups.map(\.id).filter { history.isHidden(id!, $0) })
+        let s = await Task.detached(priority: .userInitiated) { Shelves(c, locked: hidden, hidden: gone) }.value
         if current?.id == id { shelves = s }
     }
 
     private func loadGuide(_ s: Source) async {
         guard let a = s.guide ?? login(s)?.guide.absoluteString ?? catalogue.guide, let u = URL(string: a) else { return }
-        guard let f = try? await WebFetcher.download(u) else { return }
+        var got = try? await WebFetcher.download(u)
+        if got == nil, s.guide == nil, !Task.isCancelled, let more = login(s)?.other(u) { got = try? await WebFetcher.download(more) }
+        guard let f = got else { return }
         let now = Date(), scratch = FileManager.default.temporaryDirectory
-        let g = await Task.detached(priority: .utility) { () -> Guide? in
+        let read = await Task.detached(priority: .utility) { () -> Guide? in
             defer { try? FileManager.default.removeItem(at: f) }
             return try? Guide.read(file: f, from: now.addingTimeInterval(-2 * 3600), to: now.addingTimeInterval(48 * 3600), scratch: scratch)
         }.value
-        guard let got = g, !Task.isCancelled, current?.id == s.id else { return }
-        guide = got
+        guard let new = read, !Task.isCancelled, current?.id == s.id else { return }
+        guide = new
         let file = guideFile(s)
-        await Task.detached { Disk.write(got, file) }.value
+        await Task.detached { Disk.write(new, file) }.value
     }
 
     private var toAsk: [Entry] = [], asking = 0
     /// Two at a time, what is in sight now before what was passed.
     func ask(_ e: Entry) {
-        guard asked[e.id] == nil, let s = current, login(s) != nil else { return }
+        guard asked[e.id] == nil, let s = current, login(s) != nil, !reaches(guide.list(e)) else { return }
         toAsk.removeAll { $0.id == e.id }
         toAsk.append(e)
         askNext()
@@ -301,10 +323,34 @@ final class AppModel: ObservableObject {
 
     /// What is on this channel: from the guide, else asked for this channel alone.
     func programmes(_ e: Entry) async -> [Programme] {
-        let have = guide.list(e)
-        if !have.isEmpty { return have }
-        guard let s = current, let l = login(s) else { return [] }
-        return (try? await l.shortGuide(e)) ?? []
+        let have = listed(e)
+        if reaches(have) { return have }
+        guard let s = current, let l = login(s) else { return have }
+        return Guide.longer(have, (try? await l.wholeGuide(e)) ?? [])
+    }
+    /// As much of it as is here.
+    func listed(_ e: Entry) -> [Programme] { Guide.longer(guide.list(e), asked[e.id] ?? []) }
+    /// Some services' guide file ends after a few hours, while they know more when asked for one channel.
+    private func reaches(_ l: [Programme]) -> Bool { (l.last?.end ?? .distantPast) > Date().addingTimeInterval(10 * 3600) }
+
+    /// In groups without a guide, sports mostly, a channel's name is the match that is on. While such a group is on the screen its names
+    /// are asked for again every ten minutes. What plays goes on.
+    func renew(_ group: String) async {
+        guard !loading, group.hasPrefix("live:"), group != "live:other", !(guide.isEmpty && readingGuide), let s = current, let l = login(s), let list = shelves.byGroup[group] else { return }
+        let key = s.id.uuidString + group, file = catalogueFile(s), age = Disk.age(file) ?? .infinity
+        guard Date().timeIntervalSince(renewed[key] ?? .distantPast) > 600, age > 600 else { return }
+        let g = guide
+        guard await Task.detached(operation: { list.filter { !g.list($0).isEmpty }.count * 2 < list.count }).value else { return }
+        renewed[key] = Date()
+        guard let fresh = try? await l.channels(group), !fresh.isEmpty, current?.id == s.id, !loading,
+              let i = catalogue.entries.firstIndex(where: { $0.group == group }), catalogue.entries.filter({ $0.group == group }) != fresh else { return }
+        var new = catalogue
+        new.entries = Array(new.entries[..<i]) + fresh + new.entries[i...].filter { $0.group != group }
+        await show(new)
+        var keep = new
+        if case .login = s.place { keep.guide = nil } // holds the password
+        let kept = keep, then = Date().addingTimeInterval(-age)
+        await Task.detached { Disk.write(kept, file); try? FileManager.default.setAttributes([.modificationDate: then], ofItemAtPath: file.path) }.value // the rest is as old as it was
     }
 
     func details(_ e: Entry) async -> Details {
@@ -340,18 +386,23 @@ final class AppModel: ObservableObject {
 
     func playable(_ e: Entry, _ ep: Episode? = nil, source: Source? = nil) -> Playable? {
         guard let s = source ?? current else { return nil }
-        var url: URL?
-        if let l = login(s) { url = ep.map { l.address($0) } ?? l.address(e) }
+        var url: URL?, other: URL?
+        if let l = login(s) { url = ep.map { l.address($0) } ?? l.address(e); other = l.other(url) }
         else if let a = ep?.address ?? e.address { url = e.kind == .live ? Playlist.liveAddress(a) : URL(string: a) }
         guard let u = url else { return nil }
-        return Playable(url: u, title: e.title, subtitle: ep.map { "Season \($0.season), episode \($0.number): \($0.title)" } ?? "", source: s.id, entry: e, episode: ep)
+        return Playable(url: u, title: e.title, subtitle: ep.map { "Season \($0.season), episode \($0.number): \($0.title)" } ?? "", source: s.id, entry: e, episode: ep, other: other)
     }
 
-    func play(_ e: Entry, fromStart: Bool = false) {
+    /// `among`: the list a channel was chosen from, to go on to the next one in the player.
+    func play(_ e: Entry, fromStart: Bool = false, among: [Entry] = []) {
         guard let s = current, let p = playable(e) else { return }
-        if e.kind == .live { history.tunedIn(s.id, e) }
+        if e.kind == .live { history.tunedIn(s.id, e); Playback.shared.channels = among }
         start(p, from: fromStart ? 0 : history.place(s.id, e.id))
     }
+    /// For the player's own next, previous and last channel.
+    func tuned(_ e: Entry) -> Playable? { if let s = current { history.tunedIn(s.id, e) }; return playable(e) }
+    /// The channel before this one, to go back to.
+    func before(_ e: Entry) -> Entry? { recentChannels.first { $0.id != e.id } }
     func play(_ e: Entry, _ ep: Episode, _ d: Details, fromStart: Bool = false) {
         guard let s = current, let p = playable(e, ep) else { return }
         start(p, from: fromStart ? 0 : history.place(s.id, ep.id), then: d.after(ep).compactMap { playable(e, $0) })
@@ -391,6 +442,12 @@ final class AppModel: ObservableObject {
     }
 
     var allGroups: [SofalarkCore.Group] { catalogue.groups }
+    /// Without the locked ones, unless the code was typed in.
+    var openGroups: [SofalarkCore.Group] { guard let s = current else { return [] }; return catalogue.groups.filter { unlocked || !history.isLocked(s.id, group: $0.id) } }
+    func isHidden(_ g: SofalarkCore.Group) -> Bool { current.map { history.isHidden($0.id, g.id) } ?? false }
+    /// Shows after `sortAgain`.
+    func hide(_ l: [SofalarkCore.Group], _ on: Bool) { if let s = current { history.hide(s.id, l.map(\.id), on) } }
+    func sortAgain() { Task { await reshelve() } }
     func isLocked(_ g: SofalarkCore.Group) -> Bool { current.map { history.isLocked($0.id, group: g.id) } ?? false }
     func toggleLock(_ g: SofalarkCore.Group) { if let s = current { history.toggleLock(s.id, g); Task { await reshelve() } } }
     var hasLocks: Bool { !history.locked.isEmpty }

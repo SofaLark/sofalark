@@ -5,12 +5,15 @@ public protocol Fetcher: Sendable {
     func data(_ url: URL) async throws -> Data
 }
 
-/// A media service with a username and password (Xtream Codes compatible servers).
+/// A media service with a username and password (Xtream Codes compatible servers). When `server` doesn't answer, `backup` is asked
+/// the same, and `turned` is told if that worked.
 public struct Login: Sendable {
     public let server: String
     public let user: String
     public let password: String
     let fetcher: Fetcher
+    public let backup: String?
+    let turned: @Sendable (String) -> Void
 
     public struct Account: Equatable, Sendable {
         public var ends: Date?
@@ -18,12 +21,14 @@ public struct Login: Sendable {
         public var trial = false
     }
 
-    public init?(server: String, user: String, password: String, fetcher: Fetcher) {
+    public init?(server: String, user: String, password: String, fetcher: Fetcher, backup: String? = nil, turned: @escaping @Sendable (String) -> Void = { _ in }) {
         guard let base = Self.base(server) else { return nil }
         self.server = base
         self.user = user.trimmingCharacters(in: .whitespacesAndNewlines)
         self.password = password.trimmingCharacters(in: .whitespacesAndNewlines)
         self.fetcher = fetcher
+        self.backup = backup.flatMap(Self.base)
+        self.turned = turned
     }
 
     /// What people type or paste ("example.com:8080/", "http://example.com/get.php?username=…") as the server's plain address.
@@ -77,10 +82,24 @@ public struct Login: Sendable {
         URL(string: "\(server)/\(kind)/\(escaped(user))/\(escaped(password))/\(escaped(id)).\(escaped(ending))")
     }
 
+    /// The same at the backup server.
+    public func other(_ u: URL?) -> URL? {
+        guard let b = backup, let a = u?.absoluteString, a.hasPrefix(server) else { return nil }
+        return URL(string: b + a.dropFirst(server.count))
+    }
+
     // MARK: questions
 
     public func check(now: Date = Date()) async throws -> Account {
-        guard let o = try await json(api(nil)) as? [String: Any], let info = o["user_info"] as? [String: Any] else { throw SourceError.notAService }
+        func ask(_ u: URL) async throws -> [String: Any] {
+            guard let o = try await json(u) as? [String: Any], let i = o["user_info"] as? [String: Any] else { throw SourceError.notAService }
+            return i
+        }
+        let info: [String: Any]
+        do { info = try await ask(api(nil)) } catch SourceError.notAService { // "We'll be back soon"
+            guard let u = other(api(nil)), let i = try? await ask(u) else { throw SourceError.notAService }
+            info = i; turned(backup!)
+        }
         guard Json.int(info["auth"]) != 0 else { throw SourceError.wrongLogin }
         let ends = Json.double(info["exp_date"]).map { Date(timeIntervalSince1970: $0) }
         if let e = ends, e < now { throw SourceError.expired(e) }
@@ -113,6 +132,15 @@ public struct Login: Sendable {
         }
         if kind == .live { entries.sort { ($0.number ?? .max) < ($1.number ?? .max) } }
         return (stray ? groups + [Group(id: "\(kind.rawValue):other", name: "Other", kind: kind)] : groups, entries)
+    }
+
+    /// The channels of one group as they are called now. In sports groups the name is the match that is on.
+    public func channels(_ group: String) async throws -> [Entry] {
+        var seen = Set<String>()
+        return Json.list(try await json(api("get_live_streams", [("category_id", String(group.drop { $0 != ":" }.dropFirst()))]))).compactMap { o -> Entry? in
+            guard var e = entry(o, .live), seen.insert(e.id).inserted else { return nil }
+            e.group = group; return e
+        }.sorted { ($0.number ?? .max) < ($1.number ?? .max) }
     }
 
     private func entry(_ o: [String: Any], _ kind: Kind) -> Entry? {
@@ -172,7 +200,15 @@ public struct Login: Sendable {
 
     /// The next few programmes of one channel, when the whole guide is not there (yet).
     public func shortGuide(_ e: Entry, count: Int = 6) async throws -> [Programme] {
-        let o = try await json(api("get_short_epg", [("stream_id", String(e.id.dropFirst(2))), ("limit", String(count))])) as? [String: Any]
+        try await programmes(api("get_short_epg", [("stream_id", String(e.id.dropFirst(2))), ("limit", String(count))]))
+    }
+    /// Everything the service knows of one channel. Some only answer the short question.
+    public func wholeGuide(_ e: Entry) async throws -> [Programme] {
+        let l = (try? await programmes(api("get_simple_data_table", [("stream_id", String(e.id.dropFirst(2)))]))) ?? []
+        return l.isEmpty ? try await shortGuide(e, count: 20) : l
+    }
+    private func programmes(_ u: URL) async throws -> [Programme] {
+        let o = try await json(u) as? [String: Any]
         return Json.list(o?["epg_listings"]).compactMap { x in
             guard let a = Json.double(x["start_timestamp"]), let b = Json.double(x["stop_timestamp"]), b > a, let t = Json.base64(x["title"]) else { return nil }
             return Programme(title: t, text: Json.base64(x["description"]), start: Date(timeIntervalSince1970: a), end: Date(timeIntervalSince1970: b))
@@ -180,7 +216,13 @@ public struct Login: Sendable {
     }
 
     private func json(_ url: URL) async throws -> Any {
-        let d = try await fetcher.data(url)
+        let d: Data
+        do { d = try await fetcher.data(url) } catch {
+            // Not for a wrong password: the other server has the same accounts.
+            switch error as? SourceError { case .offline, .server: break; default: throw error }
+            guard let u = other(url), let more = try? await fetcher.data(u) else { throw error }
+            d = more; turned(backup!)
+        }
         guard let o = try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]) else { throw SourceError.notAService }
         return o
     }

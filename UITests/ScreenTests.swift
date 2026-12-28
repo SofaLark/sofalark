@@ -62,16 +62,26 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(grid.waitForExistence(timeout: 60)); sleep(5); shot("52 guide")
         grid.swipeUp(); sleep(2); shot("53 down"); grid.swipeLeft(); sleep(2); shot("54 later"); grid.swipeLeft(); sleep(2); shot("55 later still")
         app.buttons["Tomorrow"].firstMatch.tap(); sleep(2); shot("56 tomorrow"); app.buttons["Now"].firstMatch.tap(); sleep(2); shot("57 now")
-        let news = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'News at Noon, '")).firstMatch
-        XCTAssertTrue(news.waitForExistence(timeout: 60)); news.tap()
+        // one that is in sight, not half behind the hours at the top
+        let show = grid.cells.allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > grid.frame.minY + 60 && $0.frame.maxY < grid.frame.maxY }
+        XCTAssertNotNil(show); show?.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Everything on'")).firstMatch.waitForExistence(timeout: 60)); sleep(1); shot("58 about")
         app.swipeDown(velocity: .fast); sleep(2)
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("59 wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
+        app.buttons["Only with a guide"].tap(); sleep(3); shot("59b only with a guide"); app.buttons["Only with a guide"].tap(); sleep(2)
         app.buttons["List"].tap(); sleep(2); shot("60 list again"); XCTAssertFalse(grid.exists)
+        let channel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sofa Sports'")).firstMatch
+        XCTAssertTrue(channel.waitForExistence(timeout: 60)); channel.tap()
+        let next = app.buttons["Next channel"]
+        XCTAssertTrue(next.waitForExistence(timeout: 60)); sleep(8); app.tap(); sleep(1); shot("60b player"); if !next.isHittable { app.tap(); sleep(1) }; next.tap(); sleep(8); app.tap(); sleep(1); shot("60c next channel")
+        XCTAssertTrue(app.buttons["Last channel"].exists); XCTAssertTrue(app.buttons["TVs without AirPlay"].exists)
+        let close = app.buttons["Close"].firstMatch
+        if close.waitForExistence(timeout: 10) { close.tap() } else { app.swipeDown(velocity: .fast) }; sleep(2)
         XCTAssertTrue(app.buttons["Refresh the list"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Refresh the list"].firstMatch.tap(); shot("61 refreshing")
         XCTAssertTrue(app.buttons["Refresh the list"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
         let buffer = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Buffer size'")).firstMatch
         XCTAssertTrue(buffer.waitForExistence(timeout: 60)); shot("62 settings"); buffer.tap(); sleep(1); shot("63 buffer"); app.buttons["Large"].firstMatch.tap(); sleep(1); shot("64 large")
+        app.buttons["Show or hide groups"].firstMatch.tap(); sleep(2); shot("65 groups")
     }
 
     /// The free movies and episodes are used up.

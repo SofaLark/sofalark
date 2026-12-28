@@ -249,7 +249,7 @@ final class MkvStream {
             let f = mkv_open({ ctx, off, buf, len in
                 guard let ctx = ctx, let buf = buf else { return -1 }
                 return Unmanaged<HttpSource>.fromOpaque(ctx).takeUnretainedValue().read(off, buf, len)
-            }, ctx, &err, err.count)
+            }, ctx, Sound.chosen.codes, &err, err.count)
             self.source.openingDone()
             var problem: Problem?
             if let f = f {

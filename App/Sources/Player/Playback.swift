@@ -4,13 +4,15 @@ import SofalarkCore
 import SwiftUI
 
 /// One thing to play, with what follows it.
-struct Playable: Equatable {
+struct Playable: Equatable, Sendable {
     var url: URL
     var title: String
     var subtitle = ""
     var source: UUID
     var entry: Entry
     var episode: Episode?
+    /// The same at the source's other server, when it has one.
+    var other: URL?
     var live: Bool { entry.kind == .live }
     var ending: String { live ? "" : url.pathExtension.lowercased() }
 }
@@ -29,6 +31,12 @@ final class Playback: NSObject, ObservableObject {
     /// Whether the next episode may start by itself, and what to do when it may not.
     var allows: (Playable) -> Bool = { _ in true }
     var onRefused: ((Playable) -> Void)?
+    /// It plays, from this address: the server there is the one that works.
+    var onWorks: ((Playable) -> Void)?
+    /// The list a live channel was chosen from, for the next one. `tune` makes one ready, `before` is the channel that was on before.
+    var channels: [Entry] = []
+    var tune: ((Entry) -> Playable?)?
+    var before: ((Entry) -> Entry?)?
     var smallWindow = false // picture in picture, Pro
 
     private(set) var player: AVPlayer?
@@ -44,6 +52,10 @@ final class Playback: NSObject, ObservableObject {
     private var liveToTV = false
     private var refusals: [String] = []
     private var liveTries = 0
+    private var from = 0.0
+    /// The other server was tried for this one already. It gets another chance after a minute of playing.
+    private var moved = false
+    private var standstill: DispatchWorkItem?
     private var inWindow = false
     private var watch: NSKeyValueObservation?
     private var watches: [NSKeyValueObservation] = []
@@ -54,6 +66,10 @@ final class Playback: NSObject, ObservableObject {
 
     func play(_ p: Playable, from seconds: Double = 0, then queue: [Playable] = []) {
         guard controller == nil || inWindow else { return }
+        if MainActor.assumeIsolated({ // the TV goes on with what is chosen next
+            guard let t = TVs.shared.tv else { return false }
+            TVs.shared.play(p, on: t, from: seconds, then: queue); return true
+        }) { return }
         report()
         if inWindow { inWindow = false; controller?.player = nil; controller = nil }
         self.queue = queue
@@ -80,7 +96,7 @@ final class Playback: NSObject, ObservableObject {
         ]
         watches = [
             p.observe(\.isExternalPlaybackActive) { [weak self] _, _ in DispatchQueue.main.async { self?.tvChanged() } },
-            p.observe(\.timeControlStatus) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshBar() } },
+            p.observe(\.timeControlStatus) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshBar(); self?.lookAtServer() } },
         ]
     }
 
@@ -131,6 +147,7 @@ final class Playback: NSObject, ObservableObject {
     func stop() {
         report()
         inBar = nil; inWindow = false
+        standstill?.cancel(); standstill = nil
         watch = nil; watches = []
         if let o = endObserver { NotificationCenter.default.removeObserver(o) }
         endObserver = nil
@@ -175,8 +192,9 @@ final class Playback: NSObject, ObservableObject {
 
     // MARK: opening
 
-    private func open(_ p: Playable, from seconds: Double) {
-        item = p
+    private func open(_ p: Playable, from seconds: Double, moved: Bool = false) {
+        item = p; from = seconds; self.moved = moved
+        controller?.tools(live: p.live, channels: p.live && channels.count > 1 && channels.contains { $0.id == p.entry.id }, last: p.live && before?(p.entry) != nil, next: !queue.isEmpty)
         controller?.showLoading(p.title)
         if let m = mkv { MkvHub.shared.remove(m); mkv = nil }
         FilmServer.shared.live = nil
@@ -186,7 +204,7 @@ final class Playback: NSObject, ObservableObject {
             mkv = m
             m.open { [weak self] problem in
                 guard let self = self, self.mkv === m else { return }
-                if let why = problem { self.fail(why.message); return }
+                if let why = problem { if !self.move() { self.fail(why.message) }; return }
                 MkvHub.shared.add(m)
                 self.startMkv(m, p, from: seconds)
             }
@@ -353,11 +371,13 @@ final class Playback: NSObject, ObservableObject {
                         self.start(Self.make(url, p.entry.agent ?? Self.agent), p, from: at.isFinite ? at : seconds)
                         return
                     }
+                    if !p.live || self.way == .here, self.move(at: ready ? i.currentTime().seconds : nil) { return }
                     if p.live, self.liveFailed(p, Self.reason(i)) { return }
                     self.fail((p.live ? "This channel isn't playing right now." : "This video couldn't be played.") + "\n\n" + Self.reason(i))
                 } else if i.status == .readyToPlay, !ready {
                     ready = true
                     self.offerSubtitles(i)
+                    Task { await Sound.chosen.choose(in: i) }
                     if p.live { Buffer.chosen.stayBehind(i) }
                     if seconds > 1, abs(i.currentTime().seconds - seconds) > 12 {
                         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { _ in player.play() }
@@ -378,6 +398,62 @@ final class Playback: NSObject, ObservableObject {
         let m = AVMutableMetadataItem()
         m.identifier = id; m.value = s as NSString; m.extendedLanguageTag = "und"
         return m
+    }
+
+    // MARK: the source's other server
+
+    /// Goes on from the same place at the other server. False: there is none, or it was tried.
+    private func move(at seconds: Double? = nil) -> Bool {
+        guard !moved, var p = item, let o = p.other, player != nil else { return false }
+        NSLog("Sofalark: to the other server")
+        p.other = p.url; p.url = o
+        if inBar != nil { inBar = p }
+        let at = seconds.flatMap { $0.isFinite ? $0 : nil } ?? from
+        open(p, from: p.live ? 0 : at, moved: true)
+        return true
+    }
+    /// Plays: that server works. Stands still for long: the other one may do better.
+    private func lookAtServer() {
+        standstill?.cancel(); standstill = nil
+        guard let p = item, p.other != nil, let i = player?.currentItem, loaded == p else { return }
+        let ready = i.status == .readyToPlay
+        let w: DispatchWorkItem
+        switch player?.timeControlStatus {
+        case .playing:
+            onWorks?(p)
+            w = DispatchWorkItem { [weak self] in if self?.player?.currentItem === i, self?.player?.timeControlStatus == .playing { self?.moved = false } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: w)
+        case .waitingToPlayAtSpecifiedRate where !p.live || way == .here:
+            w = DispatchWorkItem { [weak self] in
+                guard let self = self, self.player?.currentItem === i, self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                _ = self.move(at: ready ? i.currentTime().seconds : nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (ready ? 15 : 25), execute: w)
+        default: return
+        }
+        standstill = w
+    }
+
+    // MARK: what else there is to play
+
+    private func change(to e: Entry?) {
+        guard let e = e, let p = tune?(e), controller != nil, player != nil else { return }
+        loaded = nil
+        open(p, from: 0)
+    }
+    /// The channel before or after this one, in the list it was chosen from.
+    func zap(_ step: Int) {
+        guard let i = channels.firstIndex(where: { $0.id == item?.entry.id }), channels.count > 1 else { return }
+        change(to: channels[(i + step + channels.count) % channels.count])
+    }
+    func last() { if let e = item?.entry { change(to: before?(e)) } }
+    func nextEpisode() { if !queue.isEmpty, loaded != nil { finished() } }
+    /// Hands what plays to a TV without AirPlay. The phone lets go of it first: many accounts allow one viewer at a time.
+    func hand(to t: TV) {
+        guard let p = item else { return }
+        let i = player?.currentItem, at = i?.currentTime().seconds ?? 0, long = i?.duration.seconds ?? 0, next = queue
+        stop()
+        MainActor.assumeIsolated { TVs.shared.play(p, on: t, from: p.live || !at.isFinite ? 0 : at, length: long.isFinite ? long : 0, then: next) }
     }
 
     private func finished() {
@@ -499,6 +575,32 @@ final class PlayerController: AVPlayerViewController {
     private var allowed: NSKeyValueObservation?
     private var hiding: Timer?
 
+    // MARK: our own buttons, beside it
+
+    private let row = UIStackView()
+    private lazy var others = button("tv", "TVs without AirPlay") { [weak self] in self?.pickTV() }
+    private lazy var previous = button("backward.end.fill", "Previous channel") { Playback.shared.zap(-1) }
+    private lazy var following = button("forward.end.fill", "Next channel") { Playback.shared.zap(1) }
+    private lazy var lastOne = button("arrow.uturn.backward", "Last channel") { Playback.shared.last() }
+    private lazy var episode = button("forward.end.fill", "Next episode") { Playback.shared.nextEpisode() }
+    private func button(_ icon: String, _ name: String, _ tap: @escaping () -> Void) -> UIButton {
+        let b = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.showCast(); tap() })
+        b.setImage(UIImage(systemName: icon), for: .normal)
+        b.tintColor = .white; b.backgroundColor = UIColor(white: 0.12, alpha: 0.72); b.layer.cornerRadius = 22
+        b.accessibilityLabel = name; b.accessibilityIdentifier = name
+        b.widthAnchor.constraint(equalToConstant: 44).isActive = true; b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        return b
+    }
+    func tools(live: Bool, channels: Bool, last: Bool, next: Bool) {
+        previous.isHidden = !channels; following.isHidden = !channels; lastOne.isHidden = !last; episode.isHidden = live || !next
+    }
+    private func pickTV() {
+        var c: UIViewController?
+        c = UIHostingController(rootView: PickTV(choose: { t in c?.dismiss(animated: true) { Playback.shared.hand(to: t) } }, close: { c?.dismiss(animated: true) }))
+        c?.sheetPresentationController?.detents = [.medium(), .large()]
+        c.map { present($0, animated: true) }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         cast.prioritizesVideoDevices = true
@@ -506,11 +608,13 @@ final class PlayerController: AVPlayerViewController {
         cast.backgroundColor = UIColor(white: 0.12, alpha: 0.72); cast.layer.cornerRadius = 22
         cast.accessibilityLabel = "Play on a TV"; cast.accessibilityIdentifier = "cast"
         cast.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(cast)
+        row.axis = .horizontal; row.spacing = 10; row.translatesAutoresizingMaskIntoConstraints = false
+        [cast, others, previous, following, lastOne, episode].forEach(row.addArrangedSubview)
+        view.addSubview(row)
         NSLayoutConstraint.activate([
             cast.widthAnchor.constraint(equalToConstant: 44), cast.heightAnchor.constraint(equalToConstant: 44),
-            cast.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            cast.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64), // below Apple's own buttons
+            row.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            row.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64), // below Apple's own buttons
         ])
         let tap = UITapGestureRecognizer(target: self, action: #selector(touched))
         tap.cancelsTouchesInView = false; tap.delegate = self
@@ -525,18 +629,18 @@ final class PlayerController: AVPlayerViewController {
         }
     }
     /// Apple doesn't say when its controls come and go: they come with a touch and go after a few seconds, and so does this.
-    @objc private func touched() { if cast.alpha > 0, player?.timeControlStatus == .playing { hideCast() } else { showCast() } }
+    @objc private func touched() { if row.alpha > 0, player?.timeControlStatus == .playing { hideCast() } else { showCast() } }
     private func showCast() {
-        view.bringSubviewToFront(cast)
+        view.bringSubviewToFront(row)
         if let c = cover { view.bringSubviewToFront(c) }
-        UIView.animate(withDuration: 0.2) { self.cast.alpha = 1 }
+        UIView.animate(withDuration: 0.2) { self.row.alpha = 1 }
         hiding?.invalidate()
         hiding = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] t in
             guard let self = self else { t.invalidate(); return }
             if self.player?.timeControlStatus == .playing { self.hideCast() } // stays while the film is paused or loading
         }
     }
-    private func hideCast() { hiding?.invalidate(); hiding = nil; UIView.animate(withDuration: 0.2) { self.cast.alpha = 0 } }
+    private func hideCast() { hiding?.invalidate(); hiding = nil; UIView.animate(withDuration: 0.2) { self.row.alpha = 0 } }
 
     /// Servers can take several seconds to start a film: say so instead of a black screen, with a way out.
     func showLoading(_ title: String) {
@@ -569,7 +673,7 @@ final class PlayerController: AVPlayerViewController {
 
 extension PlayerController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view?.isDescendant(of: cast) ?? false) }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view?.isDescendant(of: row) ?? false) }
 }
 
 struct LoadingCover: View {

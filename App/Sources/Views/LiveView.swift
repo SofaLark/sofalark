@@ -9,6 +9,7 @@ struct GroupPick: View {
     @Binding var chosen: String
     @State private var open = false
     @State private var typed = ""
+    @State private var opened: Set<String> = []
 
     private var platforms: [SofalarkCore.Group] { model.shelves.platforms[kind] ?? [] }
     private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
@@ -16,7 +17,10 @@ struct GroupPick: View {
     private func fits(_ g: SofalarkCore.Group) -> Bool { typed.isEmpty || g.name.localizedCaseInsensitiveContains(typed) }
 
     var body: some View {
-        Button { open = true } label: {
+        Button {
+            opened = Set(Region.of(groups).filter { r in r.groups.contains { $0.id == Shelves.parts(chosen).group } }.map(\.name))
+            open = true
+        } label: {
             HStack(spacing: 6) {
                 Text(name).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.weight(.bold))
@@ -33,7 +37,14 @@ struct GroupPick: View {
                     if typed.isEmpty { choose("", all) }
                     section("Pinned", model.pinned(kind))
                     section("Platforms", platforms.filter { !model.isPinned($0) })
-                    section(platforms.isEmpty && model.pinned(kind).isEmpty ? "" : "Groups of this source", groups.filter { !model.isPinned($0) })
+                    // Many groups: by the country or language they begin with. The one that is chosen lies open.
+                    let regions = groups.count < 12 || !typed.isEmpty ? [] : Region.of(groups)
+                    if regions.isEmpty { section(platforms.isEmpty && model.pinned(kind).isEmpty ? "" : "Groups of this source", groups.filter { !model.isPinned($0) }) }
+                    ForEach(regions) { r in
+                        DisclosureGroup(isExpanded: Binding(get: { opened.contains(r.name) }, set: { if $0 { opened.insert(r.name) } else { opened.remove(r.name) } })) {
+                            ForEach(r.groups) { g in HStack { choose(g.id, g.name); PinButton(group: g) }.buttonStyle(.borderless) }
+                        } label: { HStack { Text(r.name).font(.headline); Spacer(); Text("\(r.groups.count)").font(.footnote).foregroundStyle(Color.quiet) } }
+                    }
                 }
                 .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a group")
                 .navigationTitle("Groups").navigationBarTitleDisplayMode(.inline)
@@ -172,7 +183,7 @@ struct LiveView: View {
                 TimelineView(.everyMinute) { t in
                     VStack(spacing: 0) {
                         if !model.pinned(.live).isEmpty { QuickGroups(kind: .live, chosen: $group) }
-                        GuideGrid(channels: channels, now: t.date) { GroupPick(kind: .live, all: "All channels", chosen: $group) }
+                        GuideGrid(all: channels, group: group, now: t.date) { GroupPick(kind: .live, all: "All channels", chosen: $group) }
                     }
                 }
             } else {
@@ -186,7 +197,13 @@ struct LiveView: View {
                                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         }
                         ForEach(channels) { c in
-                            ChannelRow(entry: c, now: model.guide.now(c, at: t.date), next: model.guide.next(c, at: t.date), at: t.date) { guide = c }
+                            let l = model.listed(c)
+                            ChannelRow(entry: c, now: Guide.now(l, at: t.date), next: l.first { $0.start > t.date }, at: t.date, among: channels) { guide = c }
+                                .task(id: "\(model.loading || model.readingGuide)\(l.isEmpty)") { // a channel the guide knows nothing about is asked for alone, once somebody stays on it
+                                    guard l.isEmpty, !model.loading, !model.readingGuide else { return }
+                                    try? await Task.sleep(nanoseconds: 600_000_000)
+                                    if !Task.isCancelled { model.ask(c) }
+                                }
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 4))
                                 .swipeActions { FavouriteButton(entry: c).tint(Color.velvet) }
@@ -198,6 +215,7 @@ struct LiveView: View {
                 }
             }
         }
+        .task(id: "\(group)\(model.loading)\(model.readingGuide)") { while !Task.isCancelled { await model.renew(group); try? await Task.sleep(nanoseconds: 60_000_000_000) } }
         .navigationTitle("Live")
         .navigationBarTitleDisplayMode(grid ? .inline : .automatic)
         .toolbar {
@@ -215,11 +233,12 @@ struct ChannelRow: View {
     let now: Programme?
     let next: Programme?
     let at: Date
+    var among: [Entry] = []
     let showGuide: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { model.play(entry) } label: {
+            Button { model.play(entry, among: among) } label: {
                 HStack(spacing: 12) {
                     Color.panel.frame(width: 64, height: 48)
                         .overlay { Picture(address: entry.art, size: 60, fill: false, fallback: entry.number.map(String.init) ?? String(entry.title.prefix(2))).padding(5) }

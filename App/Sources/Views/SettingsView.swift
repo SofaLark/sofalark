@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var offer = false
     @State private var lock = false
     @AppStorage(Buffer.key) private var buffer = Buffer.normal.rawValue
+    @AppStorage(Sound.key) private var sound = Sound.english.rawValue
 
     var body: some View {
         NavigationStack {
@@ -42,6 +43,10 @@ struct SettingsView: View {
                 Section {
                     Picker(selection: $buffer) { ForEach(Buffer.allCases) { Text($0.word).tag($0.rawValue) } } label: { Label("Buffer size", systemImage: "gauge") }.pickerStyle(.menu)
                 } footer: { Text("How much of a video is ready ahead. A bigger buffer helps when playback keeps stopping, but takes a little longer to start. It counts from the next thing you play.") }
+                Section {
+                    Picker(selection: $sound) { ForEach(Sound.allCases) { Text($0.word).tag($0.rawValue) } } label: { Label("Sound", systemImage: "waveform") }.pickerStyle(.menu)
+                } footer: { Text("The sound that plays first when a video has more than one.") }
+                Section { NavigationLink { GroupsView() } label: { Label("Show or hide groups", systemImage: "checklist") } }
                 Section {
                     Button { if pro.owned || model.hasLocks { lock = true } else { offer = true } } label: { Label("Lock groups with a code", systemImage: "lock.fill") }
                     if model.hasLocks { UnlockRow() }
@@ -71,6 +76,7 @@ struct SourceView: View {
     let source: Source
     @State private var name = ""
     @State private var guide = ""
+    @State private var backup = ""
     @State private var sure = false
 
     var body: some View {
@@ -80,6 +86,11 @@ struct SourceView: View {
             Section {
                 TextField("Link to a TV guide (optional)", text: $guide).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit(save)
             } footer: { Text("An XMLTV link, for sources that come without a guide.") }
+            if case .login = source.place {
+                Section {
+                    TextField("Backup server (optional)", text: $backup).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit(save)
+                } footer: { Text("A second address for the same account. Sofalark moves to it when the first one doesn't answer or a video stands still, and goes on from the same place.") }
+            }
             Section {
                 if model.current?.id != source.id { Button("Use this source") { model.select(source); dismiss() } }
                 else { Button("Load again") { model.refresh() }.disabled(model.loading) }
@@ -90,7 +101,7 @@ struct SourceView: View {
         }
         .scrollContentBackground(.hidden).nightBackground()
         .navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
-        .onAppear { name = source.name; guide = source.guide ?? "" }
+        .onAppear { name = source.name; guide = source.guide ?? ""; backup = source.backup ?? "" }
         .onDisappear(perform: save)
         .confirmationDialog("Remove \(source.name)? Its favourites and places in films go too.", isPresented: $sure, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { model.remove(source); dismiss() }
@@ -100,6 +111,8 @@ struct SourceView: View {
         guard let now = model.sources.first(where: { $0.id == source.id }) else { return } // removed
         let n = name.trimmingCharacters(in: .whitespaces), g = guide.trimmingCharacters(in: .whitespaces)
         if !n.isEmpty, n != now.name { model.rename(source, n) }
+        let b = Login.base(backup), none = backup.trimmingCharacters(in: .whitespaces).isEmpty
+        if case .login = now.place, b != now.backup, b != nil || none { model.setBackup(source, b) }
         if g != (now.guide ?? ""), g.isEmpty || URL(string: g)?.host != nil { model.setGuide(source, g.isEmpty ? nil : g) }
     }
 }

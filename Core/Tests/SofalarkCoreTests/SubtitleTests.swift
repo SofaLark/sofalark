@@ -71,7 +71,7 @@ final class SubtitleFilmTests: XCTestCase {
             guard off < d.count else { return 0 }
             let n = min(Int(len), d.count - Int(off))
             d.copyBytes(to: buf!, from: Int(off)..<(Int(off) + n)); return Int64(n)
-        }, Unmanaged.passUnretained(r).toOpaque(), &err, 256)
+        }, Unmanaged.passUnretained(r).toOpaque(), "en,eng", &err, 256)
         let f = try XCTUnwrap(file, String(cString: err)); defer { mkv_close(f) }
         let tracks = (0..<mkv_sub_count(f)).map { n -> SubtitleTrack in
             let s = mkv_sub(f, n)

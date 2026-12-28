@@ -174,6 +174,53 @@ final class GuideTests: XCTestCase {
     }
 }
 
+final class BackupTests: XCTestCase {
+    /// Answers for a server by the beginning of the address; nil: it is down.
+    private struct Two: Fetcher {
+        let a: String?, b: String?
+        func data(_ url: URL) async throws -> Data {
+            guard let s = url.host == "a.example" ? a : b else { throw SourceError.offline("x") }
+            return Data((url.query!.contains("get_") ? "[]" : s).utf8)
+        }
+    }
+    private final class Note: @unchecked Sendable { var said = "" }
+    private let fine = #"{"user_info":{"auth":1}}"#
+    private func login(_ f: Fetcher, _ n: Note, backup: String? = "http://b.example:80/") -> Login { Login(server: "http://a.example", user: "u", password: "p", fetcher: f, backup: backup) { n.said = $0 }! }
+
+    func testBackup() async throws {
+        let n = Note()
+        _ = try await login(Two(a: nil, b: fine), n).check(); XCTAssertEqual(n.said, "http://b.example:80")
+        n.said = ""; _ = try await login(Two(a: fine, b: fine), n).load(.live); XCTAssertEqual(n.said, "")
+        _ = try await login(Two(a: "<html>", b: fine), n).check(); XCTAssertEqual(n.said, "http://b.example:80") // a page that says "back soon"
+        n.said = ""
+        do { _ = try await login(Two(a: #"{"user_info":{"auth":0}}"#, b: fine), n).check(); XCTFail("a wrong password") } catch { XCTAssertEqual(error as? SourceError, .wrongLogin); XCTAssertEqual(n.said, "") }
+        do { _ = try await login(Two(a: nil, b: fine), n, backup: nil).check(); XCTFail("down") } catch { XCTAssertEqual(error as? SourceError, .offline("x")) }
+        let l = login(Two(a: nil, b: nil), n)
+        XCTAssertEqual(l.other(l.address(Episode(id: "9", season: 1, number: 1, title: "x", ending: "mkv")))?.absoluteString, "http://b.example:80/series/u/p/9.mkv")
+    }
+    func testOneGroupAndWholeGuide() async throws {
+        let l = make(["get_live_streams": #"[{"num":2,"name":"NHL: Halifax - Boston","stream_id":22,"category_id":"1"},{"num":1,"name":"One","stream_id":"21"}]"#,
+                      "get_simple_data_table": #"{"epg_listings":[{"title":"TmV3cw==","description":"","start_timestamp":"100","stop_timestamp":"200"},{"title":"TmV3cw==","start_timestamp":"50","stop_timestamp":"100"}]}"#])
+        let c = try await l.channels("live:2"), x = Entry(id: "l:7", kind: .live, title: "x", group: "")
+        XCTAssertEqual(c.map(\.title), ["One", "NHL: Halifax - Boston"]); XCTAssertTrue(c.allSatisfy { $0.group == "live:2" })
+        let g = try await l.wholeGuide(x); XCTAssertEqual(g.map { $0.start.timeIntervalSince1970 }, [50, 100])
+        let short = try await make(["get_short_epg": #"{"epg_listings":[{"title":"TmV3cw==","start_timestamp":"100","stop_timestamp":"200"}]}"#]).wholeGuide(x); XCTAssertEqual(short.count, 1)
+        XCTAssertEqual(Guide.longer(short, g), short); XCTAssertEqual(Guide.longer([], g), g); XCTAssertEqual(Guide.longer(g, []), g)
+    }
+    private func make(_ m: [String: String]) -> Login { Login(server: "http://example.com", user: "a", password: "b", fetcher: Answers(m))! }
+    func testRegions() {
+        for (n, p) in ["USA | News": "USA", "[EN] Kids": "EN", "Canada - Sports": "Canada", "UK Sports": "UK", "★ FR: Cinéma": "FR", "News": "", "Kids Movies": "", "24/7 Shows": "", "": "", "NF ┃ Drama": "NF"] { XCTAssertEqual(Region.prefix(n), p, n) }
+        let g = ["USA | News", "Canada - Sports", "Local", "usa | Kids", "CANADA | French", "MX | One"].enumerated().map { Group(id: "live:\($0)", name: $1, kind: .live) }
+        XCTAssertEqual(Region.of(g).map(\.name), ["USA", "Canada", "Other"]); XCTAssertEqual(Region.of(g).map(\.groups.count), [2, 2, 2]); XCTAssertTrue(Region.of([g[2]]).isEmpty)
+    }
+    func testHidden() throws {
+        let s = UUID(); var h = History()
+        h.hide(s, ["a", "b"], true); XCTAssertTrue(h.isHidden(s, "a")); XCTAssertEqual(try JSONDecoder().decode(History.self, from: JSONEncoder().encode(h)), h)
+        h.hide(s, ["a"], false); XCTAssertFalse(h.isHidden(s, "a")); h.forget(source: s); XCTAssertEqual(h, History())
+        let old = try JSONDecoder().decode(Source.self, from: JSONEncoder().encode(Source(name: "A", place: .demo))); XCTAssertNil(old.backup)
+    }
+}
+
 final class HistoryTests: XCTestCase {
     let s = UUID(), film = Entry(id: "m:1", kind: .movie, title: "Film", group: "g"), show = Entry(id: "s:1", kind: .series, title: "Show", group: "g")
     func testPlaces() {
@@ -210,7 +257,7 @@ final class MkvTests: XCTestCase {
                 let n = max(0, min(Int(len), d.length - Int(off)))
                 if n > 0 { d.getBytes(buf!, range: NSRange(location: Int(off), length: n)) }
                 return Int64(n)
-            }, Unmanaged.passUnretained(data).toOpaque(), &err, err.count)
+            }, Unmanaged.passUnretained(data).toOpaque(), "en,eng", &err, err.count)
             XCTAssertNil(f); XCTAssertFalse(String(cString: err).isEmpty)
         }
     }

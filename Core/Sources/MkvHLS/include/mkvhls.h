@@ -11,8 +11,9 @@ typedef int64_t (*mkv_read_fn)(void *ctx, int64_t off, uint8_t *buf, int64_t len
 
 typedef struct MkvFile MkvFile;
 
-/* Reads the track list and the index. NULL on failure, then err says why (plain English, for the viewer). */
-MkvFile *mkv_open(mkv_read_fn read, void *ctx, char *err, size_t errlen);
+/* Reads the track list and the index. NULL on failure, then err says why (plain English, for the viewer).
+ * sound: the language to prefer, in all its codes ("fr,fre,fra"); "" = the film's own choice. */
+MkvFile *mkv_open(mkv_read_fn read, void *ctx, const char *sound, char *err, size_t errlen);
 void mkv_close(MkvFile *f);
 
 int mkv_segment_count(const MkvFile *f);

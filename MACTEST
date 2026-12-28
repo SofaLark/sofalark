@@ -1,4 +1,5 @@
-1798427357
-SofalarkTests/AppTests/testFilmWithoutIndex
-SofalarkTests/AppTests/testFilmsPlayAndResume
+1798429485
+SofalarkTests/AppTests/testOtherServer
+SofalarkTests/AppTests/testOtherTV
 SofalarkUITests/ScreenTests/testGuide
+SofalarkUITests/ScreenTests/testCast

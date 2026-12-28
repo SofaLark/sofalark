@@ -23,6 +23,8 @@ public struct History: Codable, Sendable, Equatable {
     public private(set) var locked: Set<String> = []
     /// Groups the viewer keeps at the top, first pinned first. Optional: files written before there were any must still be read.
     public private(set) var pinned: [String]?
+    /// Groups the viewer doesn't want to see. No code needed, unlike `locked`. Optional like `pinned`.
+    public private(set) var hidden: Set<String>?
     public init() {}
 
     public static func key(_ source: UUID, _ id: String) -> String { source.uuidString + "/" + id }
@@ -38,6 +40,12 @@ public struct History: Codable, Sendable, Equatable {
         if locked.remove(k) == nil { locked.insert(k) }
     }
     public func isLocked(_ s: UUID, group: String) -> Bool { locked.contains(Self.key(s, group)) }
+
+    public mutating func hide(_ s: UUID, _ groups: [String], _ on: Bool) {
+        let k = Set(groups.map { Self.key(s, $0) }), h = on ? (hidden ?? []).union(k) : (hidden ?? []).subtracting(k)
+        hidden = h.isEmpty ? nil : h
+    }
+    public func isHidden(_ s: UUID, _ group: String) -> Bool { hidden?.contains(Self.key(s, group)) ?? false }
 
     public mutating func togglePin(_ s: UUID, _ group: String) {
         let k = Self.key(s, group)
@@ -88,6 +96,8 @@ public struct History: Codable, Sendable, Equatable {
         locked = locked.filter { !$0.hasPrefix(p) }
         pinned = pinned?.filter { !$0.hasPrefix(p) }
         if pinned?.isEmpty == true { pinned = nil }
+        hidden = hidden?.filter { !$0.hasPrefix(p) }
+        if hidden?.isEmpty == true { hidden = nil }
     }
 }
 

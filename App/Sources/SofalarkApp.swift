@@ -25,6 +25,7 @@ struct SofalarkApp: App {
 struct Root: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var playback: Playback
+    @ObservedObject private var tvs = TVs.shared
 
     var body: some View {
         if model.sources.isEmpty { Welcome() } else {
@@ -36,12 +37,13 @@ struct Root: View {
                 tab(SearchView(), "Search", "magnifyingglass")
             }
             .sheet(item: $model.offer) { ProView(reason: $0.reason) }
+            .alert(tvs.note ?? "", isPresented: Binding(get: { tvs.note != nil && tvs.tv == nil }, set: { if !$0 { tvs.note = nil } })) { Button("OK") { tvs.note = nil } }
         }
     }
 
     private func tab<V: View>(_ v: V, _ name: String, _ icon: String) -> some View {
         NavigationStack { v.nightBackground().withSettings() }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if let p = playback.inBar { OnTV(item: p) } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if let p = playback.inBar { OnTV(item: p) } else { OnOtherTV() } }
             .tabItem { Label(name, systemImage: icon) }
     }
 }

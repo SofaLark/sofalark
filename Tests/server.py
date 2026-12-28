@@ -34,6 +34,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 while c != 4 and t < t0 + 50 * 3600:
                     n = [1800, 5400, 3600, 7200][(i + c) % 4]; o.append(f'<programme start="{f(t)}" stop="{f(t + n)}" channel="ch{c}"><title>{["Morning in the Harbour", "News at Noon", "The Garden Hour", "Two Kitchens", "Evening Match"][(i * 2 + c) % 5]}</title><desc>Made up for the test.</desc></programme>'); t += n; i += 1
             b = "".join(o + ["</tv>"]).encode(); self.send_response(200); self.send_header("Content-Type", "application/xml"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        if self.path.startswith("/gone/"): self.send_response(503); self.send_header("Content-Length", "0"); self.end_headers(); return
+        stall = self.path.startswith("/stall/") # sends the first tenth, and then nothing more
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
         if self.path in ("/shelves.m3u", "/free.m3u", "/cast.m3u", "/guide.m3u"): p = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.path[1:])
         if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -49,6 +51,7 @@ class H(http.server.BaseHTTPRequestHandler):
             with open(p, "rb") as f:
                 f.seek(a); left = b - a + 1
                 while left > 0:
+                    if stall and f.tell() > size / 10: time.sleep(60); return
                     d = f.read(min(65536, left))
                     if not d: break
                     self.wfile.write(d); left -= len(d)

@@ -19,9 +19,11 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
     public var place: Place
     /// Address of a TV guide (XMLTV) the viewer added by hand.
     public var guide: String?
+    /// Services only: a second address with the same account, for when the first one doesn't answer.
+    public var backup: String?
 
-    public init(id: UUID = UUID(), name: String, place: Place, guide: String? = nil) {
-        self.id = id; self.name = name; self.place = place; self.guide = guide
+    public init(id: UUID = UUID(), name: String, place: Place, guide: String? = nil, backup: String? = nil) {
+        self.id = id; self.name = name; self.place = place; self.guide = guide; self.backup = backup
     }
 }
 

@@ -21,6 +21,9 @@ public struct Guide: Codable, Sendable {
     public func now(_ e: Entry, at now: Date) -> Programme? { Self.now(list(e), at: now) }
     public func next(_ e: Entry, at now: Date) -> Programme? { list(e).first { $0.start > now } }
 
+    /// Of two lists for the same channel the one that reaches further.
+    public static func longer(_ a: [Programme], _ b: [Programme]) -> [Programme] { (b.last?.end ?? .distantPast) > (a.last?.end ?? .distantPast) ? b : a }
+
     public static func now(_ list: [Programme], at now: Date) -> Programme? {
         // the last one that has begun
         var lo = 0, hi = list.count

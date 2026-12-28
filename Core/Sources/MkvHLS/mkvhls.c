@@ -248,7 +248,15 @@ static void parse_track(MkvFile *f, const uint8_t *p, uint64_t n) {
     f->ntr++;
 }
 
-static int is_english(const Track *t) { return !strncmp(t->lang, "en", 2); }
+/* langs: "en,eng". The track may say "eng", "en" or "en-CA". */
+static int speaks(const Track *t, const char *langs) {
+    while (*langs) {
+        size_t n = strcspn(langs, ",");
+        if (n && !strncmp(t->lang, langs, n) && (!t->lang[n] || t->lang[n] == '-')) return 1;
+        langs += n; if (*langs) langs++;
+    }
+    return 0;
+}
 
 static void nice_audio(const char *codec, char *out, size_t n) {
     const char *s = codec;
@@ -595,7 +603,7 @@ static int find_first_audio(MkvFile *f) {
 
 static MkvFile *fail(MkvFile *f, char *err, size_t n, const char *what) { snprintf(err, n, "%s", what); mkv_close(f); return NULL; }
 
-MkvFile *mkv_open(mkv_read_fn read, void *ctx, char *err, size_t errlen) {
+MkvFile *mkv_open(mkv_read_fn read, void *ctx, const char *sound, char *err, size_t errlen) {
     err[0] = 0;
     MkvFile *f = calloc(1, sizeof *f);
     if (!f) return NULL;
@@ -666,7 +674,7 @@ MkvFile *mkv_open(mkv_read_fn read, void *ctx, char *err, size_t errlen) {
         return fail(f, err, errlen, m);
     }
 
-    /* the sound: English first (as in the Android app), then the film's default, then any that Apple can play */
+    /* the sound: the wanted language first, then the film's default, then any that Apple can play */
     int naudio = 0, firsta = -1;
     for (int i = 0; i < f->ntr; i++) if (f->tr[i].type == 2) { naudio++; if (firsta < 0) firsta = i; }
     int tried[MAX_TRACKS] = { 0 };
@@ -675,7 +683,7 @@ MkvFile *mkv_open(mkv_read_fn read, void *ctx, char *err, size_t errlen) {
         for (int i = 0; i < f->ntr; i++) {
             Track *t = &f->tr[i];
             if (t->type != 2 || !t->akind || tried[i]) continue;
-            int s = (is_english(t) ? 2 : 0) + (t->is_default ? 1 : 0);
+            int s = (speaks(t, sound) ? 2 : 0) + (t->is_default ? 1 : 0);
             if (s > score) { score = s; best = i; }
         }
         f->at = best;
