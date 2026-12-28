@@ -1,2 +1,4 @@
-1798397563
-SofalarkTests/AppTests/testPlainFilmAgainAndAgain
+1798425343
+SofalarkTests/AppTests/testFilmWithoutIndex
+SofalarkTests/AppTests/testFilmsPlayAndResume
+SofalarkUITests/ScreenTests/testGuide
