@@ -128,7 +128,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
         } else {
             Big("Add someone")
             Body("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your $limit devices.")
-            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Their email") }, singleLine = true,
+            OutlinedTextField(email, { email = it; wrong = null }, Modifier.fillMaxWidth(), label = { Text("Their email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { go() }))
             wrong?.let { Text(it, color = Beak, fontSize = 15.sp) }
             LarkButton("Add", enabled = typed.isNotEmpty() && !Pro.busy, busy = Pro.busy) { go() }
