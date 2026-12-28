@@ -209,9 +209,9 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
 
 private final class ProgrammePlace: UICollectionViewLayoutAttributes {
     /// How much of it is hidden behind the names: its words begin after that.
-    var hidden: CGFloat = 0
-    override func copy(with zone: NSZone? = nil) -> Any { let c = super.copy(with: zone) as! ProgrammePlace; c.hidden = hidden; return c }
-    override func isEqual(_ o: Any?) -> Bool { (o as? ProgrammePlace)?.hidden == hidden && super.isEqual(o) }
+    var covered: CGFloat = 0
+    override func copy(with zone: NSZone? = nil) -> Any { let c = super.copy(with: zone) as! ProgrammePlace; c.covered = covered; return c }
+    override func isEqual(_ o: Any?) -> Bool { (o as? ProgrammePlace)?.covered == covered && super.isEqual(o) }
 }
 
 /// Names stay at the left, hours at the top.
@@ -245,7 +245,7 @@ private final class GridLayout: UICollectionViewLayout {
     private func place(_ i: Int, _ s: Int, _ p: (CGFloat, CGFloat)) -> ProgrammePlace {
         let a = ProgrammePlace(forCellWith: IndexPath(item: i, section: s))
         a.frame = CGRect(x: Size.name + p.0, y: top(s), width: max(1, p.1 - p.0 - 2), height: Size.row - 2)
-        a.hidden = min(max(0, edge.x - p.0), max(0, a.frame.width - 24))
+        a.covered = min(max(0, edge.x - p.0), max(0, a.frame.width - 24))
         return a
     }
     override func layoutAttributesForItem(at i: IndexPath) -> UICollectionViewLayoutAttributes? {
@@ -297,7 +297,7 @@ private final class ProgrammeCell: UICollectionViewCell {
     }
     override func apply(_ a: UICollectionViewLayoutAttributes) {
         super.apply(a)
-        left.constant = 8 + ((a as? ProgrammePlace)?.hidden ?? 0)
+        left.constant = 8 + ((a as? ProgrammePlace)?.covered ?? 0)
     }
     override var isHighlighted: Bool { didSet { contentView.alpha = isHighlighted ? 0.6 : 1 } }
 }

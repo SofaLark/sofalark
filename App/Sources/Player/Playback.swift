@@ -358,6 +358,7 @@ final class Playback: NSObject, ObservableObject {
                 } else if i.status == .readyToPlay, !ready {
                     ready = true
                     self.offerSubtitles(i)
+                    if p.live { Buffer.chosen.stayBehind(i) }
                     if seconds > 1, abs(i.currentTime().seconds - seconds) > 12 {
                         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { _ in player.play() }
                     } else { player.play() }
@@ -369,6 +370,7 @@ final class Playback: NSObject, ObservableObject {
             self?.finished()
         }
         loaded = p
+        Buffer.chosen.apply(to: i, live: p.live)
         player.replaceCurrentItem(with: i)
     }
 

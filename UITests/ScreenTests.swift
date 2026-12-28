@@ -68,6 +68,10 @@ final class ScreenTests: XCTestCase {
         app.swipeDown(velocity: .fast); sleep(2)
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("59 wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.buttons["List"].tap(); sleep(2); shot("60 list again"); XCTAssertFalse(grid.exists)
+        XCTAssertTrue(app.buttons["Refresh the list"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Refresh the list"].firstMatch.tap(); shot("61 refreshing")
+        XCTAssertTrue(app.buttons["Refresh the list"].firstMatch.waitForExistence(timeout: 60)); app.buttons["Settings"].firstMatch.tap()
+        let buffer = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Buffer size'")).firstMatch
+        XCTAssertTrue(buffer.waitForExistence(timeout: 60)); shot("62 settings"); buffer.tap(); sleep(1); shot("63 buffer"); app.buttons["Large"].firstMatch.tap(); sleep(1); shot("64 large")
     }
 
     /// The free movies and episodes are used up.

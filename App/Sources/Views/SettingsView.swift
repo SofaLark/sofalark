@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var add = false
     @State private var offer = false
     @State private var lock = false
+    @AppStorage(Buffer.key) private var buffer = Buffer.normal.rawValue
 
     var body: some View {
         NavigationStack {
@@ -38,6 +39,9 @@ struct SettingsView: View {
                         Button { offer = true } label: { Label("Get Sofalark Pro", systemImage: "sparkles") }
                     }
                 }
+                Section {
+                    Picker(selection: $buffer) { ForEach(Buffer.allCases) { Text($0.word).tag($0.rawValue) } } label: { Label("Buffer size", systemImage: "gauge") }.pickerStyle(.menu)
+                } footer: { Text("How much of a video is ready ahead. A bigger buffer helps when playback keeps stopping, but takes a little longer to start. It counts from the next thing you play.") }
                 Section {
                     Button { if pro.owned || model.hasLocks { lock = true } else { offer = true } } label: { Label("Lock groups with a code", systemImage: "lock.fill") }
                     if model.hasLocks { UnlockRow() }

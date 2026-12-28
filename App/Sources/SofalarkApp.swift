@@ -73,10 +73,18 @@ struct OnTV: View {
 }
 
 private struct WithSettings: ViewModifier {
+    @EnvironmentObject var model: AppModel
     @State private var open = false
     func body(content: Content) -> some View {
         content
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button { open = true } label: { Image(systemName: "gearshape.fill") }.accessibilityLabel("Settings") } }
+            .toolbar {
+                // Everything of the source once more: channels, movies, series and the guide.
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if model.loading || model.readingGuide { ProgressView().accessibilityLabel("Loading the list") }
+                    else { Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh the list") }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) { Button { open = true } label: { Image(systemName: "gearshape.fill") }.accessibilityLabel("Settings") }
+            }
             .sheet(isPresented: $open) { SettingsView() }
     }
 }

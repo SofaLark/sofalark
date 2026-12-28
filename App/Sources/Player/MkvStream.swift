@@ -45,7 +45,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
     private(set) var total: Int64 = -1
     private(set) var lastError = ""
 
-    private static let high: Int64 = 24 * 1024 * 1024, low: Int64 = 8 * 1024 * 1024
+    private let room = Buffer.chosen.bytes
     private static let noJumps = "the server does not allow jumping"
 
     private let agent: String
@@ -113,7 +113,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
                     }
                 }
                 tries = 0
-                if line.paused, line.end - line.usedTo < Self.low { line.paused = false; line.task.resume() }
+                if line.paused, line.end - line.usedTo < room.low { line.paused = false; line.task.resume() }
                 continue
             }
             if line.ended { return done }
@@ -194,7 +194,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
             d = d.subdata(in: (d.startIndex + Int(n))..<d.endIndex)
         }
         line.buffer.append(d)
-        if line.end - line.usedTo > Self.high, !line.paused { line.paused = true; dataTask.suspend() }
+        if line.end - line.usedTo > room.high, !line.paused { line.paused = true; dataTask.suspend() }
         cond.broadcast()
     }
 
