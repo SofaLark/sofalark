@@ -107,7 +107,7 @@ class CoreTest {
         dead = false; on = ""; l.load(Kind.LIVE); assertEquals("", on); assertTrue(said.last().startsWith("http://a.example"))
         val c = Entry("l:7", Kind.LIVE, "x", "")
         assertEquals(listOf("http://a.example/live/u/p/7.m3u8", "http://a.example/live/u/p/7.ts", "http://b.example:80/live/u/p/7.m3u8", "http://b.example:80/live/u/p/7.ts"), l.addresses(c))
-        assertEquals("http://a.example/7.ts", Login.plain(listOf("http://a.example/7.m3u8?x=1", "http://a.example/7.ts"))); assertEquals("x.m3u8", Login.plain(listOf("x.m3u8")))
+        assertEquals(Login.root("http://a.example/live/u/p/7.ts"), Login.root("http://a.example/live/u/p/7.m3u8")); assertNotEquals(Login.root("http://a.example/live/u/p/7.ts"), Login.root("http://b.example:80/live/u/p/7.ts"))
         assertEquals(listOf("http://a.example/series/u/p/9.mkv", "http://b.example:80/series/u/p/9.mkv"), l.addresses(Episode("9", 1, 1, "x", "mkv")))
         fails(SourceError.Offline("y")) { Login("http://a.example", "u", "p", { throw SourceError.Offline("y") }).check() }
         // a page that says "back soon", and a wrong password

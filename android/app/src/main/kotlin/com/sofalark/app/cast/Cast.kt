@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sofalark.app.Net
 import com.sofalark.app.app
+import com.sofalark.app.prefs
 import com.sofalark.app.player.Playable
 import com.sofalark.app.player.Playback
+import com.sofalark.core.Login
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,27 +51,51 @@ object Cast {
     @Volatile private var converted = false
     /** What the TV was given to play, when the sound isn't converted. */
     private var given = ""
+    /** Where the film or channel comes from: the address that played on the phone, or else the first. */
+    @Volatile private var from = ""
     private var startedAt = 0L
 
-    fun search() {
+    /** Looks for TVs, at first where they were before. [address]: only there, as the viewer typed it. */
+    fun search(address: String? = null) {
         if (searching) return
-        searching = true
+        searching = true; trouble = null
         scope.launch {
-            val found = withContext(Dispatchers.IO) {
+            val before = tvs.map { it.udn }
+            withContext(Dispatchers.IO) {
                 val lock = (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.createMulticastLock("sofalark:cast")?.apply { setReferenceCounted(false) }
-                try { lock?.acquire(); UpnpCast.discover(3000) } catch (e: RuntimeException) { emptyList() } finally { if (lock?.isHeld == true) lock.release() }
+                try {
+                    lock?.acquire(); Lan.look(app); UpnpCast.answered = 0
+                    if (address != null) { found(UpnpCast.knock(listOf(java.net.InetAddress.getByName(address)))); return@withContext }
+                    val known = launch { for (l in prefs.getStringSet("tvs", null).orEmpty()) UpnpCast.describe(l)?.let { found(listOf(it)) } }
+                    val now = UpnpCast.discover(3000); found(now); known.join()
+                    if (now.isEmpty()) found(UpnpCast.knock(Lan.neighbours()))
+                } catch (e: RuntimeException) { } catch (e: java.io.IOException) { } finally { if (lock?.isHeld == true) lock.release() }
             }
-            tvs = (found + tvs.filter { t -> found.none { it.udn == t.udn } }).sortedBy { it.name.lowercase() }
+            if (address != null && tvs.none { it.udn !in before }) trouble = "Nothing there answered as a TV that can be cast to. Check the address, and that the TV is on."
+            details = listOf(if (Lan.mine == null) "no Wi-Fi" else "Wi-Fi ${Lan.mine?.hostAddress}", "${UpnpCast.answered} answered", if (Lan.vpn) if (Lan.shut) "VPN blocks" else "VPN on" else "no VPN", "${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}", com.sofalark.app.BuildConfig.VERSION_NAME).joinToString(", ")
             searching = false
         }
     }
+    private fun found(more: List<UpnpCast.Renderer>) {
+        if (more.isEmpty()) return
+        scope.launch {
+            tvs = (more + tvs.filter { t -> more.none { it.udn == t.udn } }).sortedBy { it.name.lowercase() }
+            prefs.edit().putStringSet("tvs", tvs.take(8).map { it.location }.toSet()).apply()
+        }
+    }
+    /** Why a typed address didn't lead to a TV. */
+    var trouble by mutableStateOf<String?>(null); private set
+    /** What the last search was like, for telling us when it finds nothing. No names, no logins. */
+    var details by mutableStateOf(""); private set
+    val vpn get() = Lan.vpn
+    val offWifi get() = Lan.mine == null
 
-    /** [done]: whether the TV took it. */
-    fun play(t: UpnpCast.Renderer, p: Playable, at: Double, long: Double, then: List<Playable>, done: (Boolean) -> Unit = {}) {
+    /** [works]: the address that just played on the phone. [done]: whether the TV took it. */
+    fun play(t: UpnpCast.Renderer, p: Playable, at: Double, long: Double, then: List<Playable>, works: String? = null, done: (Boolean) -> Unit = {}) {
         report()
-        watch?.cancel(); jump?.cancel()
+        watch?.cancel(); jump?.cancel(); from = works ?: p.addresses[0]
         tv = t; item = p; queue = then; busy = true; paused = false; seconds = at; length = long; base = 0.0; converted = false
-        note = "Asking ${t.name}…"
+        note = "Asking ${t.name}…\nIf the TV asks whether this phone may connect, choose Allow."
         CastService.start(app)
         watch = scope.launch {
             val why = send(t, p, if (at > 30) at else 0.0)
@@ -85,23 +111,48 @@ object Cast {
     /** The ways to a TV, one after the other. Returns why none worked. */
     private suspend fun send(t: UpnpCast.Renderer, p: Playable, at: Double): String? = withContext(line) {
         DtsConverter.agent = p.entry.agent ?: Net.agent
-        val url = com.sofalark.core.Login.plain(p.addresses)
+        val url = from
         if (!p.live && DtsConverter.available() && DtsConverter.needsConverting(url, true)) {
             tell("Getting the sound ready for ${t.name}. This takes about 10 seconds…")
             convert(t, p, at)?.let { why -> if (why.isEmpty()) return@withContext null }
         }
-        given = url
-        val straight = UpnpCast.play(t, url, p.title)
-        val why = if (straight == null) null else {
-            given = relay.urlFor(url) ?: return@withContext "The phone isn't on Wi-Fi."
-            val through = UpnpCast.play(t, given, p.title)
-            if (through == null) null else if (through == straight) through else "$straight; through the phone: $through"
-        }
+        // Channels in pieces (HLS) first, as the TVs of the first testers got them: a plain stream can take the service ten seconds
+        // to begin, and a TV doesn't wait that long. Each address straight, then through the phone: many Samsungs refuse the service's.
+        val ways = if (p.live) listOf(url) + p.addresses.filter { it != url && Login.root(it) == Login.root(url) } else listOf(url)
+        var why = attempt(t, p, ways)
+        // Many accounts allow one viewer at a time, and a service takes a moment to see that the phone has stopped.
+        if (why != null && why.second) { tell("Trying ${t.name} once more…"); delay(4000); why = attempt(t, p, ways) }
         if (why == null && at > 0) {
             tell("Going to where you were…")
             if (!move(t, at, fresh = true) && !fromPhone(t, p, at)) scope.launch { delay(500); if (item == p) { seconds = 0.0; note = "${t.name} can't start in the middle of this one." } }
         }
-        why
+        why?.first
+    }
+    /** Null: it plays. Otherwise why not, and whether the TV wanted to but couldn't. */
+    private suspend fun attempt(t: UpnpCast.Renderer, p: Playable, ways: List<String>): Pair<String, Boolean>? {
+        var said: String? = null; var took = false
+        for (w in ways) for (phone in listOf(false, true)) {
+            given = if (phone) relay.urlFor(w) ?: return "The phone isn't on Wi-Fi." to false else w
+            val no = UpnpCast.play(t, given, p.title)
+            if (no == null) { if (plays(t)) return null; took = true; UpnpCast.stop(t); delay(700); continue }
+            said = no
+            if (no.startsWith(UpnpCast.SILENT) && UpnpCast.state(t) == null) return "It doesn't answer. If the TV asks whether this phone may connect, choose Allow, then try again." to false
+        }
+        return (if (took) "It took the address, but couldn't play it. The service may be busy, or allow only one viewer at a time." else (said ?: "") + "\nIf the TV asked whether this phone may connect, choose Allow, then try again.") to took
+    }
+    /** Whether the TV really plays: many say yes to an address and give up a moment later. One that never says how it is doing is believed. */
+    private suspend fun plays(t: UpnpCast.Renderer): Boolean {
+        var idle = 0; var mute = 0
+        for (i in 0 until 20) {
+            delay(1000)
+            when (UpnpCast.state(t)) {
+                "PLAYING" -> { idle = 0; if (i >= 2 || UpnpCast.position(t) > 0) return true }
+                null -> if (++mute >= 4) return true
+                "STOPPED", "NO_MEDIA_PRESENT" -> if (++idle >= 5) return false
+                else -> idle = 0
+            }
+        }
+        return UpnpCast.state(t).let { it == null || it == "PLAYING" || it.startsWith("PAUSED") }
     }
     private fun tell(what: String) { scope.launch { note = what } }
 
@@ -138,7 +189,7 @@ object Cast {
     /** Empty: it plays. */
     private fun convert(t: UpnpCast.Renderer, p: Playable, at: Double): String? {
         // The converter jumps in films by itself, but it can't speak https: the phone's own little server does that for it.
-        val url = com.sofalark.core.Login.plain(p.addresses).let { if (it.startsWith("http://")) it else relay.urlFor(it) }
+        val url = from.let { if (it.startsWith("http://")) it else relay.urlFor(it) }
         val mine = url?.let { relay.urlFor(it, true, DtsVariant.DEFAULT, (at * 1000).toLong()) } ?: return "The phone isn't on Wi-Fi."
         // A TV gives up after a few seconds of silence: it isn't told before the first of the film is there.
         if (!relay.warmUp(mine, 40_000)) return "The sound couldn't be prepared."

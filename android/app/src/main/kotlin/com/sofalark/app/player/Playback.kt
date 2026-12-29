@@ -326,16 +326,16 @@ object Playback {
         player?.stop() // lets go of the connection: many accounts allow only one or two
     }
     /** The same at the source's other server, when it has one. */
-    private fun elsewhere(): Int? { val a = item?.addresses ?: return null; val now = com.sofalark.core.Login.base(a[address])?.let(::root); return a.indexOfFirst { com.sofalark.core.Login.base(it)?.let(::root) != now }.takeIf { it >= 0 } }
-    private fun root(a: String) = a.substringBefore("/live/").substringBefore("/movie/").substringBefore("/series/")
+    private fun elsewhere(): Int? { val a = item?.addresses ?: return null; val now = com.sofalark.core.Login.root(a[address]); return a.indexOfFirst { com.sofalark.core.Login.root(it) != now }.takeIf { it >= 0 } }
     /** Hands what plays to a TV. The phone lets go of it first: many accounts allow one viewer at a time. */
     fun toTV(tv: UpnpCast.Renderer) {
         val p = item ?: return; val x = player ?: return
         val at = x.currentPosition; val long = if (x.duration == C.TIME_UNSET) 0L else x.duration
         report()
+        val works = if (ready) p.addresses[address] else null
         retry?.let(main::removeCallbacks); retry = null
         ready = false; handing = true; waiting = true; x.stop()
-        Cast.play(tv, p, if (p.live) 0.0 else at / 1000.0, long / 1000.0, queue) { ok ->
+        Cast.play(tv, p, if (p.live) 0.0 else at / 1000.0, long / 1000.0, queue, works) { ok ->
             handing = false
             if (item != p) return@play
             if (ok) { item = null; close() } else { startAt = if (p.live) 0 else at; address = 0; asHls = false; noIndex = false; tries = 0; prepare() }

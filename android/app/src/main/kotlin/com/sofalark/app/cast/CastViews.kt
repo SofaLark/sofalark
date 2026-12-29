@@ -36,8 +36,26 @@ import com.sofalark.app.*
         }.heightIn(min = 54.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Tv, null, tint = Lark); Text(t.name, Modifier.padding(start = 14.dp), fontSize = 16.sp) }
         if (Cast.searching) Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), color = Lark, strokeWidth = 2.dp); Text("Looking for TVs…", Modifier.padding(start = 14.dp), color = Quiet) }
         else {
-            if (Cast.tvs.isEmpty()) Small("No TV was found. The TV has to be on and in the same Wi-Fi as this phone.", modifier = Modifier.padding(12.dp, 4.dp))
+            if (Cast.tvs.isEmpty()) {
+                Text("No TV was found", Modifier.padding(12.dp, 4.dp), fontSize = 16.sp)
+                if (Cast.offWifi) Small("This phone isn't on Wi-Fi. Connect it to the same network as the TV.", modifier = Modifier.padding(12.dp, 4.dp))
+                else {
+                    if (Cast.vpn) Small("A VPN is on, and it can hide the TV. Turn it off, or allow access to the local network in the VPN app, then look again.", color = Lark, modifier = Modifier.padding(12.dp, 4.dp))
+                    Small("The TV has to be on, and in the same network as this phone (not a guest Wi-Fi).", modifier = Modifier.padding(12.dp, 4.dp))
+                    Small("On a Samsung TV, look in Settings, under Device Connection Manager, whether this phone is blocked.", modifier = Modifier.padding(12.dp, 4.dp))
+                }
+            }
             TextButton({ Cast.search() }) { Text("Look again") }
+            var typing by remember { mutableStateOf(false) }; var typed by remember { mutableStateOf("") }
+            if (!typing) TextButton({ typing = true }) { Text("Type the TV's address") }
+            else Column(Modifier.padding(12.dp, 4.dp)) {
+                val right = Regex("""(\d{1,3}\.){3}\d{1,3}""").matches(typed.trim())
+                Small("The TV shows it as IP address in its network settings, for example 192.168.1.25.")
+                OutlinedTextField(typed, { typed = it.replace(',', '.') }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("IP address") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                Cast.trouble?.let { Small(it, color = Lark) }
+                TextButton({ Cast.search(typed.trim()) }, enabled = right) { Text("Find this TV") }
+            }
+            if (Cast.tvs.isEmpty() && Cast.details.isNotEmpty()) Small("Details: ${Cast.details}", modifier = Modifier.padding(12.dp, 4.dp))
         }
         Small("Works with most Samsung, LG, Sony, Philips and Panasonic TVs.", modifier = Modifier.padding(12.dp, 8.dp))
     }

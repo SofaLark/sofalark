@@ -38,8 +38,8 @@ class Login(val server: String, user: String, password: String, private val fetc
         }
         fun host(address: String): String? = shape.find(address)?.groupValues?.get(2)?.let { if (it.startsWith("[")) it.substringBefore(']') + "]" else it.substringBefore(':') }
 
-        /** What a TV is given: the plain stream when there is one. */
-        fun plain(addresses: List<String>) = addresses.firstOrNull { !it.substringBefore('?').endsWith(".m3u8", true) } ?: addresses[0]
+        /** The server an address belongs to. */
+        fun root(address: String) = (base(address) ?: address).substringBefore("/live/").substringBefore("/movie/").substringBefore("/series/")
         /** A playlist address of such a service holds the login: ("http://…/get.php?username=a&password=b"). */
         fun inPlaylist(address: String): InPlaylist? {
             val m = shape.find(address.trim())?.groupValues ?: return null

@@ -33,6 +33,9 @@ public final class UpnpCast {
     private static final String AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1";
     private static final int HTTP_TIMEOUT_MS = 4000;
     private static final int MAX_BODY = 512 * 1024;
+    /** Samsung TVs look at the film before they answer, and the first time they ask the viewer whether the phone may connect. */
+    private static final int SETTING_TIMEOUT_MS = 20000;
+    public static final String SILENT = "The TV didn't answer";
 
     private UpnpCast() {
     }
@@ -44,8 +47,11 @@ public final class UpnpCast {
         /** Absolute URL that receives the AVTransport SOAP calls. */
         public final String controlUrl;
         public final String serviceType;
+        /** Where the TV describes itself, for finding it again. */
+        public final String location;
 
-        Renderer(String name, String udn, String controlUrl, String serviceType) {
+        Renderer(String name, String udn, String controlUrl, String serviceType, String location) {
+            this.location = location;
             this.name = name;
             this.udn = udn;
             this.controlUrl = controlUrl;
@@ -103,6 +109,7 @@ public final class UpnpCast {
         Map<String, String> preferred = new LinkedHashMap<String, String>(); // answers that name a renderer
         Map<String, String> others = new LinkedHashMap<String, String>();    // any other device: described and filtered
         try (MulticastSocket socket = new MulticastSocket()) {
+            Lan.bind(socket);
             socket.setSoTimeout(500);
             socket.setTimeToLive(4);
             InetAddress group = InetAddress.getByName("239.255.255.250");
@@ -146,6 +153,7 @@ public final class UpnpCast {
         } catch (IOException e) {
             // no multicast on this network: nothing found
         }
+        answered = preferred.size() + others.size();
         List<Renderer> found = new ArrayList<Renderer>();
         Map<String, Boolean> seen = new LinkedHashMap<String, Boolean>();
         int described = 0;
@@ -157,6 +165,64 @@ public final class UpnpCast {
             if (renderer != null && seen.put(renderer.udn, Boolean.TRUE) == null) found.add(renderer);
         }
         return found;
+    }
+
+    /** How many devices said something at the last search. */
+    public static volatile int answered;
+
+    /** Where TVs describe themselves when nobody tells: Samsung, Sony. */
+    private static final String[] USUAL = {":9197/dmr", ":52323/dmr.xml"};
+
+    /**
+     * For networks that don't pass the usual question on (many routers don't between cable and Wi-Fi, or between their own
+     * two Wi-Fis): asks every address by itself, and looks where Samsung and Sony TVs always are. Takes about five seconds.
+     */
+    public static List<Renderer> knock(List<InetAddress> addresses) {
+        final Map<String, Renderer> found = new java.util.concurrent.ConcurrentHashMap<String, Renderer>();
+        java.util.concurrent.ExecutorService many = java.util.concurrent.Executors.newFixedThreadPool(96);
+        for (final String usual : USUAL) for (final InetAddress a : addresses) many.execute(new Runnable() {
+            @Override public void run() {
+                int port = Integer.parseInt(usual.substring(1, usual.indexOf('/')));
+                if (!Lan.listens(a, port, 700)) return;
+                Renderer r = describe("http://" + a.getHostAddress() + usual);
+                if (r != null) found.put(r.udn, r);
+            }
+        });
+        java.util.Set<String> places = new java.util.LinkedHashSet<String>();
+        try (java.net.DatagramSocket socket = new java.net.DatagramSocket()) {
+            Lan.bind(socket);
+            socket.setSoTimeout(300);
+            byte[] ask = searchRequest().getBytes(StandardCharsets.US_ASCII);
+            byte[] buffer = new byte[4096];
+            long until = 0;
+            for (int round = 0; round < 2; round++) {
+                int n = 0;
+                for (InetAddress a : addresses) {
+                    try { socket.send(new DatagramPacket(ask, ask.length, a, 1900)); } catch (IOException nobodyThere) { }
+                    if (++n % 32 == 0) try { Thread.sleep(15); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                }
+                until = System.currentTimeMillis() + (round == 0 ? 600 : 2500);
+                while (System.currentTimeMillis() < until) {
+                    try {
+                        DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                        socket.receive(packet);
+                        String location = anyLocationOf(new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8));
+                        if (location != null) places.add(location);
+                    } catch (IOException nothingYet) { /* or "nobody there": goes on */ }
+                }
+            }
+        } catch (IOException e) { /* no network */ }
+        many.shutdown();
+        try { many.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        many.shutdownNow();
+        answered = Math.max(answered, places.size() + found.size());
+        int n = 0;
+        for (String location : places) {
+            if (++n > 20) break;
+            Renderer r = describe(location);
+            if (r != null) found.put(r.udn, r);
+        }
+        return new ArrayList<Renderer>(found.values());
     }
 
     /** The up, non-loopback networks that can do multicast and have an IPv4 address (Wi-Fi, Ethernet). */
@@ -195,7 +261,7 @@ public final class UpnpCast {
                 if (control == null) continue;
                 String base = firstTag(xml, "URLBase");
                 String absolute = new URL(new URL(base != null ? base : locationUrl), control).toString();
-                return new Renderer(name != null ? unescape(name) : "TV", udn != null ? udn : absolute, absolute, type);
+                return new Renderer(name != null ? unescape(name) : "TV", udn != null ? udn : absolute, absolute, type, locationUrl);
             }
         } catch (IOException e) {
             // unreachable or malformed: not usable
@@ -224,6 +290,7 @@ public final class UpnpCast {
             first = soap(tv, "SetAVTransportURI",
                 "<InstanceID>0</InstanceID><CurrentURI>" + uri + "</CurrentURI><CurrentURIMetaData>" + didl + "</CurrentURIMetaData>");
             if (first == null) break;
+            if (first.equals(SILENT)) return first; // another wording doesn't make it answer
         }
         if (first != null) return first + " (sent a " + kindOf(streamUrl) + " link)";
         String played = soap(tv, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>");
@@ -256,7 +323,7 @@ public final class UpnpCast {
             + "<s:Body><u:GetPositionInfo xmlns:u=\"" + tv.serviceType + "\"><InstanceID>0</InstanceID></u:GetPositionInfo></s:Body></s:Envelope>";
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(tv.controlUrl).openConnection();
+            c = Lan.open(tv.controlUrl);
             c.setConnectTimeout(HTTP_TIMEOUT_MS);
             c.setReadTimeout(HTTP_TIMEOUT_MS);
             c.setRequestMethod("POST");
@@ -294,7 +361,7 @@ public final class UpnpCast {
             + "<s:Body><u:" + action + " xmlns:u=\"" + tv.serviceType + "\"><InstanceID>0</InstanceID></u:" + action + "></s:Body></s:Envelope>";
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(tv.controlUrl).openConnection();
+            c = Lan.open(tv.controlUrl);
             c.setConnectTimeout(HTTP_TIMEOUT_MS);
             c.setReadTimeout(HTTP_TIMEOUT_MS);
             c.setRequestMethod("POST");
@@ -372,9 +439,9 @@ public final class UpnpCast {
             + "<s:Body><u:" + action + " xmlns:u=\"" + tv.serviceType + "\">" + arguments + "</u:" + action + "></s:Body></s:Envelope>";
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(tv.controlUrl).openConnection();
+            c = Lan.open(tv.controlUrl);
             c.setConnectTimeout(HTTP_TIMEOUT_MS);
-            c.setReadTimeout(HTTP_TIMEOUT_MS);
+            c.setReadTimeout(action.equals("SetAVTransportURI") || action.equals("Play") ? SETTING_TIMEOUT_MS : HTTP_TIMEOUT_MS);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"");
@@ -387,7 +454,7 @@ public final class UpnpCast {
             String fault = firstTag(readAll(c.getErrorStream()), "errorDescription");
             return fault != null ? fault : "The TV answered " + code;
         } catch (IOException e) {
-            return "Could not reach the TV";
+            return SILENT;
         } finally {
             if (c != null) c.disconnect();
         }
@@ -396,7 +463,7 @@ public final class UpnpCast {
     // ---- small helpers ------------------------------------------------------------------------
 
     static String httpGet(String url) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = Lan.open(url);
         try {
             c.setConnectTimeout(HTTP_TIMEOUT_MS);
             c.setReadTimeout(HTTP_TIMEOUT_MS);

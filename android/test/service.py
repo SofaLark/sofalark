@@ -28,6 +28,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p[-1].startswith("5."): return self.say(407) # what one real service says for channels that are out of order
             if p[-1].startswith("4."): time.sleep(60); return # never answers
             if p[-1].startswith("3."): time.sleep(9) # slow, but it comes
+            if os.environ.get("SLOW") and p[-1].endswith(".ts"): time.sleep(12) # SLOW=1: plain streams take their time to begin, as at some real services
             if p[-1] in ("1.m3u8", "2.m3u8"): return self.say(302, Location=me + "/edge/live.m3u8")
             if p[-1].endswith("m3u8"): return self.say(404)
             if len(p) == 5: return self.say(302, Location=me + "/edge/live.ts")
