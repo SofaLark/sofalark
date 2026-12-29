@@ -4,6 +4,8 @@ import SwiftUI
 /// The TVs without AirPlay that were found, and what to do when there is none.
 struct PickTV: View {
     @ObservedObject private var tvs = TVs.shared
+    @State private var typing = false
+    @State private var typed = ""
     let choose: (TV) -> Void
     let close: () -> Void
     var body: some View {
@@ -14,8 +16,21 @@ struct PickTV: View {
                         ForEach(tvs.found) { t in Button { choose(t) } label: { Label(t.name, systemImage: "tv") } }
                         if tvs.searching { HStack(spacing: 14) { ProgressView(); Text("Looking for TVs…").foregroundStyle(Color.quiet) } }
                         else {
-                            if tvs.found.isEmpty { Text("No TV was found. The TV has to be on and in the same Wi-Fi as this phone.").foregroundStyle(Color.quiet) }
+                            if tvs.found.isEmpty, !tvs.blocked { Text(tvs.offWifi ? "This phone isn't on Wi-Fi. Connect it to the same network as the TV." : "No TV was found. The TV has to be on, and in the same network as this phone (not a guest Wi-Fi).").foregroundStyle(Color.quiet) }
+                            if tvs.found.isEmpty, tvs.vpn { Text("A VPN is on, and it can hide the TV. Turn it off for a moment, then look again.").foregroundStyle(Color.lark) }
+                        }
+                        if tvs.blocked {
+                            Text("iPhone doesn't let Sofalark look for TVs yet. Choose Allow when it asks, or turn on Local Network for Sofalark in Settings.").foregroundStyle(Color.lark)
+                            Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                        }
+                        if !tvs.searching {
                             Button("Look again") { tvs.search() }
+                            if typing {
+                                TextField("IP address, for example 192.168.1.25", text: $typed).keyboardType(.numbersAndPunctuation).autocorrectionDisabled().textInputAutocapitalization(.never)
+                                if let w = tvs.trouble { Text(w).foregroundStyle(Color.lark) }
+                                Button("Find this TV") { tvs.search(at: typed.trimmingCharacters(in: .whitespaces)) }.disabled(Dlna.number(typed.trimmingCharacters(in: .whitespaces)) == nil)
+                            } else { Button("Type the TV's address") { typing = true } }
+                            if tvs.found.isEmpty, !tvs.details.isEmpty { Text("Details: \(tvs.details)").font(.footnote).foregroundStyle(Color.quiet) }
                         }
                     } footer: { Text("For TVs without AirPlay: most Samsung, LG, Sony, Philips and Panasonic TVs. If yours has AirPlay, that works better: use the other button. If no TV shows up, look in the phone's Settings, under Privacy, Local Network, whether Sofalark is on.") }
                 }
@@ -40,7 +55,7 @@ struct OnOtherTV: View {
                 Button { open = true } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(tvs.busy ? tvs.note ?? "" : "Playing on \(tvs.tv?.name ?? "your TV")").font(.caption).foregroundStyle(Color.quiet).lineLimit(1)
+                        Text(tvs.busy ? tvs.note ?? "" : tvs.carried ? "On \(tvs.tv?.name ?? "your TV"), keep the app open" : "Playing on \(tvs.tv?.name ?? "your TV")").font(.caption).foregroundStyle(Color.quiet).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).contentShape(Rectangle())
                 }
@@ -70,6 +85,7 @@ struct RemoteView: View {
                             .overlay { Picture(address: p.episode?.art ?? p.entry.art, size: 225, fill: !p.live, fallback: p.title) }.clipShape(RoundedRectangle(cornerRadius: 14))
                         VStack(spacing: 4) { Text(p.title).font(.title3.weight(.bold)); if !p.subtitle.isEmpty { Text(p.subtitle).font(.subheadline).foregroundStyle(Color.quiet) } }.multilineTextAlignment(.center)
                         if let n = tvs.note { Text(n).font(.footnote).foregroundStyle(Color.lark).multilineTextAlignment(.center) }
+                        if tvs.carried, !tvs.busy { Text("Keep Sofalark open on this phone: the TV gets this through it.").font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center) }
                         if tvs.busy { ProgressView() }
                         if !p.live, tvs.length > 0 {
                             let at = drag ?? min(tvs.seconds, tvs.length)

@@ -85,6 +85,18 @@ final class AppTests: XCTestCase {
         t.play(no, on: tv, from: 0); try await wait(30, "says no") { t.tv == nil && t.note != nil }; print("FILM TV: \(t.note ?? "")"); t.note = nil
     }
 
+    /// Like many Samsungs (Tests/tv.py, port 9197): doesn't hear the search, and takes films only from the phone.
+    func testShyTV() async throws {
+        let t = TVs.shared
+        t.search(at: "127.0.0.1"); try await wait(40, "search") { !t.searching }
+        print("FILM TV search: \(t.found.map(\.name)), \(t.details), blocked \(t.blocked)")
+        let tv = try XCTUnwrap(t.found.first { $0.name == "Bedroom TV" }, "\(t.found)")
+        t.play(film("plain.mp4"), on: tv, from: 0)
+        try await wait(60, "plays through the phone") { !t.busy && t.seconds > 3 }
+        XCTAssertTrue(t.carried); XCTAssertNil(t.note); print("FILM TV through the phone at \(t.seconds)")
+        t.stop(); XCTAssertFalse(t.carried); XCTAssertNil(t.tv)
+    }
+
     /// An .mp4 goes straight to Apple's player. On 2026-12-27 one took 33 s instead of 5 on a slow Mac: several in a row, and is the app itself stuck meanwhile?
     func testPlainFilmAgainAndAgain() async throws {
         for n in 1...5 {

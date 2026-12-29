@@ -24,6 +24,13 @@ final class FilmServer {
         set { lock.lock(); let old = relay; relay = newValue; lock.unlock(); if old !== newValue { old?.close() } }
     }
 
+    private var passed: FilmPass.Film?
+    /// The film a TV may fetch from here as it is.
+    var film: FilmPass.Film? {
+        get { lock.lock(); defer { lock.unlock() }; return passed }
+        set { lock.lock(); passed = newValue; lock.unlock() }
+    }
+
     /// Calls back on the main queue with the address to use, nil when it can't listen.
     func start(forTV: Bool, ready: @escaping (String?) -> Void) {
         let ip = forTV ? Self.wifiAddress() : nil
@@ -57,7 +64,7 @@ final class FilmServer {
     }
 
     /// Nothing is playing: stop listening.
-    func stop() { live = nil; own?.cancel(); wifi?.cancel(); own = nil; wifi = nil }
+    func stop() { live = nil; film = nil; own?.cancel(); wifi?.cancel(); own = nil; wifi = nil }
 
     static func wifiAddress() -> String? {
         var list: UnsafeMutablePointer<ifaddrs>?
@@ -83,8 +90,9 @@ final class FilmServer {
                 guard first.count >= 2, first[0] == "GET" || first[0] == "HEAD", first[1].hasPrefix("/hls/") else { Self.send(c, .text(404, "not here")); return }
                 let path = String(first[1].prefix { $0 != "?" }), onlyHead = first[0] == "HEAD"
                 let parts = path.split(separator: "/").map(String.init) // hls, id, name
+                let range = lines.first { $0.lowercased().hasPrefix("range:") }.map { $0.dropFirst(6).trimmingCharacters(in: .whitespaces) }
+                if let f = self?.film, parts.count == 3, parts[1] == f.id { FilmPass.serve(c, f, range: range, onlyHead: onlyHead); return }
                 if let l = self?.live, parts.count == 3, parts[1] == l.id {
-                    let range = lines.first { $0.lowercased().hasPrefix("range:") }.map { $0.dropFirst(6).trimmingCharacters(in: .whitespaces) }
                     l.handle(parts[2], range: range) { a in
                         Self.send(c, HttpResponse(status: a.status, contentType: a.type, body: a.body, contentRange: a.contentRange), onlyHead: onlyHead)
                     }

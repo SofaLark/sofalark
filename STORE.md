@@ -81,6 +81,10 @@ Guide with all channels side by side (Pro), .mkv films without an index, refresh
 - **For the reviewer:** Signing in is optional. The buyer can add the email addresses of people they share with; those sign in with their own email. Five devices in all. Pro is sold only through In-App Purchase, and the server accepts only a purchase signed by the App Store.
 - **Website:** branch `sharing` of SofaLark/website: first commit (privacy, delete) with the server, second (help, what's new) when 1.4 is out. It replaces the branch `sign-in`.
 
+## Version 1.4.1 (branch `sign-in-live`)
+A client (2026-12-29): AirPlay works, the app's own list finds no TV. Not proven which of these it is: the first search ended before "Allow" was chosen for the local network; the TV doesn't answer a question sent to it alone (the usual call to the whole Wi-Fi needs Apple's permission `com.apple.developer.networking.multicast`, to be asked for); a VPN. Now: waits for "Allow" and says when it's missing, looks where Samsung (9197) and Sony (52323) describe themselves, remembers TVs, takes a typed address, shows details. A TV that refuses the service's address gets the film through the phone (`FilmPass`, channels `LiveRelay`); the app then has to stay open.
+- "What's New": The app finds more TVs without AirPlay, tells you what to do when it finds none, and plays on TVs that used to refuse a movie.
+
 ## Deadline: April 2027, build with Xcode 27
 Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.
 To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).

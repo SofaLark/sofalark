@@ -5,67 +5,123 @@ import SwiftUI
 /// A TV that takes films over DLNA, as most Samsung, LG, Sony and Philips TVs do, also those without AirPlay.
 struct TV: Identifiable, Equatable, Sendable {
     let id: String, name: String, control: URL, service: String
+    /// Where it describes itself, for finding it again.
+    let place: URL
 }
 
 /// Finds such TVs and talks to them. The usual way is to call out to the whole Wi-Fi at once, for which Apple wants a special permission.
 /// So every address in the Wi-Fi is asked by itself: the TVs answer that as well.
 enum Dlna {
-    static func find(seconds: Double = 4) async -> [TV] {
-        let places = await Task.detached(priority: .userInitiated) { ask(seconds) }.value
-        return await withTaskGroup(of: TV?.self) { g in
+    /// What a search was like.
+    struct Look: Sendable { var tvs: [TV] = [], answered = 0 }
+
+    /// [at]: only this address, as the viewer typed it. [blocked] hears whether iOS lets the app into the home network at all: the first
+    /// time it asks the viewer, and says no until "Allow" is chosen.
+    static func find(at: String? = nil, blocked: @escaping @Sendable (Bool) -> Void) async -> Look {
+        let hosts = at.map { number($0).map { [$0] } ?? [] } ?? neighbours()
+        let places = await Task.detached(priority: .userInitiated) { ask(hosts, 4, blocked) }.value
+        var l = Look(tvs: await describe(places), answered: places.count)
+        guard l.tvs.isEmpty || at != nil else { return l }
+        // Some TVs only answer a call to the whole Wi-Fi, which Apple doesn't let every app send. Samsung's and Sony's always describe themselves at the same place.
+        let near = at != nil ? hosts : hosts.filter { $0 & 0xFFFF_FF00 == (wifi()?.me ?? 0) & 0xFFFF_FF00 }
+        let more = await Task.detached(priority: .userInitiated) { knock(near) }.value
+        for t in await describe(more) where !l.tvs.contains(where: { $0.id == t.id }) { l.tvs.append(t) }
+        l.answered += more.count
+        return l
+    }
+    static func describe(_ places: Set<URL>) async -> [TV] {
+        await withTaskGroup(of: TV?.self) { g in
             for p in places { g.addTask { await describe(p) } }
             var out: [TV] = []
             for await t in g { if let t = t, !out.contains(where: { $0.id == t.id }) { out.append(t) } }
-            return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return out
         }
     }
 
-    /// This phone's address in the Wi-Fi and the size of its network.
-    private static func wifi() -> (me: UInt32, mask: UInt32)? {
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0 else { return nil }
+    static func number(_ ip: String) -> UInt32? {
+        let p = ip.split(separator: ".", omittingEmptySubsequences: false).map { UInt32($0) ?? 256 }
+        return p.count == 4 && p.allSatisfy { $0 < 256 } ? p.reduce(0) { $0 << 8 | $1 } : nil
+    }
+    static func text(_ n: UInt32) -> String { "\(n >> 24).\(n >> 16 & 255).\(n >> 8 & 255).\(n & 255)" }
+
+    /// This phone's address in the Wi-Fi and the size of its network; whether a VPN is on.
+    static func networks() -> (wifi: (me: UInt32, mask: UInt32)?, vpn: Bool) {
+        var list: UnsafeMutablePointer<ifaddrs>?, home: (me: UInt32, mask: UInt32)?, vpn = false
+        guard getifaddrs(&list) == 0 else { return (nil, false) }
         defer { freeifaddrs(list) }
         var i = list
         while let x = i {
             defer { i = x.pointee.ifa_next }
-            guard let a = x.pointee.ifa_addr, let m = x.pointee.ifa_netmask, a.pointee.sa_family == UInt8(AF_INET), String(cString: x.pointee.ifa_name) == "en0" else { continue }
+            guard let a = x.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: x.pointee.ifa_name)
+            if ["utun", "ipsec", "ppp", "tap"].contains(where: { name.hasPrefix($0) }) { vpn = true } // iOS has such ones for itself too, but without an address of this kind
             func n(_ p: UnsafeMutablePointer<sockaddr>) -> UInt32 { p.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) } }
-            return (n(a), n(m))
+            if name == "en0", let m = x.pointee.ifa_netmask { home = (n(a), n(m)) }
         }
-        return nil
+        return (home, vpn)
     }
-
-    /// The addresses of the descriptions of everything that answers.
-    private static func ask(_ seconds: Double) -> Set<URL> {
-        let s = socket(AF_INET, SOCK_DGRAM, 0)
-        guard s >= 0 else { return [] }
-        defer { close(s) }
-        var wait = timeval(tv_sec: 0, tv_usec: 200_000), room: Int32 = 512 * 1024
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size)); setsockopt(s, SOL_SOCKET, SO_RCVBUF, &room, 4)
+    private static func wifi() -> (me: UInt32, mask: UInt32)? { networks().wifi }
+    private static func neighbours() -> [UInt32] {
         var hosts: [UInt32] = []
         if let w = wifi() {
             let mask = w.mask | 0xFFFF_FC00 // at most a thousand
             let net = w.me & mask, last = net | ~mask
-            if last > net + 1 { hosts = Array((net + 1)..<last) }
+            if last > net + 1 { hosts = Array((net + 1)..<last).filter { $0 != w.me } }
         }
         #if targetEnvironment(simulator)
         hosts.append(0x7F00_0001) // the tests' made-up TV
         #endif
-        func send(_ kind: String) {
+        return hosts
+    }
+
+    private static func address(_ h: UInt32, _ port: UInt16) -> sockaddr_in {
+        var to = sockaddr_in()
+        to.sin_family = sa_family_t(AF_INET); to.sin_port = port.bigEndian; to.sin_addr.s_addr = h.bigEndian; to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        return to
+    }
+    /// Over the Wi-Fi itself, also while a VPN or mobile data is the usual way out.
+    private static func overWifi(_ s: Int32, _ hosts: [UInt32]) {
+        guard !hosts.contains(0x7F00_0001) else { return }
+        var n = if_nametoindex("en0")
+        if n != 0 { setsockopt(s, IPPROTO_IP, IP_BOUND_IF, &n, socklen_t(MemoryLayout<UInt32>.size)) }
+    }
+
+    /// The addresses of the descriptions of everything that answers.
+    private static func ask(_ hosts: [UInt32], _ seconds: Double, _ blocked: @Sendable (Bool) -> Void) -> Set<URL> {
+        let s = socket(AF_INET, SOCK_DGRAM, 0)
+        guard s >= 0, !hosts.isEmpty else { return [] }
+        defer { close(s) }
+        var wait = timeval(tv_sec: 0, tv_usec: 200_000), room: Int32 = 512 * 1024
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size)); setsockopt(s, SOL_SOCKET, SO_RCVBUF, &room, 4)
+        overWifi(s, hosts)
+        /// Whether any of it went out.
+        func send(_ kind: String) -> Bool {
+            var out = false
             for (n, h) in hosts.enumerated() {
-                var to = sockaddr_in()
-                to.sin_family = sa_family_t(AF_INET); to.sin_port = UInt16(1900).bigEndian; to.sin_addr.s_addr = h.bigEndian; to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-                let text = "M-SEARCH * HTTP/1.1\r\nHOST: \(h >> 24).\(h >> 16 & 255).\(h >> 8 & 255).\(h & 255):1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: \(kind)\r\nUSER-AGENT: iOS UPnP/1.1 Sofalark\r\n\r\n"
-                let d = Array(text.utf8)
-                _ = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(s, d, d.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                var to = address(h, 1900)
+                let words = "M-SEARCH * HTTP/1.1\r\nHOST: \(text(h)):1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: \(kind)\r\nUSER-AGENT: iOS UPnP/1.1 Sofalark\r\n\r\n"
+                let d = Array(words.utf8)
+                let r = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(s, d, d.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                if r > 0 { out = true }
                 if n % 64 == 63 { usleep(10_000) }
             }
+            return out
         }
+        let renderer = "urn:schemas-upnp-org:device:MediaRenderer:1"
+        // The first time iOS asks the viewer whether the app may look around in the Wi-Fi. The search begins when that is settled.
+        var open = send(renderer)
+        if !open {
+            blocked(true)
+            let patience = Date().addingTimeInterval(25)
+            while !open, Date() < patience { usleep(700_000); open = send(renderer) }
+            guard open else { return [] }
+        }
+        blocked(false)
         var found = Set<URL>(), b = [UInt8](repeating: 0, count: 4096)
         let end = Date().addingTimeInterval(seconds); var round = 0
         while Date() < end {
-            if round == 0 { send("urn:schemas-upnp-org:device:MediaRenderer:1") } else if round == 5 { send("urn:schemas-upnp-org:service:AVTransport:1") } else if round == 9 { send("ssdp:all") }
             round += 1
+            if round == 3 { _ = send(renderer) } else if round == 6 { _ = send("urn:schemas-upnp-org:service:AVTransport:1") } else if round == 10 { _ = send("ssdp:all") }
             while true {
                 let n = recv(s, &b, b.count, 0)
                 guard n > 0 else { break }
@@ -76,9 +132,51 @@ enum Dlna {
         return found
     }
 
+    /// Looks at every address whether a Samsung or Sony TV describes itself there. About five seconds.
+    private static func knock(_ hosts: [UInt32]) -> Set<URL> {
+        var found = Set<URL>()
+        for (port, page) in [(UInt16(9197), "/dmr"), (UInt16(52323), "/dmr.xml")] {
+            for start in stride(from: 0, to: hosts.count, by: 80) { // an app may have only so many connections at once
+                var open: [(s: Int32, host: UInt32)] = []
+                func there(_ h: UInt32) { if let u = URL(string: "http://\(text(h)):\(port)\(page)") { found.insert(u) } }
+                for h in hosts[start..<min(start + 80, hosts.count)] {
+                    let s = socket(AF_INET, SOCK_STREAM, 0)
+                    guard s >= 0 else { continue }
+                    _ = fcntl(s, F_SETFL, O_NONBLOCK)
+                    overWifi(s, hosts)
+                    var to = address(h, port)
+                    let r = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                    if r != 0, errno == EINPROGRESS { open.append((s, h)); continue }
+                    if r == 0 { there(h) }
+                    close(s)
+                }
+                let end = Date().addingTimeInterval(0.7)
+                while !open.isEmpty {
+                    let left = Int32(end.timeIntervalSinceNow * 1000)
+                    guard left > 0 else { break }
+                    var p = open.map { pollfd(fd: $0.s, events: Int16(POLLOUT), revents: 0) }
+                    guard poll(&p, nfds_t(p.count), left) > 0 else { break }
+                    for i in p.indices.reversed() where p[i].revents != 0 {
+                        var e: Int32 = 0, n = socklen_t(MemoryLayout<Int32>.size)
+                        if getsockopt(open[i].s, SOL_SOCKET, SO_ERROR, &e, &n) == 0, e == 0 { there(open[i].host) }
+                        close(open[i].s); open.remove(at: i)
+                    }
+                }
+                for o in open { close(o.s) }
+            }
+        }
+        return found
+    }
+
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 5; c.timeoutIntervalForResource = 8
+        return URLSession(configuration: c)
+    }()
+    /// For what a TV thinks about: Samsung's look at the film before they answer, and the first time they ask the viewer whether the phone may connect.
+    private static let patient: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 22
         return URLSession(configuration: c)
     }()
     private static func describe(_ u: URL) async -> TV? {
@@ -86,7 +184,7 @@ enum Dlna {
         let x = String(decoding: d, as: UTF8.self)
         for s in all("service", in: x) {
             guard let t = tag("serviceType", in: s), t.contains("AVTransport"), let c = tag("controlURL", in: s), let to = URL(string: unescaped(c), relativeTo: tag("URLBase", in: x).flatMap { URL(string: $0) } ?? u)?.absoluteURL else { continue }
-            return TV(id: tag("UDN", in: x) ?? to.absoluteString, name: tag("friendlyName", in: x).map(unescaped) ?? "TV", control: to, service: t)
+            return TV(id: tag("UDN", in: x) ?? to.absoluteString, name: tag("friendlyName", in: x).map(unescaped) ?? "TV", control: to, service: t, place: u)
         }
         return nil
     }
@@ -108,13 +206,15 @@ enum Dlna {
 
     // MARK: talking
 
-    struct Refusal: Error { let why: String }
+    struct Refusal: Error { let why: String; var silent = false }
     @discardableResult static func say(_ tv: TV, _ action: String, _ more: String = "") async throws -> String {
         var r = URLRequest(url: tv.control)
         r.httpMethod = "POST"
         r.setValue("text/xml; charset=\"utf-8\"", forHTTPHeaderField: "Content-Type"); r.setValue("\"\(tv.service)#\(action)\"", forHTTPHeaderField: "SOAPACTION")
         r.httpBody = Data("<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:\(action) xmlns:u=\"\(tv.service)\"><InstanceID>0</InstanceID>\(more)</u:\(action)></s:Body></s:Envelope>".utf8)
-        guard let (d, a) = try? await session.data(for: r) else { throw Refusal(why: "It didn't answer.") }
+        let s = action == "SetAVTransportURI" || action == "Play" ? patient : session
+        if s === patient { r.timeoutInterval = 20 }
+        guard let (d, a) = try? await s.data(for: r) else { throw Refusal(why: "It didn't answer.", silent: true) }
         let x = String(decoding: d, as: UTF8.self), code = (a as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw Refusal(why: tag("errorDescription", in: x) ?? "It answered \(code).") }
         return x
@@ -132,7 +232,10 @@ enum Dlna {
                 try await say(tv, "SetAVTransportURI", "<CurrentURI>\(escaped(u.absoluteString))</CurrentURI><CurrentURIMetaData>\(d)</CurrentURIMetaData>")
                 try await say(tv, "Play", "<Speed>1</Speed>")
                 return
-            } catch { first = first ?? error }
+            } catch {
+                first = first ?? error
+                if (error as? Refusal)?.silent == true { throw error } // another wording doesn't make it answer
+            }
         }
         throw first ?? Refusal(why: "")
     }
@@ -148,7 +251,7 @@ enum Dlna {
 }
 
 /// What plays on such a TV. The TV fetches the film by itself, so it goes on while the phone sleeps; the next episode and the place to go
-/// on from need the app to be open.
+/// on from need the app to be open, and so does a film that goes through the phone.
 @MainActor
 final class TVs: ObservableObject {
     static let shared = TVs()
@@ -167,28 +270,61 @@ final class TVs: ObservableObject {
     private var jump: Task<Void, Never>?
     private var startedAt = Date.distantPast
 
-    func search() {
+    /// iOS doesn't let the app into the home network, or not yet.
+    @Published private(set) var blocked = false
+    /// Why a typed address didn't lead to a TV.
+    @Published private(set) var trouble: String?
+    /// What the last search was like, for telling us when it finds nothing. No names, no logins.
+    @Published private(set) var details = ""
+    @Published private(set) var vpn = false
+    @Published private(set) var offWifi = false
+    /// The film goes through this phone: the app has to stay open.
+    @Published private(set) var carried = false
+
+    /// [at]: only there, as the viewer typed it.
+    func search(at: String? = nil) {
         guard !searching else { return }
-        searching = true
+        searching = true; trouble = nil; blocked = false
         Task {
-            let new = await Dlna.find()
-            found = (new + found.filter { f in !new.contains { $0.id == f.id } }).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            let n = Dlna.networks(), before = Set(found.map(\.id))
+            vpn = n.vpn; offWifi = n.wifi == nil
+            let known = Set((UserDefaults.standard.stringArray(forKey: "tvs") ?? []).compactMap { URL(string: $0) })
+            let again = Task { add(await Dlna.describe(known)) } // where they were before
+            let l = await Dlna.find(at: at) { b in Task { @MainActor in TVs.shared.blocked = b } }
+            await again.value
+            add(l.tvs)
+            if at != nil, !blocked, l.tvs.isEmpty { trouble = "Nothing there answered as a TV that films can be sent to. Check the address, and that the TV is on." }
+            if at != nil, l.tvs.contains(where: { before.contains($0.id) }) { trouble = nil }
+            let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+            var d: [String] = []
+            if let w = n.wifi { d.append("Wi-Fi " + Dlna.text(w.me)) } else { d.append("no Wi-Fi") }
+            d.append("\(l.answered) answered"); d.append(vpn ? "VPN on" : "no VPN"); d.append(blocked ? "local network off" : "local network on")
+            d.append("iOS " + UIDevice.current.systemVersion); d.append(v)
+            details = d.joined(separator: ", ")
             searching = false
         }
+    }
+    private func add(_ new: [TV]) {
+        guard !new.isEmpty else { return }
+        found = (new + found.filter { f in !new.contains { $0.id == f.id } }).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        UserDefaults.standard.set(found.prefix(8).map(\.place.absoluteString), forKey: "tvs")
     }
 
     func play(_ p: Playable, on t: TV, from at: Double, length long: Double = 0, then next: [Playable] = []) {
         report()
-        watch?.cancel(); jump?.cancel()
+        watch?.cancel(); jump?.cancel(); letGo()
         tv = t; item = p; queue = next; busy = true; paused = false; seconds = at; length = long > 0 ? long : p.episode?.seconds ?? 0
-        note = "Asking \(t.name)…"
+        note = "Asking \(t.name)… If the TV asks whether this phone may connect, choose Allow."
         watch = Task {
-            var why: String?
-            for u in p.forTV {
-                do { try await Dlna.play(t, u, p.title); why = nil; break } catch { why = why ?? (error as? Dlna.Refusal)?.why ?? "" }
+            var no = await attempt(t, p)
+            // Many accounts allow one viewer at a time, and a service takes a moment to see that the phone has stopped.
+            if no?.took == true, !Task.isCancelled {
+                note = "Trying \(t.name) once more…"
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if !Task.isCancelled { no = await attempt(t, p) }
             }
             guard !Task.isCancelled else { return }
-            if let w = why { clear(); note = "\(t.name) didn't take it. \(w)"; return }
+            if let n = no { clear(); note = "\(t.name) didn't take it. \(n.why)"; return }
             note = nil
             if !p.live, at > 30 {
                 note = "Going to where you were…"
@@ -200,6 +336,72 @@ final class TVs: ObservableObject {
             busy = false; startedAt = Date()
             await follow(t, p)
         }
+    }
+
+    private struct No { let why: String; var took = false }
+    /// The ways to a TV, one after the other: each address straight, then through this phone, because many Samsung TVs refuse a media service's own. Nil: it plays.
+    private func attempt(_ t: TV, _ p: Playable) async -> No? {
+        var said: String?, took = false
+        for u in p.forTV { for phone in [false, true] {
+            if Task.isCancelled { return No(why: "") }
+            letGo()
+            var to = u
+            if phone {
+                guard let x = await throughPhone(p, u) else { continue }
+                if Task.isCancelled { return No(why: "") }
+                to = x; carried = true; UIApplication.shared.isIdleTimerDisabled = true
+            }
+            do { try await Dlna.play(t, to, p.title) } catch {
+                let e = error as? Dlna.Refusal
+                said = e?.why ?? said
+                if e?.silent == true, await Dlna.state(t) == nil { return No(why: "It doesn't answer. If the TV asks whether this phone may connect, choose Allow, then try again.") }
+                continue
+            }
+            if await plays(t) { return nil }
+            if Task.isCancelled { return No(why: "") }
+            took = true
+            _ = try? await Dlna.say(t, "Stop")
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        } }
+        letGo()
+        return took ? No(why: "It couldn't play it. The service may be busy, or allow only one viewer at a time.", took: true) : No(why: said ?? "")
+    }
+    /// Whether the TV really plays: many say yes to an address and give up a moment later. One that never says how it is doing is believed.
+    private func plays(_ t: TV) async -> Bool {
+        var idle = 0, mute = 0
+        for i in 0..<20 {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled { return false }
+            switch await Dlna.state(t) {
+            case "PLAYING":
+                idle = 0
+                if i >= 2 { return true }
+                if let a = await Dlna.place(t).at, a > 0 { return true }
+            case nil: mute += 1; if mute >= 4 { return true }
+            case "STOPPED", "NO_MEDIA_PRESENT": idle += 1; if idle >= 5 { return false }
+            default: idle = 0
+            }
+        }
+        let s = await Dlna.state(t)
+        return s == nil || s == "PLAYING" || s?.hasPrefix("PAUSED") == true
+    }
+    /// The address at which this phone hands the film or channel on.
+    private func throughPhone(_ p: Playable, _ u: URL) async -> URL? {
+        if p.live, u.pathExtension.lowercased() != "m3u8" { return nil } // only channels in pieces can be handed on
+        let base: String? = await withCheckedContinuation { c in FilmServer.shared.start(forTV: true) { c.resume(returning: $0) } }
+        guard let b = base, !b.contains("127.0.0.1") else { return nil }
+        if p.live {
+            let r = Playback.relay(p)
+            FilmServer.shared.live = r
+            return URL(string: "\(b)/hls/\(r.id)/\(LiveRelay.first)")
+        }
+        let f = FilmPass.Film(url: u, agent: p.entry.agent ?? Playback.agent)
+        FilmServer.shared.film = f
+        return URL(string: "\(b)/hls/\(f.id)/film.\(u.pathExtension.isEmpty ? "mpg" : u.pathExtension.lowercased())")
+    }
+    private func letGo() {
+        guard carried else { return }
+        carried = false; FilmServer.shared.stop(); UIApplication.shared.isIdleTimerDisabled = false
     }
 
     /// Has the TV go to another place, and looks whether it did: many say yes and stay where they are. One that never says where it is, is believed.
@@ -286,7 +488,7 @@ final class TVs: ObservableObject {
         if let t = t { Task { try? await Dlna.say(t, "Stop") } }
     }
     private func clear() {
-        jump?.cancel(); jump = nil
+        jump?.cancel(); jump = nil; letGo()
         tv = nil; item = nil; queue = []; busy = false; paused = false; seconds = 0; length = 0; note = nil
         let w = watch; watch = nil; w?.cancel()
     }
@@ -294,9 +496,9 @@ final class TVs: ObservableObject {
 }
 
 extension Playable {
-    /// What a TV gets, best first. TVs like a channel as one plain stream better than in pieces.
+    /// What a TV gets, best first. A plain stream can take a service ten seconds to begin, and a TV doesn't wait that long: in pieces first.
     var forTV: [URL] {
         guard live, url.pathExtension.lowercased() == "m3u8", url.path.contains("/live/"), let c = URL(string: url.absoluteString.replacingOccurrences(of: ".m3u8", with: ".ts")) else { return [url] }
-        return [c, url]
+        return [url, c]
     }
 }
