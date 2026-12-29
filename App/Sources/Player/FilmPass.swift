@@ -5,14 +5,23 @@ import Network
 /// part of the film. Each of its questions gets one of these.
 final class FilmPass: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// The film the TV may fetch from here.
-    struct Film { let id = UUID().uuidString.replacingOccurrences(of: "-", with: ""), url: URL, agent: String }
+    struct Film {
+        let id: String
+        let url: URL
+        let agent: String
+        init(url: URL, agent: String) { id = UUID().uuidString.replacingOccurrences(of: "-", with: ""); self.url = url; self.agent = agent }
+    }
 
     private let c: NWConnection, film: Film, onlyHead: Bool
     private let line = OperationQueue()
     private var session: URLSession?, task: URLSessionDataTask?
     private var waiting = 0, resting = false
 
-    private init(_ c: NWConnection, _ film: Film, onlyHead: Bool) { self.c = c; self.film = film; self.onlyHead = onlyHead; line.maxConcurrentOperationCount = 1 }
+    private init(_ c: NWConnection, _ film: Film, onlyHead: Bool) {
+        self.c = c; self.film = film; self.onlyHead = onlyHead
+        super.init()
+        line.maxConcurrentOperationCount = 1
+    }
 
     static func serve(_ c: NWConnection, _ film: Film, range: String?, onlyHead: Bool) {
         let p = FilmPass(c, film, onlyHead: onlyHead)
