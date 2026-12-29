@@ -20,8 +20,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -85,7 +88,14 @@ object Playback {
     var onClose: (() -> Unit)? = null
 
     private var session: MediaSession? = null
-    private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
+    private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000).setTransferListener(object : TransferListener {
+        override fun onTransferInitializing(s: DataSource, d: DataSpec, net: Boolean) {}
+        override fun onTransferStart(s: DataSource, d: DataSpec, net: Boolean) {}
+        override fun onBytesTransferred(s: DataSource, d: DataSpec, net: Boolean, n: Int) { arrived.addAndGet(n.toLong()) }
+        override fun onTransferEnd(s: DataSource, d: DataSpec, net: Boolean) {}
+    })
+    /** Bytes that came in, ever. */
+    private val arrived = java.util.concurrent.atomic.AtomicLong()
     /** A server that says no is not asked again at once: that is for [again], which waits a little longer each time. */
     private val patience = object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo) =
@@ -198,6 +208,7 @@ object Playback {
         waiting = true; slow(p)
         if (startAt > 0) x.setMediaItem(m.build(), startAt) else x.setMediaItem(m.build())
         x.prepare(); x.play()
+        patient(true)
     }
 
     /** Nobody should look at a turning ring without knowing why. */
@@ -213,20 +224,43 @@ object Playback {
                 ready = true; problem = null; note = null; refused = null
                 val p = item; if (p != null) { onWorks?.invoke(p, p.addresses[address]); main.postDelayed({ if (playing && item == p) tries = 0 }, if (p.live) 20_000 else 60_000) }
             }
-            stalled?.let(main::removeCallbacks); stalled = null
-            // A channel that sends nothing for a while without breaking off: a fresh connection often helps.
-            if (state == Player.STATE_BUFFERING && item?.live == true) stalled = Runnable { if (player?.playbackState == Player.STATE_BUFFERING && player?.playWhenReady == true) again("The channel stopped sending.") }.also { main.postDelayed(it, if (!ready && item?.addresses?.getOrNull(address)?.contains(".m3u8") == true) 12_000 else 18_000) }
-            // A film that stands still: only when there is another server to go on from.
-            if (state == Player.STATE_BUFFERING && item?.live == false && elsewhere() != null) stalled = Runnable { val x = player
-                if (x != null && x.playbackState == Player.STATE_BUFFERING && x.playWhenReady) { if (ready) startAt = x.currentPosition; again("The server stopped sending.") }
-            }.also { main.postDelayed(it, if (ready) 15_000 else 25_000) }
+            patient(state == Player.STATE_BUFFERING, player?.totalBufferedDuration ?: 0)
             if (state == Player.STATE_ENDED) if (item?.live == true) again("The channel stopped sending.") else finished()
         }
+        override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (on && player?.playbackState == Player.STATE_BUFFERING) patient(true) }
         override fun onTracksChanged(t: Tracks) { tracks++; look(t); choose(t) }
         override fun onPlayerError(e: PlaybackException) = failed(e)
     }
 
     private var stalled: Runnable? = null
+    /**
+     * How long nothing may come. Starts anew with every try: the player says nothing when it goes from waiting for one address to
+     * waiting for the next.
+     */
+    private fun patient(waiting: Boolean, had: Long = 0, more: Int = 2) {
+        stalled?.let(main::removeCallbacks); stalled = null
+        val p = item ?: return
+        /** It is coming, only slowly, or a big buffer takes its time to fill: leave it alone. */
+        val bytes = arrived.get()
+        fun coming(): Boolean {
+            val now = player?.totalBufferedDuration ?: 0
+            if (now > had + 300) patient(true, now) else if (!ready && more > 0 && arrived.get() > bytes + 100_000) patient(true, now, more - 1) else return false
+            return true
+        }
+        // A channel that sends nothing for a while without breaking off: a fresh connection often helps.
+        if (waiting && p.live) stalled = Runnable { val x = player
+            if (x != null && item == p && x.playbackState == Player.STATE_BUFFERING && x.playWhenReady && !coming()) {
+                // Another way to the same channel first, as when it is refused.
+                if (!ready && address + 1 < p.addresses.size) { address++; asHls = false; prepare() }
+                else if (!ready) { tries = 9; again("The server doesn't send anything for this channel. Try another one, or try again in a while.") } // every way was tried
+                else again("The channel stopped sending.")
+            }
+        }.also { main.postDelayed(it, if (!ready && p.addresses.getOrNull(address)?.contains(".m3u8") == true) 12_000 else 18_000) }
+        // A film that stands still: only when there is another server to go on from.
+        if (waiting && !p.live && elsewhere() != null) stalled = Runnable { val x = player
+            if (x != null && item == p && x.playbackState == Player.STATE_BUFFERING && x.playWhenReady && !coming()) { if (ready) startAt = x.currentPosition; again("The server stopped sending.") }
+        }.also { main.postDelayed(it, if (ready) 15_000 else 25_000) }
+    }
     private var silent = false
     /** Remembers what is in the film, and says so when it has sound that can't be played here. */
     private fun look(t: Tracks) {
@@ -280,7 +314,7 @@ object Playback {
     private fun again(why: String) {
         val p = item ?: return
         val other = elsewhere()
-        if (tries < (if (p.live && ready) 3 else 2) + if (other != null) 1 else 0) {
+        if (tries < (if (p.live && ready) 3 else if (p.live) 1 else 2) + if (other != null) 1 else 0) {
             tries++; waiting = true; if (p.live && !ready) note = "Trying again…"
             if (other != null) { address = other; asHls = false }
             else if (p.live && !ready) { address = (address + 1) % p.addresses.size; asHls = false }
@@ -289,6 +323,7 @@ object Playback {
         }
         waiting = false; note = null
         problem = (if (p.live) "This channel isn't playing right now." else "This video couldn't be played.") + "\n\n" + (refused?.takeIf { p.live } ?: why)
+        player?.stop() // lets go of the connection: many accounts allow only one or two
     }
     /** The same at the source's other server, when it has one. */
     private fun elsewhere(): Int? { val a = item?.addresses ?: return null; val now = com.sofalark.core.Login.base(a[address])?.let(::root); return a.indexOfFirst { com.sofalark.core.Login.base(it)?.let(::root) != now }.takeIf { it >= 0 } }
