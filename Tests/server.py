@@ -1,5 +1,5 @@
 """Serves the made-up test films with jumping (Range), the way media servers do. python3 server.py <folder>"""
-import http.server, os, re, subprocess, sys, time
+import base64, http.server, json, os, re, subprocess, sys, time, urllib.parse
 ROOT = sys.argv[1]
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -21,7 +21,18 @@ class H(http.server.BaseHTTPRequestHandler):
             rows += ["#EXTINF:4.0,", f"/live{i % 15:02d}.ts"]
         text = "\r\n".join(["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:4", f"#EXT-X-MEDIA-SEQUENCE:{n}"] + rows) + "\r\n"
         say(200, text.encode(), Content_Type="application/x-mpegurl")
+    def service(self):
+        """A service with 40 channels: its guide file knows only the first, and that for two hours. Asked for alone, it knows every second one."""
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query)); a = q.get("action"); t0 = int(time.time()) // 3600 * 3600; n = int(q.get("stream_id", 0)); b64 = lambda x: base64.b64encode(x.encode()).decode()
+        if self.path.startswith("/xmltv.php"):
+            f = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t)); return f"<?xml version='1.0'?><tv><programme start='{f(t0)}' stop='{f(t0 + 7200)}' channel='c1'><title>From the file</title></programme></tv>", "application/xml"
+        return json.dumps({None: {"user_info": {"auth": 1, "status": "Active"}}, "get_live_categories": [{"category_id": "1", "category_name": "Quiet ones"}],
+            "get_live_streams": [{"num": i, "name": f"Quiet {i}", "stream_id": i, "epg_channel_id": f"c{i}", "category_id": "1"} for i in range(1, 41)],
+            "get_simple_data_table": {"epg_listings": [{"title": b64("Asked alone"), "description": "", "start_timestamp": str(t0 + i * 3600), "stop_timestamp": str(t0 + (i + 1) * 3600)} for i in range(-30, 30)] if n % 2 else []},
+            "get_short_epg": {"epg_listings": []}}.get(a, [])), "application/json"
     def do_GET(self):
+        if self.path.startswith(("/player_api.php", "/xmltv.php")):
+            t, kind = self.service(); b = t.encode(); self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path.startswith(("/live/", "/edge/")): return self.live()
         if self.path.startswith("/shoot/"): # what is on the simulator's screen now, film and subtitles included
             os.makedirs("shots", exist_ok=True)

@@ -17,7 +17,7 @@ struct SofalarkApp: App {
                 .tint(.lark)
                 .onChange(of: pro.owned) { playback.smallWindow = $0; model.hasPro = $0 }
                 .onAppear { playback.smallWindow = pro.owned; model.hasPro = pro.owned }
-                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); Task { await Shelves.renewList() } } }
+                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); model.lookAgain(); Task { await Shelves.renewList() } } }
         }
     }
 }

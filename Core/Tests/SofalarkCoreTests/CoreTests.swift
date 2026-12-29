@@ -166,6 +166,15 @@ final class GuideTests: XCTestCase {
         let cut = dir.appendingPathComponent("c-\(UUID()).xml"); try Data(xml.utf8.prefix(700)).write(to: cut)
         XCTAssertGreaterThan(try read(cut).list(e).count, 0)
     }
+    func testWhenTheGuideIsOld() {
+        let now = Date(timeIntervalSince1970: 1_000_000), h = 3600.0, long = now + 40 * h, short = now + 2 * h
+        func g(_ ends: [Date]) -> Guide { var x = Guide(); for (i, e) in ends.enumerated() { x.programmes["c\(i)"] = [Programme(title: "x", text: nil, start: now, end: e)] }; return x }
+        XCTAssertEqual(g([long, long, now + h]).typicalEnd, long); XCTAssertEqual(g([short, short, long]).typicalEnd, short); XCTAssertEqual(Guide().typicalEnd, .distantPast)
+        XCTAssertFalse(Guide.isOld(age: h, end: long, now: now, dear: false)); XCTAssertTrue(Guide.isOld(age: 2 * h + 1, end: long, now: now, dear: false))
+        XCTAssertFalse(Guide.isOld(age: 11 * h, end: long, now: now, dear: true)); XCTAssertTrue(Guide.isOld(age: 13 * h, end: long, now: now, dear: true))
+        XCTAssertFalse(Guide.isOld(age: 1000, end: short, now: now, dear: false)); XCTAssertTrue(Guide.isOld(age: 1801, end: short, now: now, dear: false))
+        XCTAssertFalse(Guide.isOld(age: 1801, end: short, now: now, dear: false, stuck: h)); XCTAssertFalse(Guide.isOld(age: 1801, end: short, now: now, dear: true))
+    }
     func testDates() {
         XCTAssertEqual(Guide.date("19700101000000")?.timeIntervalSince1970, 0)
         XCTAssertEqual(Guide.date("20240229235959 +0130")?.timeIntervalSince1970, 1709245799)

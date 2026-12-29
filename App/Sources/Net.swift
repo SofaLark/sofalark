@@ -1,6 +1,14 @@
 import Foundation
+import Network
 import Security
 import SofalarkCore
+
+/// Whether the way out is mobile data or a phone's hotspot.
+enum WayOut {
+    private static let monitor: NWPathMonitor = { let m = NWPathMonitor(); m.start(queue: DispatchQueue(label: "sofalark.way")); return m }()
+    static func begin() { _ = monitor }
+    static var dear: Bool { monitor.currentPath.isExpensive || monitor.currentPath.isConstrained }
+}
 
 /// The app's one way to the network.
 struct WebFetcher: Fetcher {
@@ -25,7 +33,9 @@ struct WebFetcher: Fetcher {
     /// Large files (TV guides) go to disk. The caller removes the file.
     static func download(_ url: URL) async throws -> URL {
         do {
-            let (f, r) = try await session.download(from: url)
+            var q = URLRequest(url: url)
+            q.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            let (f, r) = try await session.download(for: q)
             let to = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.moveItem(at: f, to: to)
             do { try check(r) } catch { try? FileManager.default.removeItem(at: to); throw error }

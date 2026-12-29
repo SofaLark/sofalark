@@ -78,7 +78,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var readingGuide = false
     /// What channels the guide knows nothing about said when they were asked alone, by their id. For the guide's grid.
     @Published private(set) var asked: [String: [Programme]] = [:] { didSet { guideStamp += 1 } }
-    private(set) var guideStamp = 0
+    private(set) var guideStamp = 0 { didSet { typicalEnd = nil } }
+    /// When, also the ones that said nothing: after half an hour they may be asked again.
+    private var askedAt: [String: Date] = [:]
+    /// Goes up as the search for empty channels finds something.
+    @Published private(set) var filled = 0
+    private var typicalEnd: Date?
     @Published private(set) var loading = false
     @Published private(set) var problem: String?
     @Published private(set) var history: History { didSet { if history != oldValue { Disk.write(history, historyFile) } } }
@@ -102,6 +107,8 @@ final class AppModel: ObservableObject {
     private var turned: [UUID: String] = [:]
     /// When a group's channels were asked for alone.
     private var renewed: [String: Date] = [:]
+    /// By source: when the guide and the list were last tried, and when a fresh guide didn't reach further than the old one.
+    private var triedGuide: [UUID: Date] = [:], triedList: [UUID: Date] = [:], stuck: [UUID: Date] = [:]
     private let sourcesFile = Disk.support.appendingPathComponent("sources.json")
     private let historyFile = Disk.support.appendingPathComponent("history.json")
 
@@ -111,6 +118,7 @@ final class AppModel: ObservableObject {
         if CommandLine.arguments.contains("--fresh") { try? FileManager.default.removeItem(at: sourcesFile); try? FileManager.default.removeItem(at: historyFile); Vault().token = nil; Keychain.set("titles", nil, in: Self.freeService); free = FreeTitles() } // each walk starts from nothing
         if CommandLine.arguments.contains("--free-used") { free = FreeTitles("m1,m2,e1,e2,e3") } // for the pictures of the screens
         #endif
+        WayOut.begin()
         sources = Disk.read([Source].self, sourcesFile) ?? []
         history = Disk.read(History.self, historyFile) ?? History()
         Playback.shared.onStopped = { [weak self] p, at, length in
@@ -211,10 +219,29 @@ final class AppModel: ObservableObject {
     func select(_ s: Source) {
         current = s
         UserDefaults.standard.set(s.id.uuidString, forKey: "source")
-        shelves = .none; guide = Guide(); problem = nil; catalogue = Catalogue(); asked = [:]
+        shelves = .none; guide = Guide(); problem = nil; catalogue = Catalogue(); asked = [:]; askedAt = [:]; toAsk = []
         run(s, force: false)
     }
-    func refresh() { asked = [:]; if let s = current { run(s, force: true) } }
+    func refresh() { asked = [:]; askedAt = [:]; if let s = current { run(s, force: true) } }
+    /// iOS keeps an app for days: what is on now has to come from today's guide.
+    func lookAgain() {
+        guard let s = current, !loading, !working else { return }
+        if (Disk.age(catalogueFile(s)) ?? .infinity) > 12 * 3600, since(triedList[s.id]) > 1800 { run(s, force: false) } else { freshen() }
+    }
+    private func since(_ d: Date?) -> TimeInterval { d.map { Date().timeIntervalSince($0) } ?? .infinity }
+    /// The guide is being fetched, with or without the one that is there showing meanwhile.
+    private var working = false
+    /// Gets the guide again when it is old or soon over; the one that is there stays until then.
+    private func freshen() {
+        guard let s = current, !loading, !working, since(triedGuide[s.id]) > 1800, isOld(s) else { return }
+        work = Task { await loadGuide(s) }
+    }
+    private func isOld(_ s: Source) -> Bool {
+        guard !guide.isEmpty else { return true }
+        let end = typicalEnd ?? guide.typicalEnd
+        typicalEnd = end
+        return Guide.isOld(age: Disk.age(guideFile(s)) ?? .infinity, end: end, now: Date(), dear: WayOut.dear, stuck: since(stuck[s.id]))
+    }
 
     private func run(_ s: Source, force: Bool) {
         work?.cancel()
@@ -230,6 +257,7 @@ final class AppModel: ObservableObject {
                 if let g = g { guide = g }
             }
             if force || catalogue.isEmpty || (Disk.age(file) ?? .infinity) > 12 * 3600 {
+                triedList[s.id] = Date()
                 do { try await load(s) } catch is CancellationError { return } catch {
                     guard !Task.isCancelled else { return }
                     problem = (error as? SourceError)?.message ?? error.localizedDescription
@@ -237,8 +265,8 @@ final class AppModel: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             loading = false
-            if force || guide.isEmpty || (Disk.age(gfile) ?? .infinity) > 12 * 3600 {
-                readingGuide = true
+            if force || isOld(s) {
+                readingGuide = force || guide.isEmpty
                 await loadGuide(s)
                 if !Task.isCancelled { readingGuide = false }
             }
@@ -286,6 +314,8 @@ final class AppModel: ObservableObject {
 
     private func loadGuide(_ s: Source) async {
         guard let a = s.guide ?? login(s)?.guide.absoluteString ?? catalogue.guide, let u = URL(string: a) else { return }
+        triedGuide[s.id] = Date(); working = true
+        defer { working = false }
         var got = try? await WebFetcher.download(u)
         if got == nil, s.guide == nil, !Task.isCancelled, let more = login(s)?.other(u) { got = try? await WebFetcher.download(more) }
         guard let f = got else { return }
@@ -295,6 +325,7 @@ final class AppModel: ObservableObject {
             return try? Guide.read(file: f, from: now.addingTimeInterval(-2 * 3600), to: now.addingTimeInterval(48 * 3600), scratch: scratch)
         }.value
         guard let new = read, !Task.isCancelled, current?.id == s.id else { return }
+        if !guide.isEmpty, new.typicalEnd <= guide.typicalEnd.addingTimeInterval(1800) { stuck[s.id] = Date() } else { stuck[s.id] = nil }
         guide = new
         let file = guideFile(s)
         await Task.detached { Disk.write(new, file) }.value
@@ -303,30 +334,73 @@ final class AppModel: ObservableObject {
     private var toAsk: [Entry] = [], asking = 0
     /// Two at a time, what is in sight now before what was passed.
     func ask(_ e: Entry) {
-        guard asked[e.id] == nil, let s = current, login(s) != nil, !reaches(guide.list(e)) else { return }
+        guard mayAsk(e), let s = current, login(s) != nil, !reaches(listed(e)) else { return }
         toAsk.removeAll { $0.id == e.id }
         toAsk.append(e)
         askNext()
     }
     private func askNext() {
         guard asking < 2, let e = toAsk.popLast() else { return }
-        guard asked[e.id] == nil else { return askNext() }
-        asking += 1
+        guard mayAsk(e) else { return askNext() }
         let from = current?.id
         Task {
-            let l = await programmes(e)
-            asking -= 1
-            if current?.id == from { asked[e.id] = l } else { toAsk = [] }
+            let l = await askNow(e)
+            if current?.id != from { toAsk = [] } else if let l = l, !l.isEmpty { asked[e.id] = l }
             askNext()
         }
+    }
+    func mayAsk(_ e: Entry) -> Bool { since(askedAt[e.id]) > 1800 }
+    /// nil when the service didn't answer: then it may be tried again in five minutes.
+    private func askNow(_ e: Entry) async -> [Programme]? {
+        askedAt[e.id] = Date(); asking += 1
+        let l = await alone(e)
+        asking -= 1
+        if l == nil { askedAt[e.id] = Task.isCancelled ? nil : Date().addingTimeInterval(300 - 1800) }
+        return l
+    }
+    /// What the service says about one channel, of the time the guide shows. nil: nothing at all.
+    private func alone(_ e: Entry) async -> [Programme]? {
+        guard let s = current, let l = login(s) else { return [] }
+        let now = Date()
+        return try? await l.wholeGuide(e).filter { $0.end > now.addingTimeInterval(-2 * 3600) && $0.start < now.addingTimeInterval(48 * 3600) }
+    }
+
+    /// While somebody looks at the guide: goes through the channels nothing is known about and asks for them one at a time, the nearest to
+    /// `near` first, and looks now and then whether the whole guide is old. In a list of everything only around what is in sight.
+    func fill(_ all: [Entry], everything: Bool, near: @MainActor () -> Int) async {
+        while !Task.isCancelled {
+            if Playback.shared.player == nil {
+                freshen()
+                if !loading, !readingGuide, let s = current, login(s) != nil { await fillOnce(s, all, everything, near) }
+            }
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+    }
+    private func fillOnce(_ s: Source, _ all: [Entry], _ everything: Bool, _ near: @MainActor () -> Int) async {
+        let g = guide, known = Set(asked.keys), from = near()
+        var left = await Task.detached { all.enumerated().filter { i, e in (!everything || abs(i - from) <= 150) && !known.contains(e.id) && g.list(e).isEmpty } }.value.filter { mayAsk($0.element) }
+        // Together, every few seconds: each time the grid is drawn anew.
+        var got: [String: [Programme]] = [:], told = Date(), silent = 0, n = 0
+        func tell() { guard current?.id == s.id, !got.isEmpty else { return }; asked.merge(got) { $1 }; got = [:]; told = Date(); filled += 1 }
+        while !left.isEmpty, n < 2000, silent < 5, !Task.isCancelled, current?.id == s.id, !loading, Playback.shared.player == nil {
+            if asking > 1 { try? await Task.sleep(nanoseconds: 200_000_000); continue } // what is in sight goes first
+            let at = near()
+            guard let i = left.indices.min(by: { abs(left[$0].offset - at) < abs(left[$1].offset - at) }) else { break }
+            let e = left.remove(at: i).element
+            guard mayAsk(e) else { continue }
+            n += 1
+            if let l = await askNow(e) { silent = 0; if !l.isEmpty { got[e.id] = l } } else { silent += 1 }
+            askNext()
+            if Date().timeIntervalSince(told) > 3 { tell() }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        tell()
     }
 
     /// What is on this channel: from the guide, else asked for this channel alone.
     func programmes(_ e: Entry) async -> [Programme] {
         let have = listed(e)
-        if reaches(have) { return have }
-        guard let s = current, let l = login(s) else { return have }
-        return Guide.longer(have, (try? await l.wholeGuide(e)) ?? [])
+        return reaches(have) ? have : Guide.longer(have, await alone(e) ?? [])
     }
     /// As much of it as is here.
     func listed(_ e: Entry) -> [Programme] { Guide.longer(guide.list(e), asked[e.id] ?? []) }

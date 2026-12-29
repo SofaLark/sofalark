@@ -12,6 +12,17 @@ public struct Guide: Codable, Sendable {
     var names: [String: String] = [:]
     public init() {}
     public var isEmpty: Bool { programmes.isEmpty }
+    /// Where most channels' programmes end: the middle one of all. A few that go on for days don't hide that the rest is over at noon.
+    public var typicalEnd: Date {
+        let e = programmes.values.compactMap { $0.last?.end }.sorted()
+        return e.isEmpty ? .distantPast : e[e.count / 2]
+    }
+    /// Whether to get the guide again. `end`: its typical end. `stuck`: how long ago a fresh copy didn't reach further than the one before it.
+    /// `dear`: over mobile data, where a big file costs the viewer something.
+    public static func isOld(age: TimeInterval, end: Date, now: Date, dear: Bool, stuck: TimeInterval = .infinity) -> Bool {
+        if age > 12 * 3600 { return true }
+        return !dear && (age > 2 * 3600 || (age > 1800 && end < now.addingTimeInterval(12 * 3600) && stuck > 3 * 3600))
+    }
 
     public func list(_ e: Entry) -> [Programme] {
         if let g = e.guideID?.lowercased(), let p = programmes[g] { return p }

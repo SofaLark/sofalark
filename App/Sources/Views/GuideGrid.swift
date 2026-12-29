@@ -16,6 +16,7 @@ struct GuideGrid<First: View>: View {
     @AppStorage("guide.only") private var only = false
     @State private var channels: [Entry] = []
     @State private var whole = false
+    @State private var place = GridPlace()
     struct Chosen: Identifiable { let id = UUID(); let entry: Entry; let programme: Programme }
 
     var body: some View {
@@ -40,13 +41,17 @@ struct GuideGrid<First: View>: View {
             if only, !whole { Text("Only channels with a guide.").font(.footnote).foregroundStyle(Color.quiet).padding(.bottom, 6) }
             if whole { Text("Most channels in this group have no guide, so all of them show.").font(.footnote).foregroundStyle(Color.quiet).padding(.horizontal, 16).padding(.bottom, 6) }
             if channels.isEmpty, only, !all.isEmpty { Text("No channel here has a guide.").foregroundStyle(Color.quiet).padding(20) }
-            GridBox(channels: channels, now: now, jump: jump, stamp: model.guideStamp, busy: model.loading || model.readingGuide, model: model) { chosen = Chosen(entry: $0, programme: $1) }
+            GridBox(channels: channels, group: group, place: place, now: now, jump: jump, stamp: model.guideStamp, busy: model.loading || model.readingGuide, model: model) { chosen = Chosen(entry: $0, programme: $1) }
         }
-        .task(id: Wanted(only: only, guide: only ? model.guide.programmes.count : 0, all: all)) { await sift() }
+        .task(id: Wanted(only: only, guide: only ? model.guide.programmes.count : 0, filled: only ? model.filled : 0, all: all)) { await sift() }
+        .task(id: all) {
+            let l = all, p = place
+            await model.fill(l, everything: group.isEmpty) { p.top.flatMap { t in l.firstIndex { $0.id == t } } ?? 0 }
+        }
         .sheet(item: $chosen) { AboutProgramme(entry: $0.entry, programme: $0.programme) }
     }
 
-    private struct Wanted: Equatable { let only: Bool, guide: Int, all: [Entry] }
+    private struct Wanted: Equatable { let only: Bool, guide: Int, filled: Int, all: [Entry] }
     private func sift() async {
         let l = all, g = model.guide, told = Set(model.asked.filter { !$0.value.isEmpty }.keys)
         guard only, !g.isEmpty else { channels = l; whole = false; return }
@@ -107,9 +112,14 @@ private enum Size {
     static func x(_ t: TimeInterval) -> CGFloat { CGFloat(t / 60) * minute }
 }
 
+/// The channel at the top of what is in sight.
+final class GridPlace { var top: String? }
+
 struct GridBox: UIViewRepresentable {
     struct Jump: Equatable { var count = 0; var to: Date? }
     let channels: [Entry]
+    let group: String
+    let place: GridPlace
     let now: Date
     let jump: Jump
     let stamp: Int
@@ -172,7 +182,13 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
             // The clock went on by half an hour: whoever looks at a later time keeps looking at it.
             if from != before, v.contentOffset.x > 1 { v.contentOffset.x = max(0, v.contentOffset.x - Size.x(from.timeIntervalSince(before))) }
             v.reloadData()
-            if !same, b.channels.map(\.id) != old.channels.map(\.id) { v.contentOffset.y = 0 }
+            if !same, b.channels.map(\.id) != old.channels.map(\.id) {
+                // More channels turned out to have a guide: whoever looks at some keeps looking at them.
+                let row = max(0, Int(v.contentOffset.y / Size.row)), rest = v.contentOffset.y - CGFloat(row) * Size.row
+                if b.group == old.group, v.contentOffset.y > 1, row < old.channels.count, let r = b.channels.firstIndex(where: { $0.id == old.channels[row].id }) { v.contentOffset.y = CGFloat(r) * Size.row + rest }
+                else { v.contentOffset.y = 0 }
+                see(v)
+            }
         }
         if b.jump != old.jump {
             let x = b.jump.to.map { Size.x($0.timeIntervalSince(from)) } ?? 0
@@ -208,7 +224,7 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
         case let n as NameView: n.show(box.channels[i.section], box.channels, box.model)
             // What the guide file ends too early for is asked for alone as well.
             let e = box.channels[i.section], m = box.model
-            if !box.busy, m.asked[e.id] == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak n] in if n?.window != nil { m.ask(e) } } }
+            if !box.busy, m.mayAsk(e) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak n] in if n?.window != nil { m.ask(e) } } }
         case let h as HourView:
             let first = Int(max(0, v.contentOffset.x) / Size.x(Size.half))
             h.show(kind == GridLayout.corner ? dayName(from.addingTimeInterval(Double(first) * Size.half)) : clock(from.addingTimeInterval(Double(i.item) * Size.half)), strong: kind == GridLayout.corner)
@@ -216,7 +232,7 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
             let c = box.channels[i.section], model = box.model
             e.show(box.busy ? "Getting the guide…" : "No channel information", title: c.title.count > 14 ? c.title : nil) { [weak self] in model.play(c, among: self?.box.channels ?? []) }
             // Asked for alone, once somebody stays on it.
-            if !box.busy, model.asked[c.id] == nil {
+            if !box.busy, model.mayAsk(c) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak e] in if e?.window != nil { model.ask(c) } }
             }
         default: break
@@ -227,7 +243,9 @@ final class GridKeeper: NSObject, UICollectionViewDataSource, UICollectionViewDe
         v.deselectItem(at: i, animated: false)
         box.choose(box.channels[i.section], list(i.section)[i.item])
     }
+    private func see(_ v: UIScrollView) { let r = Int(max(0, v.contentOffset.y) / Size.row); box.place.top = r < box.channels.count ? box.channels[r].id : nil }
     func scrollViewDidScroll(_ s: UIScrollView) {
+        see(s)
         guard let v = s as? UICollectionView, let c = v.supplementaryView(forElementKind: GridLayout.corner, at: IndexPath(item: 0, section: 0)) as? HourView else { return }
         c.show(dayName(from.addingTimeInterval(TimeInterval(max(0, s.contentOffset.x) / Size.minute) * 60)), strong: true)
     }

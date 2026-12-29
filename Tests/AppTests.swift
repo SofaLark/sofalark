@@ -85,6 +85,21 @@ final class AppTests: XCTestCase {
         t.play(no, on: tv, from: 0); try await wait(30, "says no") { t.tv == nil && t.note != nil }; print("FILM TV: \(t.note ?? "")"); t.note = nil
     }
 
+    /// The guide file knows one channel of forty. The others are asked for one after the other while the guide is open.
+    func testEmptyChannelsFill() async throws {
+        let m = AppModel(); m.sources.forEach(m.remove); defer { m.sources.forEach(m.remove) }
+        try await m.add(Source(name: "Service", place: .login(server: "http://127.0.0.1:8099", user: "u")), password: "p")
+        try await wait(30, "the list and the guide") { !m.loading && !m.readingGuide && m.shelves.byID.count == 40 && !m.guide.isEmpty }
+        let all = m.shelves.byID.values.sorted { $0.number ?? 0 < $1.number ?? 0 }
+        XCTAssertEqual(all.filter { !m.listed($0).isEmpty }.map(\.title), ["Quiet 1"])
+        let t = Date(), work = Task { await m.fill(all, everything: false) { 20 } }
+        try await wait(40, "the empty ones") { m.asked.count == 19 && all.allSatisfy { !m.mayAsk($0) || $0.title == "Quiet 1" } }
+        work.cancel()
+        print("FILM guide: \(m.asked.count) of 39 filled in \(Date().timeIntervalSince(t)) s, \(m.filled) times drawn anew")
+        XCTAssertEqual(all.filter { !m.listed($0).isEmpty }.count, 20)
+        let one = m.listed(all[2]); XCTAssertGreaterThan(one.count, 25); XCTAssertLessThan(one.count, 40) // not the day before yesterday
+    }
+
     /// Like many Samsungs (Tests/tv.py, port 9197): doesn't hear the search, and takes films only from the phone.
     func testShyTV() async throws {
         let t = TVs.shared
