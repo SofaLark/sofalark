@@ -41,7 +41,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.stream(os.path.join(ROOT, os.path.basename(f)), False)
     def api(self, q, me):
         a = q.get("action"); cat = lambda *n: [{"category_id": str(i + 1), "category_name": x} for i, x in enumerate(n)]
-        return {None: {"user_info": {"auth": 1, "status": "Active", "exp_date": None}}, "get_live_categories": cat("General", "Sport", *COUNTRIES, "Games tonight"), "get_vod_categories": cat("EN | Drama", "EN | Netflix", "Family"), "get_series_categories": cat("Series", "Disney+ Series"),
+        return {None: {"user_info": {"auth": 1, "status": "Active", "exp_date": None}}, "get_live_categories": cat("General", "Sport", *COUNTRIES, "Games tonight", "Quiet ones"), "get_vod_categories": cat("EN | Drama", "EN | Netflix", "Family"), "get_series_categories": cat("Series", "Disney+ Series"),
             "get_live_streams": [{"num": i + 1, "name": n, "stream_id": i + 1, "stream_icon": f"{me}/c{i+1}.jpg", "epg_channel_id": f"ch{i+1}", "category_id": "2" if i == 1 else "1"} for i, n in enumerate(CHANNELS) if q.get("category_id") in (None, "2" if i == 1 else "1")] + self.more(me, q),
             "get_vod_streams": [{"name": n, "stream_id": i + 1, "stream_icon": f"{me}/p{i+1}.jpg", "container_extension": "mkv" if i == 1 else "mp4", "category_id": str(i % 3 + 1), "rating": str(6 + i / 2), "added": str(1700000000 + i)} for i, n in enumerate(FILMS)],
             "get_series": [{"name": n, "series_id": i + 1, "cover": f"{me}/p{6-i}.jpg", "category_id": str(i % 2 + 1), "last_modified": "1700000000"} for i, n in enumerate(["Lighthouse Road", "The Night Shift", "Coastline"])],
@@ -52,11 +52,13 @@ class H(http.server.BaseHTTPRequestHandler):
         """Two channels in each country's groups, and a group whose channels are called after the match that is on: the names change every minute."""
         o = [{"num": 100 + 2 * i + j, "name": f"{c.split(' | ')[-1]} {j + 1}", "stream_id": 100 + 2 * i + j, "category_id": str(i + 3)} for i, c in enumerate(COUNTRIES) for j in (0, 1)]
         o += [{"num": 200 + j, "name": f"Game {j + 1}: started {time.strftime('%H:%M')}", "stream_id": 200 + j, "category_id": str(len(COUNTRIES) + 3)} for j in range(4)]
+        # nothing in the guide file; every second one is known when asked for alone
+        o += [{"num": 300 + j, "name": f"Quiet {j}", "stream_id": 300 + j, "category_id": str(len(COUNTRIES) + 4)} for j in range(60)]
         return [x for x in o if q.get("category_id") in (None, x["category_id"])]
     def whole(self, q):
         """What the service knows of one channel by itself: more than its guide file, for the odd ones."""
         n = int(q.get("stream_id", 0)); t0 = int(time.time()) // 3600 * 3600 - 3600; b = lambda x: base64.b64encode(x.encode()).decode()
-        return [] if not 100 <= n < 200 or n % 2 else [{"title": b(SHOWS[(i + n) % 7]), "description": b("Asked for alone."), "start_timestamp": str(t0 + i * 3600), "stop_timestamp": str(t0 + (i + 1) * 3600)} for i in range(30)]
+        return [] if not (100 <= n < 200 or 300 <= n < 400) or n % 2 else [{"title": b(SHOWS[(i + n) % 7]), "description": b("Asked for alone."), "start_timestamp": str(t0 + i * 3600), "stop_timestamp": str(t0 + (i + 1) * 3600)} for i in range(30)]
     def guide(self):
         t0 = int(time.time()) // 3600 * 3600 - 3600; f = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t)); o = ["<?xml version='1.0'?><tv>"]
         for c in range(5):

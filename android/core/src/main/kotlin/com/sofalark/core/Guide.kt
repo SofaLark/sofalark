@@ -14,6 +14,13 @@ class Guide(
     internal val names: Map<String, String> = emptyMap(),
 ) {
     val isEmpty get() = programmes.isEmpty()
+    /** Where most channels' programmes end: the middle one of all. A few that go on for days don't hide that the rest is over at noon. */
+    val typicalEnd: Long by lazy { programmes.values.mapNotNull { it.lastOrNull()?.end }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] } }
+    /**
+     * Whether to get the guide again. [age] in seconds; [stuck]: how long ago a fresh copy didn't reach further than the one before it.
+     * [dear]: over mobile data, where a big file costs the viewer something.
+     */
+    fun isOld(age: Long, now: Long, dear: Boolean, stuck: Long = Long.MAX_VALUE) = isEmpty || age > 12 * 3600 || !dear && (age > 2 * 3600 || age > 1800 && typicalEnd < now + 12 * 3600 && stuck > 3 * 3600)
     fun list(e: Entry): List<Programme> = e.guideId?.let { programmes[it.lowercase()] } ?: names[plain(e.title)]?.let { programmes[it] } ?: emptyList()
     fun now(e: Entry, at: Long) = now(list(e), at)
     fun next(e: Entry, at: Long) = list(e).let { l -> after(l, at).let { l.getOrNull(it) } }

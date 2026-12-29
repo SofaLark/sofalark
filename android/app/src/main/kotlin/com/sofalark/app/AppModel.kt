@@ -2,6 +2,7 @@ package com.sofalark.app
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
@@ -51,6 +53,10 @@ object AppModel {
     var readingGuide by mutableStateOf(false); private set
     /** What channels the guide knows nothing about said when they were asked alone, by their id. For the guide's grid. */
     val asked = mutableStateMapOf<String, List<Programme>>()
+    /** When, also the ones that said nothing: after half an hour they may be asked again. */
+    private val askedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Goes up as the search for empty channels finds something. */
+    var filled by mutableIntStateOf(0); private set
     private val few = Semaphore(2)
     private var catalogue = Catalogue()
     private var work: Job? = null
@@ -58,6 +64,8 @@ object AppModel {
     private val turned = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** When a group's channels were asked for alone. */
     private val renewed = HashMap<String, Long>()
+    /** By source: when the guide and the list were last tried, and when a fresh guide didn't reach further than the old one. */
+    private val triedGuide = HashMap<String, Long>(); private val triedList = HashMap<String, Long>(); private val stuck = HashMap<String, Long>()
 
     init {
         Playback.onStopped = { p, at, length ->
@@ -137,16 +145,31 @@ object AppModel {
     private fun catalogueFile(s: Source) = File(Disk.cache, "c-${s.id}")
     private fun guideFile(s: Source) = File(Disk.cache, "g-${s.id}")
     private const val HALF_DAY = 12 * 3600_000L
+    private const val HALF_HOUR = 1800_000L
 
     fun select(s: Source) {
         current = s
         prefs.edit().putString("source", s.id).apply()
-        shelves = Shelves.none; guide = Guide(); problem = null; catalogue = Catalogue(); asked.clear()
+        shelves = Shelves.none; guide = Guide(); problem = null; catalogue = Catalogue(); asked.clear(); askedAt.clear()
         run(s, false)
     }
-    fun refresh() { asked.clear(); current?.let { run(it, true) } }
+    fun refresh() { asked.clear(); askedAt.clear(); current?.let { run(it, true) } }
     /** Android keeps an app for days: what is on now has to come from today's guide. */
-    fun lookAgain() { current?.let { if (work?.isActive != true && Disk.age(guideFile(it)) > HALF_DAY && Disk.age(catalogueFile(it)) > HALF_DAY) run(it, false) } }
+    fun lookAgain() {
+        val s = current ?: return
+        if (work?.isActive == true) return
+        if (Disk.age(catalogueFile(s)) > HALF_DAY && since(triedList[s.id]) > HALF_HOUR) run(s, false) else freshen()
+    }
+    private fun since(t: Long?) = if (t == null) Long.MAX_VALUE else System.currentTimeMillis() - t
+    /** Gets the guide again when it is old or soon over; the one that is there stays until then. */
+    private fun freshen() {
+        val s = current ?: return
+        if (work?.isActive != true && since(triedGuide[s.id]) > HALF_HOUR && isOld(s)) work = scope.launch { loadGuide(s) }
+    }
+    private fun isOld(s: Source): Boolean {
+        val dear = try { app.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered } catch (e: RuntimeException) { false }
+        return guide.isOld(Disk.age(guideFile(s)) / 1000, System.currentTimeMillis() / 1000, dear, since(stuck[s.id]) / 1000)
+    }
 
     private fun run(s: Source, force: Boolean) {
         work?.cancel()
@@ -156,13 +179,13 @@ object AppModel {
                 ensureActive(); show(c)
                 withContext(Dispatchers.IO) { read(guideFile(s)) { Store.guide(it) } }?.let { ensureActive(); guide = it }
             }
-            if (force || catalogue.isEmpty || Disk.age(catalogueFile(s)) > HALF_DAY) try { load(s) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (force || catalogue.isEmpty || Disk.age(catalogueFile(s)) > HALF_DAY) try { triedList[s.id] = System.currentTimeMillis(); load(s) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 ensureActive()
                 problem = Net.plain(e).message ?: "Something went wrong."
             }
             ensureActive()
             loading = false
-            if (force || guide.isEmpty || Disk.age(guideFile(s)) > HALF_DAY) { readingGuide = true; try { loadGuide(s) } finally { if (current?.id == s.id && isActive) readingGuide = false } }
+            if (force || isOld(s)) { readingGuide = force || guide.isEmpty; try { loadGuide(s) } finally { if (current?.id == s.id && isActive) readingGuide = false } }
         }
     }
     private fun <T> read(f: File, how: (java.io.InputStream) -> T?): T? = if (f.exists()) try { how(f.inputStream()) } catch (e: java.io.IOException) { null } else null
@@ -203,24 +226,65 @@ object AppModel {
         val more = if (s.guide == null && l?.backup != null) l.backup + a.removePrefix(l.server) else null
         val now = System.currentTimeMillis() / 1000; val channels = catalogue.entries(Kind.LIVE)
         if (channels.isEmpty()) return
+        triedGuide[s.id] = System.currentTimeMillis()
         val g = scope.async(Dispatchers.IO) { listOfNotNull(a, more).firstNotNullOfOrNull { x -> try { Net.open(x).use { Guide.read(it, now - 2 * 3600, now + 48 * 3600, channels) } } catch (e: Exception) { null } } }.await() ?: return
         if (current?.id != s.id || work?.isActive != true) return
+        if (!guide.isEmpty && g.typicalEnd <= guide.typicalEnd + 1800) stuck[s.id] = System.currentTimeMillis() else stuck.remove(s.id)
         guide = g
         withContext(writer) { Store.replace(guideFile(s)) { Store.write(g, it) } }
     }
 
     suspend fun ask(e: Entry) {
         val s = current ?: return
-        if (e.id in asked || login(s) == null || reaches(guide.list(e))) return
-        few.withPermit { if (e.id !in asked) { val l = programmes(e); if (current?.id == s.id) asked[e.id] = l } }
+        if (mayAsk(e) && login(s) != null && !reaches(listed(e))) few.withPermit { if (mayAsk(e) && current?.id == s.id) askNow(s, e) }
+    }
+    private fun mayAsk(e: Entry) = since(askedAt[e.id]) > HALF_HOUR
+    /** False when the service didn't answer: then it may be tried again in five minutes. */
+    private suspend fun askNow(s: Source, e: Entry): Boolean {
+        askedAt[e.id] = System.currentTimeMillis()
+        val l = try { alone(e) } catch (x: CancellationException) { askedAt.remove(e.id); throw x }
+        if (current?.id != s.id) return true
+        if (l == null) { askedAt[e.id] = System.currentTimeMillis() - HALF_HOUR + 300_000; return false }
+        if (l.isNotEmpty()) asked[e.id] = l
+        return true
+    }
+    /** What the service says about one channel, of the time the guide shows. null: nothing at all. */
+    private suspend fun alone(e: Entry): List<Programme>? {
+        val l = current?.let(::login) ?: return emptyList()
+        val now = System.currentTimeMillis() / 1000
+        return withContext(Dispatchers.IO) { try { l.wholeGuide(e).filter { it.end > now - 2 * 3600 && it.start < now + 48 * 3600 } } catch (x: Exception) { null } }
+    }
+
+    /**
+     * While somebody looks at the guide: goes through the channels nothing is known about and asks for them one at a time, the nearest to
+     * [near] first, and looks now and then whether the whole guide is old. In a list of everything only around what is in sight.
+     */
+    suspend fun fill(all: List<Entry>, everything: Boolean, near: () -> Int) {
+        while (true) {
+            freshen()
+            val s = current ?: return
+            if (login(s) != null && !loading && !readingGuide) {
+                val g = guide; val known = asked.keys.toSet(); val from = near()
+                val left = withContext(Dispatchers.Default) { all.withIndex().filter { (i, e) -> (!everything || Math.abs(i - from) <= 150) && e.id !in known && mayAsk(e) && g.list(e).isEmpty() }.toMutableList() }
+                var silent = 0; var n = 0; var found = 0
+                while (left.isNotEmpty() && n < 2000 && silent < 5 && current?.id == s.id && !loading) {
+                    val at = near(); val x = left.minBy { Math.abs(it.index - at) }; left.remove(x); val e = x.value
+                    if (!mayAsk(e)) continue
+                    n++
+                    if (few.withPermit { askNow(s, e) }) silent = 0 else silent++
+                    if (e.id in asked && ++found % 10 == 0) filled++
+                    delay(100)
+                }
+                if (found % 10 != 0) filled++
+            }
+            delay(60_000)
+        }
     }
 
     /** What is on this channel: from the guide, else asked for this channel alone. */
     suspend fun programmes(e: Entry): List<Programme> {
         val have = listed(e)
-        if (reaches(have)) return have
-        val l = current?.let(::login) ?: return have
-        return Guide.longer(have, withContext(Dispatchers.IO) { try { l.wholeGuide(e) } catch (x: Exception) { emptyList() } })
+        return if (reaches(have)) have else Guide.longer(have, alone(e) ?: emptyList())
     }
     /** As much of it as is here. */
     fun listed(e: Entry) = Guide.longer(guide.list(e), asked[e.id] ?: emptyList())

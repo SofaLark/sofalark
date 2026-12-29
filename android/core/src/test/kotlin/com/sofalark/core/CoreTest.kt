@@ -168,6 +168,13 @@ class CoreTest {
         val o = ByteArrayOutputStream(); val g = guide(xml.toByteArray()); Store.write(g, o)
         assertEquals(g.programmes, Store.guide(ByteArrayInputStream(o.toByteArray()))!!.programmes)
     }
+    @Test fun whenTheGuideIsOld() {
+        fun g(vararg ends: Long) = Guide(ends.withIndex().associate { (i, e) -> "c$i" to listOf(Programme("x", null, 0, e)) })
+        val now = 1_000_000L; val h = 3600L; val long = g(now + 40 * h, now + 40 * h, now + h); val short = g(now + 2 * h, now + 2 * h, now + 47 * h)
+        assertEquals(now + 40 * h, long.typicalEnd); assertEquals(now + 2 * h, short.typicalEnd); assertEquals(0L, Guide().typicalEnd)
+        assertFalse(long.isOld(h, now, false)); assertTrue(long.isOld(2 * h + 1, now, false)); assertFalse(long.isOld(11 * h, now, true)); assertTrue(long.isOld(13 * h, now, true))
+        assertFalse(short.isOld(1000, now, false)); assertTrue(short.isOld(1801, now, false)); assertFalse(short.isOld(1801, now, false, stuck = h)); assertFalse(short.isOld(1801, now, true)); assertTrue(Guide().isOld(0, now, true))
+    }
     @Test fun dates() {
         assertEquals(0L, Guide.date("19700101000000")); assertEquals(1709245799L, Guide.date("20240229235959 +0130"))
         assertEquals(Guide.date("20261222223000 +0000"), Guide.date("202612221830 -0400")); assertNull(Guide.date("yesterday")); assertNull(Guide.date(""))

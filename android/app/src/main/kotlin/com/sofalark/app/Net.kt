@@ -24,6 +24,7 @@ object Net : Fetcher {
                 c.connectTimeout = 20_000; c.readTimeout = 45_000
                 c.instanceFollowRedirects = false // it wouldn't go from http to https
                 c.setRequestProperty("User-Agent", agent)
+                if (url.path.endsWith("xmltv.php")) c.setRequestProperty("Cache-Control", "no-cache")
                 url.userInfo?.let { c.setRequestProperty("Authorization", "Basic " + android.util.Base64.encodeToString(java.net.URLDecoder.decode(it, "UTF-8").toByteArray(), android.util.Base64.NO_WRAP)) }
                 val code = c.responseCode
                 when {

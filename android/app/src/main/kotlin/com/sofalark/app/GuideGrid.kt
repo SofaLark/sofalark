@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.sofalark.core.Entry
 import com.sofalark.core.Programme
 import java.util.Calendar
@@ -83,15 +87,20 @@ private class Window(private val perSecond: Float) {
     var only by keptChoice("guide.only", ""); val g = AppModel.guide
     // Only channels with a guide. A group where most have none, sports say, is shown whole all the same: it would be nearly empty.
     var channels by remember { mutableStateOf(all) }; var whole by remember { mutableStateOf(false) }
-    LaunchedEffect(all, only, g) {
+    LaunchedEffect(all, only, g, if (only.isEmpty()) 0 else AppModel.filled) {
         if (only.isEmpty() || g.isEmpty) { channels = all; whole = false; return@LaunchedEffect }
         val told = AppModel.asked.filterValues { it.isNotEmpty() }.keys.toSet(); val some = withContext(Dispatchers.Default) { all.filter { it.id in told || g.list(it).isNotEmpty() } }
         whole = group.isNotEmpty() && some.size * 2 < all.size; channels = if (whole) all else some
     }
+    val place = rememberLazyListState(); val life = LocalLifecycleOwner.current; val shown by rememberUpdatedState(channels)
+    LaunchedEffect(all, group) { life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { AppModel.fill(all, group.isEmpty()) {
+        // Before the channels come the buttons and the hours.
+        val i = maxOf(0, place.firstVisibleItemIndex - 2); if (shown === all) i else shown.getOrNull(i)?.let { e -> all.indexOfFirst { it.id == e.id } } ?: 0
+    } } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val lane = constraints.maxWidth - with(LocalDensity.current) { NAMES.roundToPx() }
         remember(now / HALF, lane) { w.from = now - now % HALF; w.width = lane; lane }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), place, contentPadding = PaddingValues(bottom = 16.dp)) {
             item("pick") { head() }
             stickyHeader("times") { Times(w, now, only.isNotEmpty()) { only = if (only.isEmpty()) "yes" else "" } }
             if (whole) item("whole") { Small("Most channels in this group have no guide, so all of them show.", modifier = Modifier.padding(16.dp, 8.dp)) }
