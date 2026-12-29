@@ -25,8 +25,16 @@ class H(http.server.BaseHTTPRequestHandler):
         p = u.path.split("/")
         if p[1] == "live":
             if p[-1].startswith("6."): return self.say(404)
+            if p[-1].startswith("5."): return self.say(407) # what one real service says for channels that are out of order
+            if p[-1].startswith("4."): time.sleep(60); return # never answers
+            if p[-1].startswith("3."): time.sleep(9) # slow, but it comes
+            if p[-1] in ("1.m3u8", "2.m3u8"): return self.say(302, Location=me + "/edge/live.m3u8")
             if p[-1].endswith("m3u8"): return self.say(404)
             if len(p) == 5: return self.say(302, Location=me + "/edge/live.ts")
+        if p[1] == "edge" and p[2] == "live.m3u8": # the last four pieces of ten seconds; hls/0.ts and on: ffmpeg -i live.ts -c copy -f segment -segment_time 10
+            n = int(time.time()) // 10; all_ = len([f for f in os.listdir(os.path.join(ROOT, "hls")) if f.endswith(".ts")])
+            return self.say(200, "\n".join(["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:11", f"#EXT-X-MEDIA-SEQUENCE:{n - 4}"] + [x for i in range(n - 4, n) for x in ((["#EXT-X-DISCONTINUITY"] if i % all_ == 0 else []) + ["#EXTINF:10.0,", f"{i % all_}.ts"])] + [""]).encode(), "application/x-mpegURL")
+        if p[1] == "edge" and p[2] != "live.ts": return self.stream(os.path.join(ROOT, "hls", os.path.basename(p[2])), False)
         if p[1] == "edge": return self.stream(os.path.join(ROOT, "live.ts"), True)
         f = {"movie": "subs.mkv" if p[-1].endswith("mkv") else "film.mp4", "series": "noindex.mkv" if p[-1].endswith("mkv") else "film.mp4"}.get(p[1], p[-1])
         self.stream(os.path.join(ROOT, os.path.basename(f)), False)

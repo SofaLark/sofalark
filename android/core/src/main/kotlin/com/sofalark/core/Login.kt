@@ -38,6 +38,8 @@ class Login(val server: String, user: String, password: String, private val fetc
         }
         fun host(address: String): String? = shape.find(address)?.groupValues?.get(2)?.let { if (it.startsWith("[")) it.substringBefore(']') + "]" else it.substringBefore(':') }
 
+        /** What a TV is given: the plain stream when there is one. */
+        fun plain(addresses: List<String>) = addresses.firstOrNull { !it.substringBefore('?').endsWith(".m3u8", true) } ?: addresses[0]
         /** A playlist address of such a service holds the login: ("http://…/get.php?username=a&password=b"). */
         fun inPlaylist(address: String): InPlaylist? {
             val m = shape.find(address.trim())?.groupValues ?: return null
@@ -62,15 +64,18 @@ class Login(val server: String, user: String, password: String, private val fetc
     }
     val guide get() = "$server/xmltv.php?username=${escaped(user)}&password=${escaped(password)}"
 
-    /** Where a channel or movie plays from. Channels: the plain stream, or in pieces ([hls]) for when that doesn't work. */
+    /** Where a channel or movie plays from. Channels: in pieces ([hls]), or the plain stream. */
     fun address(e: Entry, hls: Boolean = false): String? = when (e.kind) {
         Kind.LIVE -> stream("live", e.id.drop(2), if (hls) "m3u8" else "ts")
         Kind.MOVIE -> stream("movie", e.id.drop(2), e.ending ?: "mp4")
         Kind.SERIES -> null
     }
     fun address(e: Episode) = stream("series", e.id, e.ending ?: "mp4")
-    /** Everywhere it can be had, in the order to try. */
-    fun addresses(e: Entry): List<String> = listOfNotNull(address(e), if (e.kind == Kind.LIVE) address(e, hls = true) else null).let { it + it.mapNotNull(::other) }
+    /**
+     * Everywhere it can be had, in the order to try. Channels in pieces (HLS) first, as on iPhones: those come at once and survive a
+     * weak connection, while services are slow to hand out the plain stream, or let it hang.
+     */
+    fun addresses(e: Entry): List<String> = listOfNotNull(if (e.kind == Kind.LIVE) address(e, hls = true) else null, address(e)).let { it + it.mapNotNull(::other) }
     fun addresses(e: Episode): List<String> = listOfNotNull(address(e), other(address(e)))
     /** The same at the backup server. */
     private fun other(address: String) = backup?.let { it + address.removePrefix(server) }

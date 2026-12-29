@@ -69,6 +69,7 @@ object Playback {
     var onWorks: ((Playable, String) -> Unit)? = null
 
     var player by mutableStateOf<ExoPlayer?>(null); private set
+    @Volatile private var refused: String? = null
     var item by mutableStateOf<Playable?>(null); private set
     var queue by mutableStateOf<List<Playable>>(emptyList()); private set
     var channels by mutableStateOf<List<Entry>>(emptyList()); private set
@@ -76,6 +77,8 @@ object Playback {
     var problem by mutableStateOf<String?>(null); private set
     var playing by mutableStateOf(false); private set
     var waiting by mutableStateOf(true); private set
+    /** What the viewer is waiting for, when it takes longer than usual. */
+    var note by mutableStateOf<String?>(null); private set
     /** Goes up when the choice of sounds and subtitles changed. */
     var tracks by mutableIntStateOf(0); private set
     /** The player screen should go. */
@@ -85,7 +88,19 @@ object Playback {
     private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
     /** A server that says no is not asked again at once: that is for [again], which waits a little longer each time. */
     private val patience = object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo) = if (i.exception is HttpDataSource.InvalidResponseCodeException) C.TIME_UNSET else super.getRetryDelayMsFor(i)
+        override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo) =
+            if (refusal(i.exception) != null || !ready && item?.live == true && i.errorCount >= 2) C.TIME_UNSET // a channel that never started: the player would try six times by itself, in silence
+            else super.getRetryDelayMsFor(i)
+    }
+    /** The number a server refused with. Some say 407, which is meant for proxies: Android then gives no answer at all, only this complaint. */
+    private fun refusal(e: Throwable?): Int? {
+        var c = e
+        while (c != null) {
+            if (c is HttpDataSource.InvalidResponseCodeException) return c.responseCode
+            if (c is java.net.ProtocolException && c.message?.contains("407") == true) return 407
+            c = c.cause
+        }
+        return null
     }
     private val main = Handler(Looper.getMainLooper())
     private var address = 0
@@ -94,7 +109,7 @@ object Playback {
     private var noIndex = false
     private var tries = 0
     private var startAt = 0L
-    var ready = false; private set
+    @Volatile var ready = false; private set // also read where the player loads
     private var retry: Runnable? = null
 
     fun play(p: Playable, seconds: Double, queue: List<Playable>, channels: List<Entry>) {
@@ -160,7 +175,7 @@ object Playback {
         retry?.let(main::removeCallbacks); retry = null
         if (player == null || item?.live != p.live || made != way || madeBuffer != Buffer.chosen || drawn) build(p.live) // live and films buffer differently
         player?.let { x -> x.trackSelectionParameters = x.trackSelectionParameters.buildUpon().run { Sound.chosen.language?.let { setPreferredAudioLanguages(it) } ?: setPreferredAudioLanguages() }.build() }
-        item = p; picture = null; sound = null; silent = false; problem = null; address = 0; asHls = false; noIndex = false; tries = 0; ready = false
+        item = p; picture = null; sound = null; silent = false; problem = null; refused = null; address = 0; asHls = false; noIndex = false; tries = 0; ready = false
         startAt = (seconds * 1000).toLong()
         prepare()
     }
@@ -174,27 +189,33 @@ object Playback {
 
     private fun prepare() {
         val p = item ?: return; val x = player ?: return
-        http.setUserAgent(p.entry.agent ?: Net.agent)
+        // Some services let in only players they know. The second time round a channel is asked for the way VLC does.
+        http.setUserAgent(p.entry.agent ?: if (p.live && tries > 0) "VLC/3.0.20 LibVLC/3.0.20" else Net.agent)
         val m = MediaItem.Builder().setUri(p.addresses[address])
             .setMediaMetadata(MediaMetadata.Builder().setTitle(p.title).setArtist(p.subtitle.ifEmpty { null }).setArtworkUri((p.episode?.art ?: p.entry.art)?.let(android.net.Uri::parse)).build())
         extractors.setMatroskaExtractorFlags(if (noIndex || tries >= 2) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
         if (asHls) m.setMimeType(MimeTypes.APPLICATION_M3U8)
-        waiting = true
+        waiting = true; slow(p)
         if (startAt > 0) x.setMediaItem(m.build(), startAt) else x.setMediaItem(m.build())
         x.prepare(); x.play()
     }
+
+    /** Nobody should look at a turning ring without knowing why. */
+    private fun slow(p: Playable) { hurry?.let(main::removeCallbacks); if (tries == 0 && address == 0 && !asHls) note = null
+        hurry = Runnable { if (item == p && waiting && problem == null && !ready) note = if (note == null) "Waiting for the server…" else note }.also { main.postDelayed(it, 6_000) } }
+    private var hurry: Runnable? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(on: Boolean) { playing = on; if (!on) report() }
         override fun onPlaybackStateChanged(state: Int) {
             waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && problem == null
             if (state == Player.STATE_READY) {
-                ready = true; problem = null
+                ready = true; problem = null; note = null; refused = null
                 val p = item; if (p != null) { onWorks?.invoke(p, p.addresses[address]); main.postDelayed({ if (playing && item == p) tries = 0 }, if (p.live) 20_000 else 60_000) }
             }
             stalled?.let(main::removeCallbacks); stalled = null
             // A channel that sends nothing for a while without breaking off: a fresh connection often helps.
-            if (state == Player.STATE_BUFFERING && item?.live == true) stalled = Runnable { if (player?.playbackState == Player.STATE_BUFFERING && player?.playWhenReady == true) again("The channel stopped sending.") }.also { main.postDelayed(it, 18_000) }
+            if (state == Player.STATE_BUFFERING && item?.live == true) stalled = Runnable { if (player?.playbackState == Player.STATE_BUFFERING && player?.playWhenReady == true) again("The channel stopped sending.") }.also { main.postDelayed(it, if (!ready && item?.addresses?.getOrNull(address)?.contains(".m3u8") == true) 12_000 else 18_000) }
             // A film that stands still: only when there is another server to go on from.
             if (state == Player.STATE_BUFFERING && item?.live == false && elsewhere() != null) stalled = Runnable { val x = player
                 if (x != null && x.playbackState == Player.STATE_BUFFERING && x.playWhenReady) { if (ready) startAt = x.currentPosition; again("The server stopped sending.") }
@@ -248,7 +269,10 @@ object Playback {
         if (strange && !ready && !asHls) { if (!p.live && !noIndex) noIndex = true else asHls = true; prepare(); return }
         if (asHls && !ready) asHls = false // it wasn't one
         if (!p.live && ready) startAt = x.currentPosition
+        if (refusal(e) != null) refused = reason(e)
         if (p.live && !ready && address + 1 < p.addresses.size) { address++; asHls = false; prepare(); return }
+        // Out of order on their side: asking a third and fourth time only makes the viewer wait.
+        if (p.live && !ready && refusal(e) == 407 && tries >= 1) tries = 9
         again(reason(e))
     }
 
@@ -256,15 +280,15 @@ object Playback {
     private fun again(why: String) {
         val p = item ?: return
         val other = elsewhere()
-        if (tries < (if (p.live) 3 else 2) + if (other != null) 1 else 0) {
-            tries++; waiting = true
+        if (tries < (if (p.live && ready) 3 else 2) + if (other != null) 1 else 0) {
+            tries++; waiting = true; if (p.live && !ready) note = "Trying again…"
             if (other != null) { address = other; asHls = false }
             else if (p.live && !ready) { address = (address + 1) % p.addresses.size; asHls = false }
             retry = Runnable { if (item == p) prepare() }.also { main.postDelayed(it, if (tries == 1) 700L else 1_500L * tries) }
             return
         }
-        waiting = false
-        problem = (if (p.live) "This channel isn't playing right now." else "This video couldn't be played.") + "\n\n" + why
+        waiting = false; note = null
+        problem = (if (p.live) "This channel isn't playing right now." else "This video couldn't be played.") + "\n\n" + (refused?.takeIf { p.live } ?: why)
     }
     /** The same at the source's other server, when it has one. */
     private fun elsewhere(): Int? { val a = item?.addresses ?: return null; val now = com.sofalark.core.Login.base(a[address])?.let(::root); return a.indexOfFirst { com.sofalark.core.Login.base(it)?.let(::root) != now }.takeIf { it >= 0 } }
@@ -284,21 +308,18 @@ object Playback {
     }
     /** A TV is being asked. */
     var handing by mutableStateOf(false); private set
-    fun tryAgain() { problem = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way || drawn) build(it.live) }; prepare() }
+    fun tryAgain() { problem = null; refused = null; note = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way || drawn) build(it.live) }; prepare() }
     private val DECODERS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 
     /** Codes only, never an address: it may hold a login. */
     private fun reason(e: PlaybackException): String {
-        var c: Throwable? = e.cause
-        while (c != null) {
-            if (c is HttpDataSource.InvalidResponseCodeException) return when (c.responseCode) {
-                401, 403 -> "The server didn't let us in (${c.responseCode}). Is the account already in use on another device?"
-                404 -> "The server doesn't have it any more (404)."
-                else -> "The server answered with error ${c.responseCode}."
-            }
-            c = c.cause
-        }
+        refusal(e)?.let { n -> return when (n) {
+            401, 403 -> "The server didn't let us in ($n). Is the account already in use on another device?"
+            404 -> "The server doesn't have it any more (404)."
+            407 -> "The service refused this channel (407). Often it is out of order there, or too many devices use the account. Try another channel, or ask your service."
+            else -> "The server answered with error $n."
+        } }
         return when (e.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "The server couldn't be reached. Check your connection."
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The server took too long to answer."

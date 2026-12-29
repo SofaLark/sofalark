@@ -128,6 +128,7 @@ private enum class Sheet { NONE, TRACKS, TV }
             detectTapGestures(onDoubleTap = { o -> if (item?.live == false) { if (o.x < size.width / 2) { hint = "10 seconds back"; jump(-10_000) } else { hint = "10 seconds ahead"; jump(10_000) } } }) { shown = !shown; touched++ }
         })
         if (p.waiting && p.problem == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(if (shown) 86.dp else 52.dp), color = Lark, strokeWidth = 4.dp)
+        if (p.waiting && p.problem == null) p.note?.let { Text(it, Modifier.align(Alignment.Center).padding(top = 150.dp), color = Color.White.copy(alpha = .85f)) }
         hint?.let { Text(it, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .6f), CircleShape).padding(18.dp, 10.dp), fontWeight = FontWeight.SemiBold) }
         AnimatedVisibility(shown && p.problem == null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {

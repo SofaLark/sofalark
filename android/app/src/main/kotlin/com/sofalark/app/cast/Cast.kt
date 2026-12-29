@@ -85,7 +85,7 @@ object Cast {
     /** The ways to a TV, one after the other. Returns why none worked. */
     private suspend fun send(t: UpnpCast.Renderer, p: Playable, at: Double): String? = withContext(line) {
         DtsConverter.agent = p.entry.agent ?: Net.agent
-        val url = p.addresses[0]
+        val url = com.sofalark.core.Login.plain(p.addresses)
         if (!p.live && DtsConverter.available() && DtsConverter.needsConverting(url, true)) {
             tell("Getting the sound ready for ${t.name}. This takes about 10 seconds…")
             convert(t, p, at)?.let { why -> if (why.isEmpty()) return@withContext null }
@@ -138,7 +138,7 @@ object Cast {
     /** Empty: it plays. */
     private fun convert(t: UpnpCast.Renderer, p: Playable, at: Double): String? {
         // The converter jumps in films by itself, but it can't speak https: the phone's own little server does that for it.
-        val url = p.addresses[0].let { if (it.startsWith("http://")) it else relay.urlFor(it) }
+        val url = com.sofalark.core.Login.plain(p.addresses).let { if (it.startsWith("http://")) it else relay.urlFor(it) }
         val mine = url?.let { relay.urlFor(it, true, DtsVariant.DEFAULT, (at * 1000).toLong()) } ?: return "The phone isn't on Wi-Fi."
         // A TV gives up after a few seconds of silence: it isn't told before the first of the film is there.
         if (!relay.warmUp(mine, 40_000)) return "The sound couldn't be prepared."
