@@ -1,6 +1,6 @@
 // A stand-in for Apple's signing and a server running in Cloudflare's own engine, with everything on this computer.
 import { execFileSync } from "node:child_process";
-import { createPrivateKey, sign } from "node:crypto";
+import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,21 +35,41 @@ export function fakeApple({ leafOid = "1.2.840.113635.100.6.11.1", middleOid = "
 }
 
 /** The real server code; only the mailbox, the clock and the root certificate are replaced. */
-export async function startServer(apple, { port, mails = "95", review, testers } = {}) {
+export async function startServer(apple, { port, mails = "95", review, testers, google = true } = {}) {
+  const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const entry = `import { createApp } from "${here}src/app.js";
-    let skip = 0; const box = [];
-    const app = createApp({ root: ${JSON.stringify(apple.root)}, clock: () => Date.now() + skip,
+    import { verify } from "node:crypto";
+    let skip = 0, down = false; const box = [], back = [];
+    // A pretend Google: checks the signature like the real one, and reads what a purchase is from its token.
+    const says = (o, status = 200) => new Response(JSON.stringify(o), { status });
+    const ask = async (u, o = {}) => {
+      if (down) return says({}, 503);
+      if (u === "https://oauth2.googleapis.com/token") {
+        const [h, b, g] = new URLSearchParams(o.body).get("assertion").split("."), c = JSON.parse(Buffer.from(b, "base64url"));
+        const fine = verify("sha256", Buffer.from(h + "." + b), ${JSON.stringify(pair.publicKey)}, Buffer.from(g, "base64url")) && c.iss === "reader@x.iam.gserviceaccount.com" && c.aud === u && c.scope.endsWith("/androidpublisher") && c.exp - c.iat === 3600;
+        return fine ? says({ access_token: "pass", expires_in: 3599 }) : says({}, 401);
+      }
+      if (o.headers?.authorization !== "Bearer pass") return says({}, 401);
+      const p = new URL(u).pathname.replace("/androidpublisher/v3/applications/com.sofalark.app/purchases/", "");
+      if (p === "voidedpurchases") { const i = Number(new URL(u).searchParams.get("token") || 0); return says({ ...(back[i] ? { voidedPurchases: [{ purchaseToken: back[i] }] } : {}), ...(back[i + 1] ? { tokenPagination: { nextPageToken: String(i + 1) } } : {}) }); }
+      const t = p.replace("productsv2/tokens/", ""); if (t.startsWith("unknown")) return says({}, 404);
+      return says({ productLineItem: [{ productId: t.startsWith("other") ? "coins" : "pro", productOfferDetails: { quantity: 1, consumptionState: "CONSUMPTION_STATE_YET_TO_BE_CONSUMED" } }],
+        purchaseStateContext: { purchaseState: t.startsWith("pending") ? "PENDING" : t.startsWith("gone") ? "CANCELLED" : "PURCHASED" }, ...(t.startsWith("test") ? { testPurchaseContext: { fopType: "TEST" } } : {}) });
+    };
+    const app = createApp({ ask, root: ${JSON.stringify(apple.root)}, clock: () => Date.now() + skip,
       send: async (env, to, m) => { if (to.startsWith("broken")) throw new Error("no"); box.push({ to, ...m }); } });
     export default { async fetch(req, env, ctx) {
       const u = new URL(req.url);
       if (u.pathname === "/test/mail") return Response.json(box);
       if (u.pathname === "/test/skip") { skip += Number(u.searchParams.get("ms")); return Response.json(skip); }
       if (u.pathname === "/test/night") { await app.scheduled({}, env); return Response.json(1); }
+      if (u.pathname === "/test/void") { back.push(u.searchParams.get("token")); return Response.json(1); }
+      if (u.pathname === "/test/google") { down = u.searchParams.get("up") !== "1"; return Response.json(1); }
       return app.fetch(req, env, ctx); } };`;
   const out = await build({ stdin: { contents: entry, resolveDir: here }, bundle: true, format: "esm", write: false, external: ["node:*"], logLevel: "error" });
   const mf = new Miniflare({ ...(port ? { port, host: "127.0.0.1" } : {}), workers: [{ config: { name: "accounts", compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat"],
     manifest: { mainModule: "index.js", modulesRoot: here, modules: { "index.js": { type: "esm", contents: out.outputFiles[0].text } } },
-    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(testers ? { TEST_CODE: { type: "json", value: testers.code }, TEST_UNTIL: { type: "json", value: testers.until } } : {}), ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
+    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(google ? { GOOGLE_KEY: { type: "json", value: JSON.stringify({ client_email: "reader@x.iam.gserviceaccount.com", private_key: pair.privateKey }) } } : {}), ...(testers ? { TEST_CODE: { type: "json", value: testers.code }, TEST_UNTIL: { type: "json", value: testers.until } } : {}), ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
   const url = await mf.ready, db = await mf.getD1Database("DB");
   for (const m of readdirSync(here + "migrations").sort()) {
     const sql = readFileSync(`${here}migrations/${m}`, "utf8").replace(/--.*$/gm, "");

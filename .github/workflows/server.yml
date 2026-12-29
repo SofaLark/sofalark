@@ -27,6 +27,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           REVIEW_CODE: ${{ secrets.REVIEW_CODE }} # optional: the login for Google's and Apple's reviewers
           TEST_CODE: ${{ secrets.TEST_CODE }} # optional: the login for people who test the app
+          GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }} # optional: the service account that reads purchases at Google Play
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -euo pipefail
@@ -44,6 +45,12 @@ jobs:
           else K="$(openssl rand -hex 32)" jq -n '{RESEND_API_KEY: env.RESEND_API_KEY, CODE_KEY: env.K}' > "$F"; fi
           if [ -n "$REVIEW_CODE" ]; then jq '. + {REVIEW_CODE: env.REVIEW_CODE}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With a login for reviewers"; fi
           if [ -n "$TEST_CODE" ]; then jq '. + {TEST_CODE: env.TEST_CODE}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With a login for testers"; fi
+          if [ -n "$GOOGLE_KEY" ]; then
+            jq -e '.type == "service_account" and (.client_email | length > 0) and (.private_key | startswith("-----BEGIN PRIVATE KEY-----"))' <<< "$GOOGLE_KEY" > /dev/null 2>&1 || { echo "::error::The secret GOOGLE_KEY has to be the whole text of the service account's .json file"; exit 1; }
+            jq '. + {GOOGLE_KEY: env.GOOGLE_KEY}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With purchases from Google Play"
+            # Google answers "not found" or "invalid" for a purchase that doesn't exist, and "forbidden" when the account has no access.
+            node --input-type=module -e 'import { account, purchase } from "./src/google.js"; try { await purchase("a".repeat(40), { key: account(process.env), ask: fetch, now: Date.now(), app: "com.sofalark.app", product: "pro" }); } catch (e) { console.log(e.constructor.name === "NoAnswer" ? "::warning::Google Play says no: " + e.message + ". Check the invitation in the Play Console; it can take a day." : "Google Play answers"); }'
+          fi
           npx wrangler deploy --secrets-file "$F" | tee "$RUNNER_TEMP/out.txt"; rm -f "$F"
           URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"
           # A new address needs a while before it answers everywhere. It has to answer well five times in a row.

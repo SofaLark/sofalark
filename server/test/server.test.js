@@ -447,3 +447,50 @@ test("reviewers find an empty list of people every time", async () => {
   const s = await go(1); assert.equal(s.admin, true); assert.equal((await v.post("/v1/members/add", { email: "a@example.com" }, s.token)).members.length, 1);
   assert.deepEqual((await go(2)).members, []); await v.stop();
 });
+
+const play = (kind = "good") => `${kind}.${String(++buys).padStart(24, "a")}-_x`;
+/** Bought at Google Play and signed in with an Android phone. */
+async function onAndroid(token = play(), email = someone()) {
+  const d = { ...w.phone("Galaxy"), platform: "android" }, s = await w.signin(email, d, 2), r = await w.post("/v1/purchase", { google: token }, s.token);
+  return { ...r, linkedTo: r.email, email, d, bought: token, token: s.token, me: () => w.raw("/v1/me", { token: s.token }) };
+}
+
+test("bought at Google Play: on the buyer's iPhone too, and shared with others", async () => {
+  const b = await onAndroid(); assert.equal(b.state, "active", JSON.stringify(b)); assert.equal(b.admin, true); assert.deepEqual(b.members, []);
+  const i = await w.signin(b.email, w.phone("iPhone"), 2); assert.equal(i.state, "active"); assert.equal(i.admin, true); assert.deepEqual(i.devices.map((d) => d.platform), ["android", "ios"]);
+  const e = someone(); assert.equal((await w.post("/v1/members/add", { email: e }, b.token)).status, 200);
+  const f = await w.signin(e, w.phone("Sam's iPhone"), 2); assert.equal(f.state, "active"); assert.equal((await b.me()).used, 3);
+  const kept = await w.db.prepare("SELECT id FROM purchases WHERE store = 'google'").all(); assert.ok(kept.results.every((r) => /^[0-9a-f]{64}$/.test(r.id)), "the token itself is not kept");
+  // Another phone of the buyer with the same Google account: nothing to type.
+  const j = await w.post("/v1/join", { google: b.bought, ...w.phone("Pixel") }); assert.equal(j.state, "active"); assert.equal(j.used, 4);
+});
+
+test("only a paid Sofalark Pro counts at Google Play", async () => {
+  for (const [t, why] of [[play("unknown"), "receipt"], [play("other"), "receipt"], [play("pending"), "receipt"], [play("gone"), "refunded"], ["short", "receipt"], ["../../../" + play(), "receipt"], [play() + "?x=1", "receipt"], [7, "receipt"], [null, "receipt"]]) {
+    const s = await w.signin(someone(), w.phone(), 2), r = await w.post("/v1/purchase", { google: t }, s.token);
+    assert.equal(r.error, why, String(t)); assert.equal((await w.raw("/v1/me", { token: s.token })).state, "nopro");
+  }
+  assert.equal((await onAndroid(play("test"))).state, "active", "license testers can try it");
+  assert.equal((await w.post("/v1/join", { google: play(), ...w.phone() })).error, "notlinked");
+});
+
+test("a Google purchase belongs to one email at a time, and can be moved", async () => {
+  const b = await onAndroid(), c = await onAndroid(b.bought); assert.equal(c.error, "linked"); assert.match(c.linkedTo, /•••/);
+  const r = await w.post("/v1/purchase", { google: b.bought, move: true }, c.token); assert.equal(r.state, "active"); assert.equal((await b.me()).state, "nopro");
+});
+
+test("money back at Google Play turns Pro off everywhere, and the old purchase can't bring it back", async () => {
+  const b = await onAndroid(), other = await onAndroid(), e = someone(); await w.post("/v1/members/add", { email: e }, b.token);
+  const f = await w.signin(e, w.phone(), 2), never = play();
+  for (const t of [never, b.bought]) await w.raw(`/test/void?token=${t}`); // two pages of refunds, one of a purchase we never saw
+  await w.night();
+  assert.equal((await b.me()).state, "nopro"); assert.equal((await w.raw("/v1/me", { token: f.token })).state, "nopro"); assert.equal((await other.me()).state, "active");
+  assert.equal((await w.post("/v1/purchase", { google: b.bought }, b.token)).error, "refunded"); assert.equal((await onAndroid(never)).error, "refunded");
+});
+
+test("Google doesn't answer, or isn't set up: nobody loses anything and it is told apart", async () => {
+  const b = await onAndroid(); await w.raw("/test/google?up=0");
+  assert.equal((await onAndroid()).error, "store"); await w.night(); assert.equal((await b.me()).state, "active"); await w.raw("/test/google?up=1");
+  const v = await startServer(apple, { google: false }), s = await v.signin("a@example.com", v.phone(), 2);
+  assert.equal((await v.post("/v1/purchase", { google: play() }, s.token)).error, "store"); await v.night(); await v.stop();
+});

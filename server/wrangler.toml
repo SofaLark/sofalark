@@ -1,5 +1,6 @@
 # Sofalark's sign-in server, on Cloudflare's free plan.
-# Secrets, never in the code: RESEND_API_KEY (sends the emails), CODE_KEY (random, made at the first deploy).
+# Secrets, never in the code: RESEND_API_KEY (sends the emails), CODE_KEY (random, made at the first deploy),
+# GOOGLE_KEY (reads purchases made at Google Play; without it those can't be shared).
 name = "sofalark-accounts"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
@@ -13,7 +14,7 @@ MAILS_A_DAY = "95"
 TEST_UNTIL = "2027-03-31"
 
 [triggers]
-crons = ["17 4 * * *"]
+crons = ["17 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

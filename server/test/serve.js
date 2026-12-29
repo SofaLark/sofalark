@@ -12,5 +12,7 @@ createServer(async (req, res) => {
   }
   if (u.pathname === "/friend") await w.signin(u.searchParams.get("email"), w.phone("Sam's phone"), 2); // somebody signs in on a phone of their own
   if (u.pathname === "/code") return res.end(await w.code(u.searchParams.get("email")));
+  if (u.pathname === "/void") { await w.raw(`/test/void?token=${u.searchParams.get("token")}`); await w.night(); } // money back at Google Play
+  if (u.pathname === "/google") await w.raw(`/test/google?up=${u.searchParams.get("up")}`); // 0: Google doesn't answer
   res.end(u.pathname === "/buy" ? apple.buy(n) : "ok");
 }).listen(8789, "127.0.0.1", () => console.log("ready"));

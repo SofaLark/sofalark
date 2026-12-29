@@ -1,4 +1,5 @@
 import { APPLE_ROOT, purchase, verify } from "./apple.js";
+import * as google from "./google.js";
 
 /**
  * Sofalark's sign-in: who has Pro, and on which five devices. Runs on Cloudflare Workers with a D1 database.
@@ -9,6 +10,8 @@ export const LIMIT = 5;
 export const MEMBERS = LIMIT - 1;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
+/** At Google Play. */
+const PLAY = { app: "com.sofalark.app", product: "pro" };
 
 /**
  * The people who check apps for Google and Apple can't read our emails or buy anything. This address signs in with a code that never
@@ -82,7 +85,7 @@ async function resend(env, to, m) {
   if (!r.ok) throw new Error(`mail ${r.status}`);
 }
 
-export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date.now() } = {}) {
+export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date.now(), ask = (...a) => fetch(...a) } = {}) {
   /** Refuses when something happened too often. Counts the attempt either way. */
   async function slow(env, what, limit, span, now, code = "slow") {
     const key = await keyed(env, what);
@@ -215,12 +218,25 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   }
   const receipt = async (jws, now) => { try { return await purchase(jws, { root, now, ...APP }); } catch (e) { console.warn("receipt refused:", e.message); throw new Stop(400, "receipt"); } };
 
+  /** What a phone shows for a purchase: the App Store's signed text (receipt), or Google Play's token, which only Google can explain. */
+  async function proof(env, body, now) {
+    if (body.google === undefined) return { store: "apple", ...await receipt(body.receipt, now) };
+    try {
+      const key = google.account(env);
+      if (!key) throw new google.NoAnswer("GOOGLE_KEY is missing");
+      return { store: "google", ...await google.purchase(body.google, { key, ask, now, ...PLAY }) };
+    } catch (e) {
+      if (e instanceof google.NoAnswer) { console.error("Google Play:", e.message); throw new Stop(503, "store"); }
+      console.warn("Google purchase refused:", e.message); throw new Stop(400, "receipt");
+    }
+  }
+
   /** Ties a purchase to an account. A purchase belongs to one account at a time. */
-  async function attach(env, s, jws, move, now) {
-    const p = await receipt(jws, now);
+  async function attach(env, s, body, now) {
+    const p = await proof(env, body, now), move = body.move === true;
     if (p.revoked) throw new Stop(409, "refunded");
-    await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('apple', ?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING").bind(p.id, s.account, p.test ? 1 : 0, now).run();
-    const row = await env.DB.prepare("SELECT p.account, p.revoked, a.email FROM purchases p LEFT JOIN accounts a ON a.id = p.account WHERE p.store = 'apple' AND p.id = ?1").bind(p.id).first();
+    await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES (?5, ?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING").bind(p.id, s.account, p.test ? 1 : 0, now, p.store).run();
+    const row = await env.DB.prepare("SELECT p.account, p.revoked, a.email FROM purchases p LEFT JOIN accounts a ON a.id = p.account WHERE p.store = ?2 AND p.id = ?1").bind(p.id, p.store).first();
     if (row.revoked) throw new Stop(409, "refunded");
     if (row.account !== s.account) {
       if (row.account && !move) throw new Stop(409, "linked", { email: mask(row.email) });
@@ -230,7 +246,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("DELETE FROM seats WHERE account = ?1").bind(row.account),
         env.DB.prepare("UPDATE OR IGNORE members SET account = ?1 WHERE account = ?2 AND email <> ?3").bind(s.account, row.account, s.email),
         env.DB.prepare("DELETE FROM members WHERE account = ?1").bind(row.account),
-        env.DB.prepare("UPDATE purchases SET account = ?1 WHERE store = 'apple' AND id = ?2").bind(s.account, p.id),
+        env.DB.prepare("UPDATE purchases SET account = ?1 WHERE store = ?3 AND id = ?2").bind(s.account, p.id, p.store),
       ]);
     }
     await env.DB.prepare("UPDATE sessions SET owner = 1 WHERE token = ?1").bind(s.token).run();
@@ -287,15 +303,15 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     async "POST /v1/join"({ env, body, ip, now }) {
       const d = device(body);
       await slow(env, `join:${ip}`, 60, HOUR, now);
-      const p = await receipt(body.receipt, now);
-      const row = p.revoked ? null : await env.DB.prepare("SELECT account FROM purchases WHERE store = 'apple' AND id = ?1 AND revoked = 0 AND account IS NOT NULL").bind(p.id).first();
+      const p = await proof(env, body, now);
+      const row = p.revoked ? null : await env.DB.prepare("SELECT account FROM purchases WHERE store = ?2 AND id = ?1 AND revoked = 0 AND account IS NOT NULL").bind(p.id, p.store).first();
       if (!row) throw new Stop(404, "notlinked");
       const token = await start(env, row.account, d, true, false), s = await fresh(env, token);
       await plan(env, s, now); await settle(env, s);
       return { token, ...await state(env, s, now) };
     },
     async "GET /v1/me"({ env, s, now }) { return state(env, s, now); },
-    async "POST /v1/purchase"({ env, s, body, now }) { await attach(env, s, body.receipt, body.move === true, now); return state(env, s, now); },
+    async "POST /v1/purchase"({ env, s, body, now }) { await slow(env, `buy:${s.account}`, 60, DAY, now); await attach(env, s, body, now); return state(env, s, now); },
     /** "Turn Pro on here", on a phone that lost its place. */
     async "POST /v1/here"({ env, s, now }) {
       await env.DB.prepare("UPDATE sessions SET removed = 0 WHERE token = ?1").bind(s.token).run();
@@ -383,7 +399,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       ]);
       return { state: "signedout" };
     },
-    /** The email address, the device list and all sign-ins go. The purchase itself is Apple's and stays with the buyer. */
+    /** The email address, the device list and all sign-ins go. The purchase itself is Apple's or Google's and stays with the buyer. */
     async "POST /v1/delete"({ env, s, now }) { right(s, now); await erase(env, [s.account]); return { state: "signedout" }; },
     /** The App Store tells about refunds here. */
     async "POST /v1/apple"({ env, body, now }) {
@@ -446,7 +462,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         return answer({ error: "server" }, 500);
       }
     },
-    /** Every night: old codes, old counts, and sign-ins that have had no Pro for a month. */
+    /** Every hour: purchases Google gave the money back for, old codes, old counts, and sign-ins that have had no Pro for a month. */
     async scheduled(_event, env) {
       const now = clock();
       await env.DB.batch([
@@ -454,6 +470,10 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("DELETE FROM hits WHERE at < ?1").bind(now - DAY),
       ]);
       if (!testing(env, now)) await env.DB.prepare("DELETE FROM purchases WHERE store = 'tester'").run();
+      try {
+        const key = google.account(env);
+        if (key) for (const id of await google.voided({ key, ask, now, ...PLAY })) await env.DB.prepare("INSERT INTO purchases (store, id, account, revoked, added) VALUES ('google', ?1, NULL, 1, ?2) ON CONFLICT (store, id) DO UPDATE SET revoked = 1 WHERE revoked = 0").bind(id, now).run();
+      } catch (e) { console.error("Google's refunds:", e.message); }
       const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) AND NOT EXISTS (SELECT 1 FROM members m WHERE m.email = accounts.email) LIMIT 100").bind(now - 30 * DAY).all();
       await erase(env, results.map((r) => r.id));
     },
