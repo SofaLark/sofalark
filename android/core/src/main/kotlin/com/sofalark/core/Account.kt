@@ -21,7 +21,9 @@ data class AccountState(
     /** Who shares Pro with this email, partly hidden. */
     val plan: String? = null,
     /** Somebody added this email to their Pro; it waits for a yes. */
-    val invite: String? = null
+    val invite: String? = null,
+    /** This email has a purchase of its own, from either store. */
+    val bought: Boolean = false
 ) {
     enum class Standing { ACTIVE, FULL, REMOVED, NOPRO }
     data class Device(val id: String, val name: String, val added: Long, val seen: Long, val me: Boolean,
@@ -38,12 +40,12 @@ data class AccountState(
             return AccountState(m["email"] as? String ?: return null, Json.int(m["limit"]) ?: return null, m["owner"] == true, m["manage"] == true, s, devices,
                 Json.int(m["used"]) ?: devices.size, m["admin"] == true,
                 if (m["members"] == null) null else Json.list(m["members"]).mapNotNull { x -> Member(x["id"] as? String ?: return@mapNotNull null, x["email"] as? String ?: return@mapNotNull null, x["joined"] == true, Json.int(x["devices"]) ?: 0) },
-                Json.int(m["most"]) ?: 4, m["plan"] as? String, m["invite"] as? String)
+                Json.int(m["most"]) ?: 4, m["plan"] as? String, m["invite"] as? String, m["bought"] == true)
         }
     }
 }
 
-class AccountError(val code: String) : Exception(code) {
+class AccountError(val code: String, val email: String? = null) : Exception(code) {
     val words: String get() = when (code) {
         "offline" -> "Sofalark's sign-in can't be reached. Check your connection and try again."
         "email" -> "That doesn't look like an email address."
@@ -58,6 +60,9 @@ class AccountError(val code: String) : Exception(code) {
         "members" -> "You already share Pro with the most people possible. Remove someone first."
         "nopro", "member" -> "Only the person who has Sofalark Pro can do that."
         "gone" -> "That is already off the list."
+        "store" -> "Google Play can't confirm your purchase right now. Pro stays on here. Try sharing it again later."
+        "receipt" -> "Google Play doesn't confirm this purchase, so it can't be shared. Write to us if that's wrong."
+        "refunded" -> "This purchase was refunded, so it can't be shared."
         else -> "Something went wrong on our side. Try again in a while."
     }
 }
@@ -85,19 +90,41 @@ class Account(private val base: String, private val device: String, private val 
 
     val signedIn: Boolean get() = vault.token != null
     val state: AccountState? get() = kept?.state
-    /** Whether Pro is on by this sign-in. Without an answer from the server it stays on for a month. */
-    fun allows(now: Long = System.currentTimeMillis()) = kept.let { it != null && it.state.standing == AccountState.Standing.ACTIVE && now - it.at < PATIENCE }
+    /** The purchase on this phone is already used with this other email. */
+    @Volatile var elsewhere: String? = null; private set
+    /** Why the purchase on this phone couldn't be tied to the sign-in, in words. */
+    @Volatile var unshared: String? = null; private set
 
-    /** On every start: how do things stand? Silence and strange answers change nothing. */
-    @Synchronized fun refresh() { if (signedIn) try { ask("GET", "me") } catch (e: AccountError) { } }
+    /**
+     * Whether Pro is on by this sign-in. Without an answer from the server it stays on for a month.
+     * [bought]: this phone has Google Play's purchase; it isn't switched off for our silence, only when its place was given away.
+     */
+    fun allows(bought: Boolean = false, now: Long = System.currentTimeMillis()) = kept.let { it != null && when (it.state.standing) {
+        AccountState.Standing.ACTIVE -> bought || now - it.at < PATIENCE
+        AccountState.Standing.NOPRO -> bought
+        else -> false
+    } }
+
+    /** On every start: how do things stand? Silence and strange answers change nothing. [purchase]: Google Play's token, when this phone has one. */
+    @Synchronized fun refresh(purchase: String? = null) {
+        if (signedIn) try { ask("GET", "me"); if (purchase != null && state?.bought == false) attach(purchase) } catch (e: AccountError) { }
+    }
 
     @Synchronized fun sendCode(email: String) { call("POST", "code", mapOf("email" to email, "v" to 2), signed = false) }
-    @Synchronized fun signIn(email: String, code: String) {
+    @Synchronized fun signIn(email: String, code: String, purchase: String? = null) {
         val m = call("POST", "signin", mapOf("email" to email, "code" to code, "device" to device, "name" to name, "platform" to "android", "v" to 2), signed = false)
         vault.token = m["token"] as? String ?: throw AccountError("server")
         if (vault.token == null) throw AccountError("server") // the phone couldn't keep it
+        elsewhere = null; unshared = null
         keep(m)
+        if (purchase != null) attach(purchase) // signed in either way: what is wrong with the purchase is told apart
     }
+    private fun attach(purchase: String, move: Boolean = false) {
+        try { ask("POST", "purchase", mapOf("google" to purchase, "move" to move)); elsewhere = null; unshared = null }
+        catch (e: AccountError) { if (e.code == "linked") elsewhere = e.email ?: "another email" else unshared = e.words }
+    }
+    /** Use the purchase with this email from now on, and no longer with the other one. */
+    @Synchronized fun move(purchase: String) = attach(purchase, true)
 
     @Synchronized fun remove(id: String) = ask("POST", "devices/remove", mapOf("id" to id))
     @Synchronized fun rename(id: String, name: String) = ask("POST", "devices/rename", mapOf("id" to id, "name" to name))
@@ -120,7 +147,7 @@ class Account(private val base: String, private val device: String, private val 
         val k = Kept(System.currentTimeMillis(), s); kept = k
         vault.cache = Json.write(mapOf("at" to k.at, "state" to m.filterKeys { it != "token" }))
     }
-    private fun forget() { vault.token = null; vault.cache = null; kept = null }
+    private fun forget() { vault.token = null; vault.cache = null; kept = null; elsewhere = null; unshared = null }
 
     private fun parse(s: String): Any? = Json.parse(ByteArrayInputStream(s.toByteArray()))
     private fun call(method: String, path: String, body: Map<String, Any>?, signed: Boolean = true): Map<*, *> {
@@ -131,7 +158,7 @@ class Account(private val base: String, private val device: String, private val 
         if (status in 200..299) return m
         val e = m["error"] as? String ?: throw AccountError("offline")
         if (e == "signedout" && signed) forget()
-        throw AccountError(e)
+        throw AccountError(e, m["email"] as? String)
     }
 
     companion object { const val PATIENCE = 30L * 86_400_000 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Share
@@ -60,8 +61,11 @@ import kotlinx.coroutines.launch
             TextButton({ sent = false; wrong = null; Pro.otherEmail() }, enabled = !Pro.busy) { Text("Use another email", fontSize = 16.sp) }
         } else {
             Big("Sign in")
-            Body("Use your own email. If someone shares Pro with you, use the one they added. No password: you get a code each time.")
-            Body("Bought it on an iPhone? First open Settings in Sofalark there, tap the Pro line, then \"Share with family\". Then use the same email here.")
+            if (Pro.bought) Body("Use your own email. Your Pro is then tied to it: sign in with it on your other phones, Android or iPhone, and add the people you share with. No password: you get a code each time.")
+            else {
+                Body("Use your own email. If someone shares Pro with you, use the one they added. No password: you get a code each time.")
+                Body("Bought it on another phone? First open Settings in Sofalark there, tap the Pro line, then \"Share with family\". Then use the same email here.")
+            }
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onSend = { send() }))
             wrong?.let { Text(it, color = Beak, fontSize = 15.sp) }
@@ -137,14 +141,25 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     } }
 }
 
+/** Pro was bought here and nobody is signed in: what a sign-in is good for. */
+@Composable private fun ShareView() = Page("Sofalark Pro", Go::back) { p ->
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p)) {
+        Section(note = "Sign in with your email first. Then add the emails of the people you share Pro with, or sign in with your own on another phone, Android or iPhone. All phones together share your 5 devices.") {
+            Line("Share with family", Icons.Rounded.PersonAdd) { Go.to(Spot.SignIn) }
+        }
+        Section(note = "On another phone with this Google account, Pro turns on by itself. Nothing to type there.") { Line("Bought at Google Play", Icons.Rounded.Favorite) }
+    }
+}
+
 /** The devices Pro is on, a way to free a place for a new one, and the people it is shared with. */
 @Composable fun DevicesView() {
     var going by remember { mutableStateOf<AccountState.Device?>(null) }; var naming by remember { mutableStateOf<AccountState.Device?>(null) }
     var add by remember { mutableStateOf(false) }; var out by remember { mutableStateOf<AccountState.Member?>(null) }; var part by remember { mutableStateOf(false) }
-    var leave by remember { mutableStateOf(false) }; var delete by remember { mutableStateOf(false) }
+    var leave by remember { mutableStateOf(false) }; var delete by remember { mutableStateOf(false) }; var move by remember { mutableStateOf(false) }
     var prove by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     LaunchedEffect(Unit) { Pro.message = null; Pro.lookAtSignIn() }
     val s = Pro.signIn
+    if (s == null && Pro.canShare) { ShareView(); return }
     if (s == null) { LaunchedEffect(Unit) { Go.close(Spot.Devices); Go.stack.removeAll { it is Spot.Offer } }; return } // signed out
     prove?.let { (what, then) -> ProveView(what, { prove = null }, then); return }
     if (add) { AddPerson(s.limit) { add = false }; return }
@@ -154,7 +169,15 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     Page(if (s.members != null) "Family and devices" else "Devices", Go::back) { p ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p)) {
             Pro.message?.let { m -> Section { Text(m, Modifier.padding(16.dp), color = Lark, fontSize = 15.sp) } }
-            if (s.invite != null) Section { Box(Modifier.padding(16.dp)) { Invited(s.invite!!) } }
+            Pro.elsewhere?.takeIf { it != s.plan }?.let { e -> Section {
+                Text("The purchase on this phone is used with $e.", Modifier.padding(16.dp), fontSize = 16.sp, lineHeight = 22.sp)
+                Line("Use it with this email instead", color = Lark) { move = true }
+            } }
+            if (Pro.bought && Pro.elsewhere == null && s.standing == Standing.NOPRO) Section {
+                Text(Pro.unshared ?: "Pro is on here. Sofalark is still checking the purchase, so it can't be shared yet.", Modifier.padding(16.dp), fontSize = 16.sp, lineHeight = 22.sp)
+                Line("Try again", color = Lark) { if (!Pro.busy) Pro.lookAtSignIn() }
+            }
+            if (s.invite != null && !Pro.owned) Section { Box(Modifier.padding(16.dp)) { Invited(s.invite!!) } }
             else if (!Pro.owned) Section {
                 Text(when {
                     s.standing == Standing.NOPRO -> "There is no Pro with this email yet. Ask the person who has it to add this email: in Sofalark, under Settings, then the Pro line. If you bought it on another phone, sign in there with this same email."
@@ -210,6 +233,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     }
     out?.let { m -> Sure("Stop sharing Pro with ${m.email}?", "Pro turns off on all their phones.", "Stop sharing", { out = null }) { Pro.removeMember(m) } }
     if (part) Sure("Stop using the Pro of ${s.plan}?", "It turns off on all your phones.", "Stop using it", { part = false }, Pro::leave)
+    if (move) Sure("Use it with this email?", "Pro turns off on the devices that are signed in with ${Pro.elsewhere}.", "Use it here", { move = false }) { Pro.moveHere() }
     if (leave) Sure("Sign out?", if (Pro.bought) null else "Pro turns off on this phone.", "Sign out", { leave = false }, Pro::signOut)
     if (delete) Sure("Delete the sign-in?", "The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. The purchase stays with the buyer.", "Delete", { delete = false }) {
         if (s.manage) Pro.deleteSignIn() else prove = "To delete the sign-in" to Pro::deleteSignIn

@@ -24,14 +24,19 @@ import kotlinx.coroutines.withContext
 /**
  * Sofalark Pro: bought once at Google Play, no subscription, and on every phone with the buyer's Google account. Or bought on another
  * phone, an iPhone say, and used here with a sign-in ([Account]): then this phone has one of the buyer's five places.
- * Still missing: sharing a purchase made at Google Play. The server can't check those yet.
+ * A purchase made here can be shared the same way: the server asks Google Play about it.
  */
 object Pro {
     private const val ID = "pro"
     /** Bought with this phone's Google account. In the test app: the switch in Settings. */
     var bought by mutableStateOf(prefs.getBoolean("pro", false)); private set
     /** Pro is on, one way or the other. */
-    val owned get() = bought || shared
+    val owned get() = if (signIn == null) bought else allowed
+    /** Google Play's name for the purchase on this phone. Only the server can do something with it, by asking Google. */
+    private var token: String? = null
+    /** Only a real purchase can be shared, so not in the test app. */
+    private val pretend = BuildConfig.TRIAL && BuildConfig.SIGN_IN.startsWith("http://127.0.0.1")
+    val canShare get() = bought && (!BuildConfig.TRIAL || pretend)
     /** Signed in with an email that has Pro, but it isn't on here: there is no place left, or this phone was taken off the list. */
     val askDevices get() = !owned && signIn.let { it != null && it.standing != AccountState.Standing.NOPRO }
     var price by mutableStateOf<String?>(null); private set
@@ -47,20 +52,26 @@ object Pro {
     private val account by lazy { Account(BuildConfig.SIGN_IN, deviceID(), deviceName(), Vault, SignInWire) }
     /** How the sign-in stands. null: not signed in. */
     var signIn by mutableStateOf(account.state); private set
-    private var shared by mutableStateOf(account.allows())
+    private var allowed by mutableStateOf(account.allows(bought))
+    /** The purchase on this phone is used with this other email. */
+    var elsewhere by mutableStateOf<String?>(null); private set
+    /** Why the purchase on this phone can't be shared, in words. */
+    var unshared by mutableStateOf<String?>(null); private set
     /** The email a code went to, and when: whoever leaves to read it finds the right page again. */
     private var sent: Pair<String, Long>? = null
     val waitingFor get() = sent?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000 }?.first
 
-    private fun show() { signIn = account.state; shared = account.allows() }
+    private fun show() { signIn = account.state; allowed = account.allows(bought); elsewhere = account.elsewhere; unshared = account.unshared }
     /** Does something with the account and shows how things stand after it. Returns what went wrong, in words. */
     private suspend fun run(work: (Account) -> Unit): String? {
         busy = true
         try { return withContext(Dispatchers.IO) { try { work(account); null } catch (e: AccountError) { e.words } } } finally { busy = false; show() }
     }
     suspend fun sendCode(email: String) = run { it.sendCode(email) }.also { if (it == null) sent = email to System.currentTimeMillis() }
-    suspend fun signIn(email: String, code: String) = run { it.signIn(email, code) }.also { if (it == null) sent = null }
+    suspend fun signIn(email: String, code: String) = run { it.signIn(email, code, proof()) }.also { if (it == null) sent = null }
     fun otherEmail() { sent = null }
+    private fun proof() = if (pretend && bought) "good." + deviceID() else token
+    fun moveHere() = proof()?.let { t -> change { it.move(t) } }
     suspend fun sendManageCode() = run { it.sendManageCode() }
     suspend fun manage(code: String) = run { it.manage(code) }
     fun remove(d: AccountState.Device) = change { it.remove(d.id) }
@@ -74,7 +85,7 @@ object Pro {
     fun deleteSignIn() = change { it.delete() }
     private fun change(work: (Account) -> Unit) { if (!busy) scope.launch { message = run(work) } }
     /** Asks the server how things are, when this phone is signed in. Else nothing is sent anywhere. */
-    fun lookAtSignIn() { scope.launch { withContext(Dispatchers.IO) { account.refresh() }; show() } }
+    fun lookAtSignIn() { scope.launch { val t = proof(); withContext(Dispatchers.IO) { account.refresh(t) }; show() } }
 
     /** The same after the app was removed and installed again, and of no use to any other app. */
     @android.annotation.SuppressLint("HardwareIds") private fun deviceID(): String {
@@ -127,15 +138,17 @@ object Pro {
         val mine = list.filter { ID in it.products }
         val done = mine.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         if (done != null) {
+            token = done.purchaseToken
             set(true)
+            if (signIn?.bought == false) lookAtSignIn() // signed in before it was bought, or before the server knew Google Play
             // Google gives the money back after three days when an app doesn't say it got the purchase.
             if (!done.isAcknowledged) client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(done.purchaseToken).build()) {}
         } else {
             if (mine.any { it.purchaseState == Purchase.PurchaseState.PENDING }) message = "Your payment is on its way. Pro turns on by itself once it's there."
-            if (all) set(false)
+            if (all) { token = null; set(false) }
         }
     }
-    private fun set(v: Boolean) { bought = v; prefs.edit().putBoolean("pro", v).apply() }
+    private fun set(v: Boolean) { bought = v; prefs.edit().putBoolean("pro", v).apply(); show() }
 
     fun load(then: (() -> Unit)? = null) {
         if (BuildConfig.TRIAL) return

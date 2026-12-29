@@ -41,7 +41,7 @@ class AccountTest {
         a.rename(old.id, "Kitchen \"1\""); assertEquals("Kitchen \"1\"", a.state!!.devices.single { it.id == old.id }.name)
         // No internet: on for a month, also after a restart.
         up = false; a.refresh(); assertTrue(a.allows())
-        val again = phone(v); assertEquals(a.state, again.state); assertTrue(again.allows()); assertFalse(again.allows(System.currentTimeMillis() + 31 * 86_400_000L))
+        val again = phone(v); assertEquals(a.state, again.state); assertTrue(again.allows()); assertFalse(again.allows(now = System.currentTimeMillis() + 31 * 86_400_000L))
         refused("offline") { a.remove(old.id) }; up = true
         a.remove(old.id); assertEquals(2, a.state!!.devices.size)
         URL("http://127.0.0.1:8788/test/skip?ms=3700000").readText() // the server sends five emails an hour to one address
@@ -68,6 +68,28 @@ class AccountTest {
         a.refresh(); assertEquals(1, a.state!!.members!!.single().devices); assertEquals(e, a.state!!.devices.last().who)
         a.removeMember(a.state!!.members!![0].id); f.refresh(); assertFalse(f.allows()); assertTrue(f.signedIn)
         a.addMember(e); f.refresh(); assertNotNull(f.state!!.invite); f.join(); assertTrue(f.allows()); f.leave(); assertFalse(f.allows())
+    }
+
+    @Test fun boughtAtGooglePlay() {
+        val t = "good.${Random.nextInt(1, Int.MAX_VALUE)}.aaaaaaaaaaaaaaaaaaaa"; val m = mail(); val a = phone()
+        a.sendCode(m); a.signIn(m, get("code?email=$m"), t)
+        assertTrue(a.state!!.bought); assertTrue(a.state!!.admin); assertEquals(1, a.state!!.used); assertTrue(a.allows(true)); assertTrue(a.allows(true, System.currentTimeMillis() + 60 * 86_400_000L))
+        val e = mail(); a.addMember(e); val f = phone(); signIn(f, e); assertTrue(f.allows())
+        // The same purchase with another email: told, and moved when the buyer wants it.
+        val b = phone(); val n = mail(); b.sendCode(n); b.signIn(n, get("code?email=$n"), t)
+        assertNotNull(b.elsewhere); assertNull(b.unshared); assertFalse(b.state!!.bought); assertTrue("bought on this phone all the same", b.allows(true)); assertFalse(b.allows())
+        b.move(t); assertNull(b.elsewhere); assertTrue(b.state!!.admin); a.refresh(); assertFalse(a.state!!.bought)
+        f.refresh(); assertTrue("who it is shared with comes along", f.allows())
+        // Its place given away: off here too, until it is wanted back.
+        b.remove(b.state!!.devices.single { it.me }.id); assertFalse(b.allows(true)); b.useHere(); assertTrue(b.allows(true))
+        // Money back.
+        get("void?token=$t"); b.refresh(t); assertFalse(b.state!!.bought); assertNotNull(b.unshared); f.refresh(); assertFalse(f.allows())
+    }
+
+    @Test fun googleDoesntAnswer() {
+        val t = "good.${Random.nextInt(1, Int.MAX_VALUE)}.bbbbbbbbbbbbbbbbbbbb"; val m = mail(); val a = phone()
+        get("google?up=0"); try { a.sendCode(m); a.signIn(m, get("code?email=$m"), t); assertTrue(a.signedIn); assertNotNull(a.unshared); assertTrue(a.allows(true)); assertFalse(a.allows()) } finally { get("google?up=1") }
+        a.refresh(t); assertNull(a.unshared); assertTrue(a.state!!.bought) // comes right by itself
     }
 
     @Test fun noProYet() {

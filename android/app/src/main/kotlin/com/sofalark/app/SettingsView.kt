@@ -71,8 +71,9 @@ object Links {
             }
             Section {
                 val s = Pro.signIn
-                if (s != null) Line(if (!Pro.owned) "Pro isn't on for this device" else if (Pro.bought) "Pro is on" else if (s.plan != null) "Pro, shared with you" else "Pro, on ${s.used} of ${s.limit} devices",
+                if (s != null) Line(if (!Pro.owned) "Pro isn't on for this device" else if (s.standing == AccountState.Standing.NOPRO) "Pro is on" else if (s.plan != null) "Pro, shared with you" else "Pro, on ${s.used} of ${s.limit} devices",
                     if (Pro.owned) Icons.Rounded.Favorite else Icons.Rounded.Warning, arrow = true) { Go.to(Spot.Devices) }
+                else if (Pro.canShare) Line("Pro is on", Icons.Rounded.Favorite, end = "Share", arrow = true) { Go.to(Spot.Devices) }
                 else if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite)
                 if (!Pro.owned && !Pro.askDevices) Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
             }
@@ -203,7 +204,7 @@ private val parts = listOf(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
             Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Pay once and keep it. No subscription.", color = Quiet, fontSize = 16.sp)
+            Text("Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone.", color = Quiet, fontSize = 16.sp)
             reason?.let { Text(it, color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             for ((i, t, s) in parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
