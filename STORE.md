@@ -116,6 +116,8 @@ To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `r
 
 ## Version 1.4.3 (branch `sign-in-live`)
 
+On the App Store since 2026-12-30: 1.4.1 (build 14). 1.4.2 never went out, so this version brings its changes too. When it is out, the website's What's New page, home page and IPTV guide get the actor search.
+
 What's New: "Search by actor: type a name to see the movies and series in your source that they are in."
 
 Where the names come from: the source's own list (series), and `people/<two letters>.tsv` on the website, made every week from Wikidata (CC0) by `tools/people.py` there, matched by TMDB number. The app asks for the first two letters of a typed word only; the privacy page says so. The list has to be on the website before this version is out.
