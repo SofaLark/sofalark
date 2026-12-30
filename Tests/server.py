@@ -28,12 +28,18 @@ class H(http.server.BaseHTTPRequestHandler):
             f = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t)); return f"<?xml version='1.0'?><tv><programme start='{f(t0)}' stop='{f(t0 + 7200)}' channel='c1'><title>From the file</title></programme></tv>", "application/xml"
         return json.dumps({None: {"user_info": {"auth": 1, "status": "Active"}}, "get_live_categories": [{"category_id": "1", "category_name": "Quiet ones"}],
             "get_live_streams": [{"num": i, "name": f"Quiet {i}", "stream_id": i, "epg_channel_id": f"c{i}", "category_id": "1"} for i in range(1, 41)],
+            "get_vod_categories": [{"category_id": "1", "category_name": "Films"}], "get_series_categories": [{"category_id": "1", "category_name": "Series"}],
+            "get_vod_streams": [{"name": f"Film {i} ({2000 + i})", "stream_id": i, "container_extension": "mp4", "category_id": "1", "tmdb": str(i)} for i in range(1, 6)],
+            "get_series": [{"name": "Lighthouse Road", "series_id": 1, "category_id": "1", "tmdb": "2", "cast": "Ada Vane, Tom Reed"}, {"name": "Coastline", "series_id": 2, "category_id": "1", "cast": "Ann O'Hara"}],
             "get_simple_data_table": {"epg_listings": [{"title": b64("Asked alone"), "description": "", "start_timestamp": str(t0 + i * 3600), "stop_timestamp": str(t0 + (i + 1) * 3600)} for i in range(-30, 30)] if n % 2 else []},
             "get_short_epg": {"epg_listings": []}}.get(a, [])), "application/json"
     def do_GET(self):
         if self.path.startswith(("/player_api.php", "/xmltv.php")):
             t, kind = self.service(); b = t.encode(); self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path.startswith(("/live/", "/edge/")): return self.live()
+        if self.path.startswith("/people/"): # who is in which film, as on the website
+            b = {"to": "Tom Reed\tm1 m3 m999\nTommy Lane\tm4\nTom Nobody\tm5555\n"}.get(self.path[8:10], "").encode(); print("PEOPLE", self.path, flush=True)
+            self.send_response(200 if b else 404); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path.startswith("/shoot/"): # what is on the simulator's screen now, film and subtitles included
             os.makedirs("shots", exist_ok=True)
             subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", "shots/" + os.path.basename(self.path) + ".png"])

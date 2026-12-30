@@ -24,6 +24,26 @@ final class ScreenTests: XCTestCase {
         app.buttons["Group: All series"].tap(); sleep(1); shot("24 groups"); app.buttons["Close"].firstMatch.tap()
     }
 
+    /// Searching by who is in a film: nothing is called "tom", so his titles are shown at once.
+    func testActorSearch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fresh", "-people", "http://127.0.0.1:8099/people/"]; app.launch()
+        XCTAssertTrue(app.buttons["Add your source"].waitForExistence(timeout: 60)); app.buttons["Add your source"].tap()
+        let server = app.textFields["Server address"]
+        XCTAssertTrue(server.waitForExistence(timeout: 60)); server.tap(); server.typeText("http://127.0.0.1:8099")
+        app.textFields["Username"].tap(); app.textFields["Username"].typeText("u"); app.secureTextFields["Password"].tap(); app.secureTextFields["Password"].typeText("p")
+        app.buttons["Add source"].tap()
+        let search = app.tabBars.buttons["Search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 60)); sleep(3)
+        if app.buttons["Not Now"].exists { app.buttons["Not Now"].tap() } // the phone offers to keep the password
+        search.tap(); let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 60)); field.tap(); field.typeText("tom")
+        func seen(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        XCTAssertTrue(seen("With Tom Reed").waitForExistence(timeout: 60)); XCTAssertTrue(seen("Film 3").waitForExistence(timeout: 30)); shot("70 actor")
+        let other = seen("Tommy Lane"); XCTAssertTrue(other.exists); other.tap()
+        XCTAssertTrue(seen("With Tommy Lane").waitForExistence(timeout: 30)); XCTAssertTrue(seen("Film 4").exists); XCTAssertFalse(seen("Film 3").exists); shot("71 other actor")
+    }
+
     /// Our own cast button: there for a live channel and an .mkv film, comes with a touch, opens Apple's list of TVs.
     func testCast() {
         let app = XCUIApplication()

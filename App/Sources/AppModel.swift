@@ -12,6 +12,7 @@ struct Shelves: Sendable {
     let byID: [String: Entry]
     let newest: [Kind: [Entry]]
     let search: Search
+    let people: People
     let empty: Bool
 
     static let none = Shelves(Catalogue(), locked: [], hidden: [])
@@ -38,6 +39,7 @@ struct Shelves: Sendable {
         }
         newest = n
         search = Search(seen)
+        people = People(seen)
         empty = c.isEmpty
     }
 
@@ -65,6 +67,36 @@ struct Shelves: Sendable {
         let p = Self.parts(id)
         guard let all = byGroup[p.group] else { return nil }
         return p.inside.map { g in all.filter { $0.group == g } } ?? all
+    }
+}
+
+/// Who is in which film: pieces of a list on the website, by the first two letters of a name (see `People`). Only those two letters are asked for.
+actor PeopleFile {
+    static let shared = PeopleFile()
+    #if DEBUG
+    static let at = UserDefaults.standard.string(forKey: "people") ?? "https://sofalark.com/people/" // a test's own server
+    #else
+    static let at = "https://sofalark.com/people/"
+    #endif
+    private let folder: URL = {
+        let u = Disk.caches.appendingPathComponent("people", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }()
+    private var missed: [String: Date] = [:]
+
+    private func file(_ typed: String) -> URL? { People.piece(typed).map { folder.appendingPathComponent($0 + ".tsv") } }
+    func kept(_ typed: String) -> Data? { file(typed).flatMap { try? Data(contentsOf: $0) } }
+    /// Not there yet, or a month old. After a failure not again for some minutes.
+    func wanted(_ typed: String) -> Bool {
+        guard let f = file(typed) else { return false }
+        return (Disk.age(f) ?? .infinity) > 30 * 86_400 && -(missed[f.lastPathComponent]?.timeIntervalSinceNow ?? -.infinity) > 300
+    }
+    func fetch(_ typed: String) async -> Data? {
+        guard let f = file(typed), let u = URL(string: Self.at + f.lastPathComponent) else { return nil }
+        if let d = try? await WebFetcher().data(u), People.whole(d) { try? d.write(to: f, options: .atomic); return d }
+        if !Task.isCancelled { missed[f.lastPathComponent] = Date() }
+        return nil
     }
 }
 

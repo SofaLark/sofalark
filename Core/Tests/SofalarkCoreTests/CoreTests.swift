@@ -472,3 +472,32 @@ extension PlatformsTests {
         XCTAssertEqual(s.map { "\($0.group.name) \($0.entries.count)" }, ["Netflix 3", "Disney+ 3", "Apple TV 3", "HBO Max 3"])
     }
 }
+
+final class PeopleTests: XCTestCase {
+    let list = Data("Penélope Cruz\tm5 m9 m9000 s7\nTom Cruise\tm1\nCruz Beckham\tm12\nPeter Cruzado\tm77777\n".utf8)
+    func e(_ t: String, _ k: Kind, _ year: String? = nil, _ tmdb: Int? = nil, cast: String? = nil) -> Entry {
+        var e = Entry(id: "\(k):\(t)", kind: k, title: t, group: "g", year: year); e.tmdb = tmdb; e.cast = cast; return e
+    }
+    func testFind() {
+        let other = e("Home", .series, "2001", cast: "Jane O’Doe")
+        let p = People([e("Old", .movie, "1999", 5), e("Old 4K", .movie, "1999", 5), e("New", .movie, "2019", 9), e("Nine", .series, "2000", 9), e("Boy", .movie, "2024", 12), e("Cruz TV", .live),
+                        e("Voyages", .series, "2020", 7, cast: "Penelope Cruz, Jane O'Doe"), other])
+        let a = p.find("penelope cruz", list)
+        XCTAssertEqual(a.map(\.name), ["Penelope Cruz"]); XCTAssertEqual(a.first?.entries.map(\.title), ["Voyages", "New", "Old", "Old 4K"]) // the source's name and the list's are one person
+        XCTAssertEqual(p.find("cruz", list).map(\.name), ["Penelope Cruz", "Cruz Beckham"]) // nobody without a title here
+        XCTAssertEqual(p.find("CRUZ pen", list).map(\.name), ["Penelope Cruz"]); XCTAssertEqual(p.find("Penélope").first?.entries.count, 1) // without the list: what the source says
+        XCTAssertEqual(p.find("o'doe").first?.entries.map(\.title), ["Voyages", "Home"]); XCTAssertEqual(p.find("jane odoe").count, 1)
+        for t in ["", "cr", "a b", "ruz", "—"] { XCTAssertTrue(p.find(t, list).isEmpty, t) }
+        XCTAssertFalse(People([other]).hasNumbers); XCTAssertTrue(p.hasNumbers)
+    }
+    func testPieces() {
+        for (t, x) in [("keanu reeves", "ke"), ("Tom Ha", "to"), ("O'Brien", "ob"), ("Penélope", "pe"), ("Łukasz Nowak", "no"), ("Li Na", "li"), ("50 Cent", "ce")] { XCTAssertEqual(People.piece(t), x, t) }
+        for t in ["", "ke", "Кухня"] { XCTAssertNil(People.piece(t), t) }
+        XCTAssertTrue(People.whole(list)); XCTAssertFalse(People.whole(list.dropLast(3))); XCTAssertFalse(People.whole(Data("<html>\nSign in</html>\n".utf8))); XCTAssertFalse(People.whole(Data()))
+    }
+    func testBigPiece() {
+        var d = Data(); for i in 0..<40_000 { d += Data("Maria Person\(i)\tm\(i + 1) m\(i + 2) s\(i + 3)\n".utf8) }
+        let p = People((0..<44_000).map { e("\($0)", .movie, nil, $0 + 1) }), since = Date(), r = p.find("person39999", d), some = p.find("maria", d)
+        print("PEOPLE two searches in 40,000 names: \(Date().timeIntervalSince(since)) s"); XCTAssertEqual(r.first?.entries.count, 2); XCTAssertEqual(some.count, 20)
+    }
+}

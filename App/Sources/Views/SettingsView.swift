@@ -677,8 +677,8 @@ struct AboutView: View {
             Section("What Sofalark is") {
                 Text("Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions.")
             }
-            Section("Platform shelves") {
-                Text("Which platform a title was made for comes from Wikidata (wikidata.org) and from how your source names its groups. Sofalark isn't connected to these platforms and plays only what your source has.")
+            Section("Platforms and actors") {
+                Text("Which platform a title was made for, and who is in it, comes from Wikidata (wikidata.org) and from your source. Sofalark isn't connected to these platforms and plays only what your source has.")
             }
             Section("Open source") {
                 NavigationLink("Licences") {

@@ -68,27 +68,67 @@ struct SearchView: View {
     @EnvironmentObject var model: AppModel
     @State private var typed = ""
     @State private var found: [Entry] = []
+    @State private var people: [Person] = []
+    @State private var chosen: String?
+    /// Nothing is called that: then it is the person that was meant.
+    private var person: Person? { people.first { $0.name == chosen } ?? (found.isEmpty ? people.first : nil) }
 
     var body: some View {
         ScrollView {
-            let live = found.filter { $0.kind == .live }, rest = found.filter { $0.kind != .live }
-            if typed.isEmpty { EmptyPlace(title: "Looking for something?", text: "Search channels, movies and series by any word in the title.") }
-            else if found.isEmpty { EmptyPlace(title: "Nothing found", text: "No title in \(model.current?.name ?? "this source") has “\(typed)” in it.") }
-            if !live.isEmpty { Shelf("Channels") { ForEach(live) { ChannelCard(entry: $0) } }.padding(.top, 12) }
-            if !rest.isEmpty { Titles(entries: rest) }
+            let live = found.filter { $0.kind == .live }, rest = found.filter { $0.kind != .live }, person = person
+            if typed.isEmpty { EmptyPlace(title: "Looking for something?", text: "Search channels, movies and series by any word in the title, or by who is in them.") }
+            else if found.isEmpty, people.isEmpty { EmptyPlace(title: "Nothing found", text: "No title or actor in \(model.current?.name ?? "this source") has “\(typed)” in it.") }
+            if !people.isEmpty {
+                Shelf("Actors") {
+                    ForEach(people) { p in
+                        Button { chosen = p.name == person?.name ? nil : p.name } label: { PersonChip(person: p, on: p.name == person?.name) }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 12)
+            }
+            if let person {
+                Text("With \(person.name)").font(.title3.weight(.bold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12).accessibilityAddTraits(.isHeader)
+                Titles(entries: person.entries)
+            } else {
+                if !live.isEmpty { Shelf("Channels") { ForEach(live) { ChannelCard(entry: $0) } }.padding(.top, 12) }
+                if !rest.isEmpty { Titles(entries: rest) }
+            }
         }
         .navigationTitle("Search")
-        .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Channels, movies, series")
+        .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, channels, actors")
         .autocorrectionDisabled()
         .navigationDestination(for: Entry.self) { DetailView(entry: $0) }
+        .onChange(of: typed) { _ in chosen = nil }
         .task(id: typed) {
-            guard !typed.isEmpty else { found = []; return }
+            guard !typed.isEmpty else { found = []; people = []; return }
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
-            let s = model.shelves.search, t = typed
-            let r = await Task.detached(priority: .userInitiated) { s.find(t, limit: 90) }.value
-            if !Task.isCancelled { found = r }
+            let s = model.shelves, t = typed, kept = await PeopleFile.shared.kept(t)
+            let r = await Task.detached(priority: .userInitiated) { (s.search.find(t, limit: 90), s.people.find(t, kept)) }.value
+            guard !Task.isCancelled else { return }
+            found = r.0; people = r.1
+            // The names of who is in the films come from the website, a small piece at a time.
+            guard s.people.hasNumbers, await PeopleFile.shared.wanted(t) else { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, let d = await PeopleFile.shared.fetch(t) else { return }
+            let p = await Task.detached(priority: .userInitiated) { s.people.find(t, d) }.value
+            if !Task.isCancelled { people = p }
         }
+    }
+}
+
+struct PersonChip: View {
+    let person: Person
+    let on: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(person.name).font(.subheadline.weight(.semibold)).foregroundStyle(on ? Color.night : Color.white)
+            Text("\(person.entries.count)").font(.footnote).foregroundStyle(on ? Color.night : Color.quiet)
+        }
+        .lineLimit(1).padding(.horizontal, 14).frame(minHeight: 44)
+        .background(on ? Color.lark : Color.panel, in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

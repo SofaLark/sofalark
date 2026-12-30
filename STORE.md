@@ -113,3 +113,9 @@ To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `r
 - [ ] Tried on a real iPhone, with AirPlay to a real TV
 - [ ] Paid Apps agreement, tax and bank details filled in by the owner, or Pro can't be sold
 - [ ] Answer every question of the reviewer truthfully, also about who owns the business
+
+## Version 1.4.3 (branch `sign-in-live`)
+
+What's New: "Search by actor: type a name to see the movies and series in your source that they are in."
+
+Where the names come from: the source's own list (series), and `people/<two letters>.tsv` on the website, made every month from Wikidata (CC0) by `tools/people.py` there, matched by TMDB number. The app asks for the first two letters of a typed word only; the privacy page says so. The list has to be on the website before this version is out.

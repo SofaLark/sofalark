@@ -157,6 +157,7 @@ public struct Login: Sendable {
             e.rating = Json.double(o["rating"]).flatMap { $0 > 0 ? $0 : nil }
             e.added = Json.double(o[kind == .movie ? "added" : "last_modified"])
             e.tmdb = (Json.int(o["tmdb"]) ?? Json.int(o["tmdb_id"])).flatMap { $0 > 0 ? $0 : nil }
+            e.cast = (Json.string(o["cast"]) ?? Json.string(o["actors"])).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600)) }.flatMap { $0.isEmpty ? nil : $0 }
             let y = Playlist.year(e.title)
             e.title = y.title
             e.year = Json.string(o["year"]) ?? y.year ?? Json.string(o["releaseDate"]).map { String($0.prefix(4)) }

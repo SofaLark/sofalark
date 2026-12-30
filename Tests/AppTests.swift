@@ -118,8 +118,8 @@ final class AppTests: XCTestCase {
     func testEmptyChannelsFill() async throws {
         let m = AppModel(); m.sources.forEach(m.remove); defer { m.sources.forEach(m.remove) }
         try await m.add(Source(name: "Service", place: .login(server: "http://127.0.0.1:8099", user: "u")), password: "p")
-        try await wait(30, "the list and the guide") { !m.loading && !m.readingGuide && m.shelves.byID.count == 40 && !m.guide.isEmpty }
-        let all = m.shelves.byID.values.sorted { $0.number ?? 0 < $1.number ?? 0 }
+        try await wait(30, "the list and the guide") { !m.loading && !m.readingGuide && m.shelves.byID.count == 47 && !m.guide.isEmpty }
+        let all = m.shelves.byID.values.filter { $0.kind == .live }.sorted { $0.number ?? 0 < $1.number ?? 0 }
         XCTAssertEqual(all.filter { !m.listed($0).isEmpty }.map(\.title), ["Quiet 1"])
         let t = Date(), work = Task { await m.fill(all, everything: false) { 20 } }
         try await wait(40, "the empty ones") { m.asked.count == 19 && all.allSatisfy { !m.mayAsk($0) || $0.title == "Quiet 1" } }
@@ -127,6 +127,23 @@ final class AppTests: XCTestCase {
         print("FILM guide: \(m.asked.count) of 39 filled in \(Date().timeIntervalSince(t)) s, \(m.filled) times drawn anew")
         XCTAssertEqual(all.filter { !m.listed($0).isEmpty }.count, 20)
         let one = m.listed(all[2]); XCTAssertGreaterThan(one.count, 25); XCTAssertLessThan(one.count, 40) // not the day before yesterday
+    }
+
+    /// Who is in a film comes from a small list on the website (here: Tests/server.py), who is in a series from the source as well.
+    func testActors() async throws {
+        UserDefaults.standard.set("http://127.0.0.1:8099/people/", forKey: "people"); defer { UserDefaults.standard.removeObject(forKey: "people") }
+        try? FileManager.default.removeItem(at: Disk.caches.appendingPathComponent("people/to.tsv"))
+        let m = AppModel(); m.sources.forEach(m.remove); defer { m.sources.forEach(m.remove) }
+        try await m.add(Source(name: "Service", place: .login(server: "http://127.0.0.1:8099", user: "u")), password: "p")
+        try await wait(30, "the list") { !m.loading && m.shelves.byID.count == 47 }
+        let p = m.shelves.people
+        XCTAssertTrue(p.hasNumbers); XCTAssertEqual(p.find("tom").map(\.name), ["Tom Reed"]); XCTAssertEqual(p.find("tom").first?.entries.map(\.title), ["Lighthouse Road"]) // from the source alone
+        let before = await (PeopleFile.shared.kept("tom"), PeopleFile.shared.wanted("tom")); XCTAssertNil(before.0); XCTAssertTrue(before.1)
+        let got = await PeopleFile.shared.fetch("tom"), list = try XCTUnwrap(got)
+        XCTAssertEqual(p.find("tom", list).map(\.name), ["Tom Reed", "Tommy Lane"]); XCTAssertEqual(p.find("tom reed", list).first?.entries.map(\.title), ["Film 3", "Film 1", "Lighthouse Road"])
+        let after = await (PeopleFile.shared.kept("tom reed"), PeopleFile.shared.wanted("tom reed")); XCTAssertEqual(after.0, list); XCTAssertFalse(after.1)
+        let none = await PeopleFile.shared.fetch("ann"), again = await PeopleFile.shared.wanted("ann"); XCTAssertNil(none); XCTAssertFalse(again) // not there: not asked for with every letter
+        XCTAssertEqual(p.find("ann ohara").first?.entries.map(\.title), ["Coastline"])
     }
 
     /// Like many Samsungs (Tests/tv.py, port 9197): doesn't hear the search, and takes films only from the phone.

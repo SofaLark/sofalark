@@ -55,6 +55,8 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
     public var agent: String?
     /// The number of the title at themoviedb.org, when the source sends it.
     public var tmdb: Int?
+    /// Who plays in it, when the source's list says so ("Jane Doe, John Roe").
+    public var cast: String?
 
     public init(id: String, kind: Kind, title: String, group: String, art: String? = nil, number: Int? = nil, guideID: String? = nil,
                 ending: String? = nil, year: String? = nil, rating: Double? = nil, added: Double? = nil, address: String? = nil, agent: String? = nil) {
