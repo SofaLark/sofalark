@@ -118,4 +118,4 @@ To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `r
 
 What's New: "Search by actor: type a name to see the movies and series in your source that they are in."
 
-Where the names come from: the source's own list (series), and `people/<two letters>.tsv` on the website, made every month from Wikidata (CC0) by `tools/people.py` there, matched by TMDB number. The app asks for the first two letters of a typed word only; the privacy page says so. The list has to be on the website before this version is out.
+Where the names come from: the source's own list (series), and `people/<two letters>.tsv` on the website, made every week from Wikidata (CC0) by `tools/people.py` there, matched by TMDB number. The app asks for the first two letters of a typed word only; the privacy page says so. The list has to be on the website before this version is out.

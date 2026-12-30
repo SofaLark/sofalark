@@ -87,10 +87,10 @@ actor PeopleFile {
 
     private func file(_ typed: String) -> URL? { People.piece(typed).map { folder.appendingPathComponent($0 + ".tsv") } }
     func kept(_ typed: String) -> Data? { file(typed).flatMap { try? Data(contentsOf: $0) } }
-    /// Not there yet, or a month old. After a failure not again for some minutes.
+    /// Not there yet, or a week old. After a failure not again for some minutes.
     func wanted(_ typed: String) -> Bool {
         guard let f = file(typed) else { return false }
-        return (Disk.age(f) ?? .infinity) > 30 * 86_400 && -(missed[f.lastPathComponent]?.timeIntervalSinceNow ?? -.infinity) > 300
+        return (Disk.age(f) ?? .infinity) > 7 * 86_400 && -(missed[f.lastPathComponent]?.timeIntervalSinceNow ?? -.infinity) > 300
     }
     func fetch(_ typed: String) async -> Data? {
         guard let f = file(typed), let u = URL(string: Self.at + f.lastPathComponent) else { return nil }
