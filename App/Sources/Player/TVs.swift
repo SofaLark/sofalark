@@ -312,10 +312,13 @@ final class TVs: ObservableObject {
 
     func play(_ p: Playable, on t: TV, from at: Double, length long: Double = 0, then next: [Playable] = []) {
         report()
-        watch?.cancel(); jump?.cancel(); letGo()
+        watch?.cancel(); jump?.cancel(); jump = nil
+        if let old = tv, old.id != t.id { Task { try? await Dlna.say(old, "Stop") } }
         tv = t; item = p; queue = next; busy = true; paused = false; seconds = at; length = long > 0 ? long : p.episode?.seconds ?? 0
         note = "Asking \(t.name)… If the TV asks whether this phone may connect, choose Allow."
         watch = Task {
+            await free(t)
+            guard !Task.isCancelled else { return }
             var no = await attempt(t, p)
             // Many accounts allow one viewer at a time, and a service takes a moment to see that the phone has stopped.
             if no?.took == true, !Task.isCancelled {
@@ -336,6 +339,23 @@ final class TVs: ObservableObject {
             busy = false; startedAt = Date()
             await follow(t, p)
         }
+    }
+
+    /// What is on the TV has to stop first. Many refuse something new while they play, others say yes and go on with the old, and a service
+    /// that allows one viewer at a time turns the new one away.
+    private func free(_ t: TV) async {
+        func idle(_ s: String?) -> Bool { s == nil || s == "STOPPED" || s == "NO_MEDIA_PRESENT" }
+        guard !idle(await Dlna.state(t)), !Task.isCancelled else { return }
+        let asking = note
+        note = "Stopping what is on \(t.name)…"
+        _ = try? await Dlna.say(t, "Stop")
+        for _ in 0..<10 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return }
+            if idle(await Dlna.state(t)) { break }
+        }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        if !Task.isCancelled { note = asking }
     }
 
     private struct No { let why: String; var took = false }

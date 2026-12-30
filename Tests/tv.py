@@ -1,5 +1,5 @@
 """A make-believe TV without AirPlay: answers the search, takes an address, and "plays" it: time runs. Ignores the first jump, as TVs do
-that are still loading. A second one, on port 9197, is like many Samsungs: it hears no search, and refuses addresses that aren't a phone's. python3 tv.py"""
+that are still loading. A second one, on port 9197, is like many Samsungs: it hears no search, takes nothing new while it plays, and refuses addresses that aren't a phone's. python3 tv.py"""
 import http.server, re, socket, threading, time, urllib.request
 S = {"url": None, "state": "STOPPED", "base": 0.0, "since": 0.0, "jumps": 0}
 at = lambda: S["base"] + (time.time() - S["since"] if S["state"] == "PLAYING" else 0)
@@ -19,6 +19,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not a.startswith("Get"): print("TV", a, tag("Target"), re.sub(r"//.*/", "//.../", tag("CurrentURI")), flush=True)
         if a == "SetAVTransportURI":
             u = tag("CurrentURI").replace("&amp;", "&")
+            if self.server.server_port == 9197 and S["state"] != "STOPPED": print("TV is busy", flush=True); return self.say("<errorDescription>Transport is locked</errorDescription>", 500)
             if self.server.server_port == 9197 and "/hls/" not in u: print("TV refuses", flush=True); return self.say("<errorDescription>Resource not found</errorDescription>", 500)
             try:
                 f = urllib.request.urlopen(urllib.request.Request(u, headers={"Range": "bytes=0-"} if self.server.server_port == 9197 else {}), timeout=5); n = len(f.read(3_000_000)); print("TV got", f.status, f.headers.get("Content-Type"), f.headers.get("Content-Range"), n, flush=True)

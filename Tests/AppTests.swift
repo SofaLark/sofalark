@@ -109,6 +109,10 @@ final class AppTests: XCTestCase {
         t.play(film("plain.mp4"), on: tv, from: 0)
         try await wait(60, "plays through the phone") { !t.busy && t.seconds > 3 }
         XCTAssertTrue(t.carried); XCTAssertNil(t.note); print("FILM TV through the phone at \(t.seconds)")
+        // something else is chosen while that plays
+        t.play(film("h264_aac.mkv"), on: tv, from: 0)
+        try await wait(60, "the next film") { !t.busy && t.seconds > 3 }
+        XCTAssertEqual(t.item?.title, "h264_aac.mkv"); XCTAssertNil(t.note); XCTAssertEqual(t.tv, tv); print("FILM TV swapped to \(t.item?.title ?? "-") at \(t.seconds)")
         t.stop(); XCTAssertFalse(t.carried); XCTAssertNil(t.tv)
     }
 

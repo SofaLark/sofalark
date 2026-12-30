@@ -87,6 +87,10 @@ A client (2026-12-29): AirPlay works, the app's own list finds no TV. Not proven
 - "What's New": Casting finds more TVs without AirPlay, tells you what to do when it finds none, and plays on TVs that used to refuse a movie. The TV guide fills in more channels and stays up to date.
 - The player's own buttons (cast, next channel) stayed away when the screen was touched in the first seconds of a channel: they now come with Apple's.
 
+## Version 1.4.2 (branch `sign-in-live`)
+1.4.1 (build 14) went to Apple on 2026-12-29. A client: something new could only be sent to the TV after closing the app. Cause: the old film wasn't stopped first; a TV that refuses then went on with it while the app had let go of it. Now what is on the TV stops first.
+- "What's New": Choosing something else while you cast now swaps it on your TV right away.
+
 ## Deadline: April 2027, build with Xcode 27
 Apple (ITMS-90725, first seen with build 1, 2026-12-22): from April 2027 uploads have to be built with the iOS 27 SDK (Xcode 27). Builds uploaded before that stay in the store and on TestFlight; only new uploads are refused.
 To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `runs-on: macos-15-intel` to `xcode-27` (GitHub's image, Apple silicon only). Then test everything again on iOS 27: how the app looks, playback, AirPlay, the small window. Check that `ffmpeg` and XcodeGen still install and that the newest Xcode picked there isn't a beta (Apple takes no beta builds).
