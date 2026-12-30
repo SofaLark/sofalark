@@ -1,3 +1,4 @@
-1798604533
-SofalarkTests/AppTests/testSlowServer
-SofalarkTests/AppTests/testDroppedConnections
+1798637991
+SofalarkTests/AppTests/testActors
+SofalarkTests/AppTests/testEmptyChannelsFill
+SofalarkUITests/ScreenTests/testActorSearch
