@@ -94,14 +94,24 @@ final class AppTests: XCTestCase {
         print("FILM dropped connections: 49 s of film took \(Date().timeIntervalSince(t)) s, stood still \(p.stalls) times")
         XCTAssertEqual(p.stalls, 0); XCTAssertLessThan(Date().timeIntervalSince(t), 55); p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
     }
-    /// A film that comes in half as fast as it plays: the viewer is told.
+    /// A film that comes in half as fast as it plays: it loads ahead before it runs, the viewer is told, and it stands still seldom.
     func testSlowServer() async throws {
-        let p = Playback.shared
+        let p = Playback.shared, asked = Date()
         var f = film("h264_ac3.mkv"); f.url = URL(string: "http://127.0.0.1:8099/slow/h264_ac3.mkv")!
-        p.play(f); try await wait(120, "plays") { (p.position ?? 0) > 1 }
-        try await wait(120, "says so") { p.toldSlow != nil }
-        print("FILM slow server: \(p.stalls), \(p.toldSlow ?? "")"); XCTAssertTrue(p.toldSlow?.contains("Mbit/s") == true); p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
+        p.play(f)
+        var ran: Double?, words: String?
+        for n in 0..<150 {
+            let i = p.player?.currentItem, at = i?.currentTime().seconds ?? -1, took = Date().timeIntervalSince(asked)
+            if ran == nil, (p.position ?? 0) > 0.5 { ran = took; print("FILM slow server: runs after \(took) s with \(p.inHand) s in hand") }
+            if words == nil, let w = p.ahead.words { words = w; print("FILM slow server: after \(took) s the viewer reads: \(w)"); await shoot("slow") }
+            if n % 5 == 0 { print("FILM slow \(Int(took)) s: at \(Int(at)), state \(p.player?.timeControlStatus.rawValue ?? -1), in hand \(Int(p.inHand)), Mbit/s \((p.pace?.has ?? 0) * 8e-6) of \((p.pace?.needs ?? 0) * 8e-6), still \(p.stalls)") }
+            if at > 45 { break }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        XCTAssertNotNil(words); XCTAssertNotNil(p.toldSlow); XCTAssertGreaterThan(p.player?.currentItem?.currentTime().seconds ?? 0, 45); XCTAssertLessThan(p.stalls, 4)
+        p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
     }
+    private func shoot(_ name: String) async { _ = try? await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8099/shoot/\(name)")!) }
 
     /// The guide file knows one channel of forty. The others are asked for one after the other while the guide is open.
     func testEmptyChannelsFill() async throws {

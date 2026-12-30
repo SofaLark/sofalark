@@ -8,9 +8,9 @@ enum Buffer: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var word: String { switch self { case .normal: return "Normal"; case .large: return "Large"; case .xlarge: return "Extra large" } }
 
-    /// Normal leaves it to Apple's player.
+    /// Normal leaves channels to Apple's player.
     func apply(to i: AVPlayerItem, live: Bool) {
-        guard self != .normal else { return }
+        guard self != .normal else { if !live { i.preferredForwardBufferDuration = 60 }; return }
         let more = self == .xlarge
         i.preferredForwardBufferDuration = live ? (more ? 45 : 25) : (more ? 240 : 120)
     }

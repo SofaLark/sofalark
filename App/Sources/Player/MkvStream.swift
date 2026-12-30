@@ -52,6 +52,9 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
         cond.lock(); defer { cond.unlock() }
         return needs > 0 && gotSeconds > 4 ? (gotBytes / gotSeconds, needs) : nil
     }
+    private var slow: Bool { needs > 0 && gotSeconds > 4 && gotBytes / gotSeconds < needs * 1.15 }
+    /// Seconds of the film that are here and not used yet.
+    var ahead: Double { cond.lock(); defer { cond.unlock() }; return needs > 0 && !opening ? Double(lines.reduce(0) { $0 + $1.end - max($1.usedTo, $1.bufferAt) }) / needs : 0 }
     private func count(_ n: Int) { // cond is held
         let now = ProcessInfo.processInfo.systemUptime
         if gotAt > 0 { gotSeconds += now - gotAt; gotBytes += Double(n) }
@@ -222,7 +225,8 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
             d = d.subdata(in: (d.startIndex + Int(n))..<d.endIndex)
         }
         line.buffer.append(d); count(d.count)
-        if line.end - line.usedTo > room.high, !line.paused { line.paused = true; dataTask.suspend() }
+        // From a slow server as much as there is room for: whoever waits a while gets something for it.
+        if line.end - line.usedTo > (slow ? max(room.high, 160 << 20) : room.high), !line.paused { line.paused = true; dataTask.suspend() }
         cond.broadcast()
     }
 
@@ -264,6 +268,7 @@ final class MkvStream {
 
     init(url: URL, agent: String) { source = HttpSource(url: url, agent: agent) }
     var pace: (has: Double, needs: Double)? { source.pace }
+    var ahead: Double { source.ahead }
 
     /// base: the film server's address, on this phone only or on the Wi-Fi when a TV has to fetch the film.
     func playlistUrl(base: String, startAt: Double) -> URL {

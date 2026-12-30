@@ -148,6 +148,7 @@ final class Playback: NSObject, ObservableObject {
         report()
         inBar = nil; inWindow = false
         standstill?.cancel(); standstill = nil
+        holding?.cancel(); holding = nil; ahead.off()
         watch = nil; watches = []
         if let o = endObserver { NotificationCenter.default.removeObserver(o) }
         endObserver = nil
@@ -178,7 +179,7 @@ final class Playback: NSObject, ObservableObject {
 
     private func refreshBar() {
         paused = player?.timeControlStatus == .paused
-        if player?.timeControlStatus == .playing { controller?.hideLoading() }
+        if player?.timeControlStatus == .playing { controller?.hideLoading(); controller?.hideAhead() }
         device = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName ?? "your TV"
     }
 
@@ -382,8 +383,8 @@ final class Playback: NSObject, ObservableObject {
                     Task { await Sound.chosen.choose(in: i) }
                     if p.live { Buffer.chosen.stayBehind(i) }
                     if seconds > 1, abs(i.currentTime().seconds - seconds) > 12 {
-                        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { _ in player.play() }
-                    } else { player.play() }
+                        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { [weak self] _ in DispatchQueue.main.async { if self?.player?.currentItem === i { self?.begin(i, p) } } }
+                    } else { self.begin(i, p) }
                 }
             }
         }
@@ -391,6 +392,7 @@ final class Playback: NSObject, ObservableObject {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: i, queue: .main) { [weak self] _ in
             self?.finished()
         }
+        holding?.cancel(); holding = nil; ahead.off()
         stalls = 0; toldSlow = nil; lastState = nil; lastJump = Date()
         if let o = jumps { NotificationCenter.default.removeObserver(o) }
         jumps = NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: i, queue: .main) { [weak self] _ in self?.lastJump = Date() }
@@ -448,21 +450,69 @@ final class Playback: NSObject, ObservableObject {
     private var jumps: NSObjectProtocol?
     /// What the player did until now: only from playing into waiting is standing still.
     private var lastState: AVPlayer.TimeControlStatus?
-    /// One server of a service may be far slower than the next: say so, or the app looks broken.
+    /// Stands still by itself: go on only with a bit in hand, or it would stop again and again.
     private func lookAtPace() {
         let now = player?.timeControlStatus, went = lastState
         lastState = now
-        guard went == .playing, let p = loaded, !p.live, let i = player?.currentItem, i.status == .readyToPlay, now == .waitingToPlayAtSpecifiedRate, player?.reasonForWaitingToPlay == .toMinimizeStalls,
+        if now != .paused, holding != nil { holding?.cancel(); holding = nil; ahead.off() } // somebody pressed play
+        guard went == .playing, let p = loaded, !p.live, let i = player?.currentItem, i.status == .readyToPlay, now == .waitingToPlayAtSpecifiedRate, player?.reasonForWaitingToPlay != .noItemToPlay, // at first it only says that it is looking into it
               Date().timeIntervalSince(lastJump) > 8 else { return }
         stalls += 1
         NSLog("Sofalark: stands still, time %d", stalls)
-        guard toldSlow == nil else { return }
-        if let m = mkv, let x = m.pace {
-            guard x.has < x.needs * 1.15 else { return }
-            func word(_ b: Double) -> String { let v = b * 8 / 1e6; return v < 10 ? String(format: "%.1f", v) : String(format: "%.0f", v) }
-            toldSlow = "This video comes in too slowly: about \(word(x.has)) of the \(word(x.needs)) Mbit/s it needs. The server it comes from or your connection is slow right now. Pausing for a few minutes can help."
-        } else if stalls >= 3 { toldSlow = "This video keeps stopping to load. The server it comes from or your connection is too slow for it right now." }
-        if let t = toldSlow { controller?.note(t, for: 12) }
+        guard !Self.toTV else { return }
+        player?.pause()
+        begin(i, p, again: true)
+    }
+    /// One server of a service may be far slower than the next: say so, or the app looks broken.
+    private func slowWords() -> String {
+        func word(_ b: Double) -> String { let v = b * 8 / 1e6; return v < 10 ? String(format: "%.1f", v) : String(format: "%.0f", v) }
+        if let x = mkv?.pace, x.has < x.needs * 1.15 { return "This video comes in too slowly: about \(word(x.has)) of the \(word(x.needs)) Mbit/s it needs. The server it comes from or your connection is slow right now." }
+        return "This video comes in slowly. The server it comes from or your connection is slow right now."
+    }
+
+    // MARK: a head start
+
+    /// What the viewer sees meanwhile.
+    let ahead = HeadStart()
+    private var holding: Task<Void, Never>?
+    var pace: (has: Double, needs: Double)? { mkv?.pace }
+    /// Seconds of the film that are here, after the place that is seen.
+    var inHand: Double {
+        guard let i = player?.currentItem else { return 0 }
+        let t = i.currentTime().seconds
+        let own = i.loadedTimeRanges.map(\.timeRangeValue).first { $0.start.seconds <= t + 1 && $0.end.seconds > t }.map { $0.end.seconds - t } ?? 0
+        return own + (mkv?.ahead ?? 0)
+    }
+    /// Lets a film run. When it comes in fast, at once. When not, it first loads ahead for a while: up to 40 seconds of the film, or 45 seconds long.
+    private func begin(_ i: AVPlayerItem, _ p: Playable, again: Bool = false) {
+        holding?.cancel(); holding = nil; ahead.off()
+        guard !p.live, !Self.toTV else { player?.play(); return }
+        let since = ProcessInfo.processInfo.systemUptime, had = inHand
+        holding = Task { @MainActor [weak self] in
+            var best = had, grew = since
+            while !Task.isCancelled {
+                guard let self = self, let player = self.player, player.currentItem === i else { return }
+                let now = ProcessInfo.processInfo.systemUptime, took = now - since, a = self.inHand, speed = (a - had) / max(took, 0.1)
+                if a > best + 0.5 { best = a; grew = now }
+                let rest = i.duration.seconds - i.currentTime().seconds
+                if a >= 40 || (rest.isFinite && a >= rest - 2) || took >= 45 { break }
+                if a >= 20, !again || took < 3 { break }
+                if took > 0.7, speed >= 2, a >= 5 { break }
+                if took >= 3, speed >= 1.25, a >= 6 { break }
+                if a >= 6, now - grew > 5 { break } // Apple's player doesn't want more
+                if a < 2, took > 15, self.move(at: i.currentTime().seconds) { return }
+                if took >= 5 {
+                    if self.toldSlow == nil { self.toldSlow = self.slowWords(); NSLog("Sofalark: slow, %.1f s in hand after %.0f s", a, took) }
+                    self.ahead.on(self.toldSlow ?? "", min(1, max(a / 40, took / 45))) { [weak self] in self?.player?.play() }
+                    if again { self.controller?.showAhead() }
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard !Task.isCancelled, let self = self, self.player?.currentItem === i else { return }
+            self.holding = nil; self.ahead.off()
+            NSLog("Sofalark: runs with %.0f s in hand after %.1f s", self.inHand, ProcessInfo.processInfo.systemUptime - since)
+            self.player?.play()
+        }
     }
 
     // MARK: what else there is to play
@@ -587,7 +637,7 @@ final class Redirect: NSObject, URLSessionTaskDelegate {
 final class PlayerController: AVPlayerViewController {
     var onClose: (() -> Void)?
     var onLeave: (() -> Void)?
-    private var cover: UIView?
+    private var cover: UIView?, card: UIView?
     private var timer: Timer?
     private var told = false
 
@@ -679,13 +729,24 @@ final class PlayerController: AVPlayerViewController {
     /// Servers can take several seconds to start a film: say so instead of a black screen, with a way out.
     func showLoading(_ title: String) {
         guard cover == nil else { return }
-        let v = UIHostingController(rootView: LoadingCover(title: title) { [weak self] in self?.onLeave?() })
+        let v = UIHostingController(rootView: LoadingCover(title: title, ahead: Playback.shared.ahead) { [weak self] in self?.onLeave?() })
         guard let c = v.view else { return }
         c.frame = view.bounds
         c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(c)
         cover = c
     }
+    /// The same words over the picture that stands still.
+    func showAhead() {
+        guard card == nil else { return }
+        let v = UIHostingController(rootView: AheadCard(ahead: Playback.shared.ahead))
+        guard let c = v.view else { return }
+        c.backgroundColor = .clear; c.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(c)
+        NSLayoutConstraint.activate([c.centerXAnchor.constraint(equalTo: view.centerXAnchor), c.centerYAnchor.constraint(equalTo: view.centerYAnchor), c.widthAnchor.constraint(equalToConstant: 330), c.heightAnchor.constraint(equalToConstant: 240)])
+        card = c
+    }
+    func hideAhead() { card?.removeFromSuperview(); card = nil }
     func hideLoading() { guard cover != nil else { return }; cover?.removeFromSuperview(); cover = nil; showCast() }
 
     func note(_ text: String, for seconds: Double = 7) {
@@ -710,8 +771,32 @@ extension PlayerController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view?.isDescendant(of: row) ?? false) }
 }
 
+/// A slow film loads ahead before it runs.
+final class HeadStart: ObservableObject {
+    @Published private(set) var words: String?
+    @Published private(set) var part = 0.0
+    private(set) var play: () -> Void = {}
+    func on(_ w: String, _ p: Double, _ go: @escaping () -> Void) { play = go; if words != w { words = w }; part = p }
+    func off() { if words != nil { words = nil; part = 0 }; play = {} }
+}
+struct AheadCard: View {
+    @ObservedObject var ahead: HeadStart
+    var body: some View {
+        if let w = ahead.words {
+            VStack(spacing: 14) {
+                Text(w).font(.footnote).multilineTextAlignment(.center)
+                Text("Loading ahead so it stops less often…").font(.footnote.weight(.semibold))
+                ProgressView(value: ahead.part).tint(.lark)
+                Button("Play now") { ahead.play() }.buttonStyle(.bordered).tint(.white)
+            }
+            .foregroundStyle(.white).padding(18).background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14)).frame(maxWidth: 330)
+        }
+    }
+}
+
 struct LoadingCover: View {
     let title: String
+    @ObservedObject var ahead: HeadStart
     let leave: () -> Void
     @State private var slow = false
     var body: some View {
@@ -720,7 +805,7 @@ struct LoadingCover: View {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large).tint(.white)
                 Text(title).font(.headline).multilineTextAlignment(.center)
-                if slow { Text("Still waiting for the server…").font(.subheadline).foregroundStyle(.secondary) }
+                if ahead.words != nil { AheadCard(ahead: ahead) } else if slow { Text("Still waiting for the server…").font(.subheadline).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
