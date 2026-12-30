@@ -428,10 +428,10 @@ object PeopleFile {
     private val missed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun file(typed: String) = People.piece(typed)?.let { File(folder, "$it.tsv") }
     fun kept(typed: String): ByteArray? = try { file(typed)?.takeIf { it.exists() }?.readBytes() } catch (e: java.io.IOException) { null }
-    /** Not there yet, or a month old. After a failure not again for some minutes. */
+    /** Not there yet, or a week old. After a failure not again for some minutes. */
     fun wanted(typed: String): Boolean {
         val f = file(typed) ?: return false
-        return Disk.age(f) > 30 * 86_400_000L && System.currentTimeMillis() - (missed[f.name] ?: 0) > 5 * 60_000
+        return Disk.age(f) > 7 * 86_400_000L && System.currentTimeMillis() - (missed[f.name] ?: 0) > 5 * 60_000
     }
     fun fetch(typed: String): ByteArray? {
         val f = file(typed) ?: return null
