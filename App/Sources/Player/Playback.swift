@@ -629,8 +629,11 @@ final class PlayerController: AVPlayerViewController {
         }
     }
     /// Apple doesn't say when its controls come and go: they come with a touch and go after a few seconds, and so does this.
-    @objc private func touched() { if row.alpha > 0, player?.timeControlStatus == .playing { hideCast() } else { showCast() } }
-    private func showCast() {
+    /// When a film or channel begins, these come by themselves, without Apple's: then the first touch brings Apple's, and these stay.
+    @objc private func touched() { if row.alpha > 0, byTouch, player?.timeControlStatus == .playing { hideCast() } else { showCast(byTouch: true) } }
+    private var byTouch = false
+    private func showCast(byTouch touch: Bool = false) {
+        byTouch = touch
         view.bringSubviewToFront(row)
         if let c = cover { view.bringSubviewToFront(c) }
         UIView.animate(withDuration: 0.2) { self.row.alpha = 1 }
