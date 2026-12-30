@@ -8,7 +8,7 @@ import java.util.regex.*;
  * network when started with "picky", as some Samsung TVs do. "deaf": says yes to every jump and stays where it is. "slow": the same
  * for its first six seconds, while it loads. "samsung": picky, looks at the film before it answers and says no when that takes more
  * than 8 seconds. "gives up": says yes to a plain stream (.ts) and stops a moment later. "asks": the viewer has to allow the phone
- * first, which takes 10 seconds. "hidden": hears no search, as behind many routers, and is where Samsung TVs are (9197/dmr); run it
+ * first, which takes 10 seconds. "locked": takes nothing new while it plays. "hidden": hears no search, as behind many routers, and is where Samsung TVs are (9197/dmr); run it
  * on the computer, which the emulator sees as its neighbour 10.0.2.2.
  * javac, d8, adb push, then: CLASSPATH=/data/local/tmp/tv.jar app_process / FakeTv [picky|deaf|slow] [length in seconds]
  */
@@ -47,6 +47,7 @@ public class FakeTv {
                 case "SetAVTransportURI":
                     String u = tag(x, "CurrentURI").replace("&amp;", "&");
                     if (picky && u.contains("8077")) { code = 500; out = "<errorDescription>Resource not found</errorDescription>"; say("refused, not from my own network"); break; }
+                    if (kind.equals("locked") && !state.equals("STOPPED")) { code = 500; out = "<errorDescription>Transport is locked</errorDescription>"; say("refused, still playing"); break; }
                     if (kind.equals("asks") && !allowed) { allowed = true; say("asking the viewer"); Thread.sleep(10000); }
                     if (kind.equals("samsung")) { long t0 = System.currentTimeMillis(); try { HttpURLConnection h = (HttpURLConnection) new URL(u).openConnection(); h.setReadTimeout(8000); h.setConnectTimeout(4000); int r = h.getResponseCode(), first1 = h.getInputStream().read(); h.disconnect(); say("looked: " + r + " " + h.getContentType() + " after " + (System.currentTimeMillis() - t0) + " ms"); }
                         catch (Exception e) { code = 500; out = "<errorDescription>Resource not found</errorDescription>"; say("refused after " + (System.currentTimeMillis() - t0) + " ms: " + e.getClass().getSimpleName()); break; } }

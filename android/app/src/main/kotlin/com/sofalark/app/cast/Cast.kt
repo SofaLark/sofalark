@@ -93,6 +93,7 @@ object Cast {
     /** [works]: the address that just played on the phone. [done]: whether the TV took it. */
     fun play(t: UpnpCast.Renderer, p: Playable, at: Double, long: Double, then: List<Playable>, works: String? = null, done: (Boolean) -> Unit = {}) {
         report()
+        tv?.takeIf { it.udn != t.udn }?.let { old -> scope.launch(line) { UpnpCast.stop(old) } }
         watch?.cancel(); jump?.cancel(); from = works ?: p.addresses[0]
         tv = t; item = p; queue = then; busy = true; paused = false; seconds = at; length = long; base = 0.0; converted = false
         note = "Asking ${t.name}…\nIf the TV asks whether this phone may connect, choose Allow."
@@ -110,6 +111,7 @@ object Cast {
 
     /** The ways to a TV, one after the other. Returns why none worked. */
     private suspend fun send(t: UpnpCast.Renderer, p: Playable, at: Double): String? = withContext(line) {
+        free(t)
         DtsConverter.agent = p.entry.agent ?: Net.agent
         val url = from
         if (!p.live && DtsConverter.available() && DtsConverter.needsConverting(url, true)) {
@@ -127,6 +129,20 @@ object Cast {
             if (!move(t, at, fresh = true) && !fromPhone(t, p, at)) scope.launch { delay(500); if (item == p) { seconds = 0.0; note = "${t.name} can't start in the middle of this one." } }
         }
         why?.first
+    }
+    /**
+     * What is on the TV has to stop first. Many refuse something new while they play, others say yes and go on with the old, and a
+     * service that allows one viewer at a time turns the new one away.
+     */
+    private suspend fun free(t: UpnpCast.Renderer) {
+        fun idle(s: String?) = s == null || s == "STOPPED" || s == "NO_MEDIA_PRESENT"
+        if (idle(UpnpCast.state(t))) return
+        val asking = note
+        tell("Stopping what is on ${t.name}…")
+        UpnpCast.stop(t); relay.stopConversions()
+        for (i in 0 until 10) { delay(500); if (idle(UpnpCast.state(t))) break }
+        delay(700)
+        asking?.let(::tell)
     }
     /** Null: it plays. Otherwise why not, and whether the TV wanted to but couldn't. */
     private suspend fun attempt(t: UpnpCast.Renderer, p: Playable, ways: List<String>): Pair<String, Boolean>? {
