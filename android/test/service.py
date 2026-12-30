@@ -3,6 +3,7 @@ python3 service.py <folder> 8079 is a second one, for trying the backup server o
 Login: any address of this computer on port 8077 (the emulator sees it as 10.0.2.2:int(sys.argv[2]) if len(sys.argv) > 2 else 8077), viewer / sofa."""
 import base64, http.server, json, os, re, sys, time, urllib.parse
 ROOT = sys.argv[1]
+PEOPLE = {"to.tsv": "Tom Reed\tm1 m2 s2 m999\nTommy Lane\tm3\nTom Nobody\tm5555\n", "ad.tsv": "Ada Vane\tm1 m4\n", "re.tsv": "Tom Reed\tm1 m2 s2 m999\n"}
 SHOWS = ["Morning in the Harbour", "News at Noon", "The Garden Hour", "Two Kitchens", "Lighthouse Stories", "Evening Match", "Night Train"]
 CHANNELS = ["Harbour One", "Sofa Sports", "News Coast", "Kids Corner", "Movie Nook", "Nature View"]
 FILMS = ["The Quiet Harbour (2021)", "Lamp and Shadow (2019)", "Northern Mile (2024)", "Paper Boats (2018)", "A Winter Garden (2023)", "Seven Kettles (2020)"]
@@ -23,6 +24,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if u.path == "/xmltv.php": return self.guide()
             return self.say(200, self.api(q, me))
         p = u.path.split("/")
+        if p[1] == "people": # PEOPLE_AT=http://127.0.0.1:8077/people/ when building the test app
+            print("PEOPLE", p[2], flush=True); return self.say(200, PEOPLE[p[2]].encode(), "text/tab-separated-values") if p[2] in PEOPLE else self.say(404)
         if p[1] == "live":
             if p[-1].startswith("6."): return self.say(404)
             if p[-1].startswith("5."): return self.say(407) # what one real service says for channels that are out of order
@@ -43,8 +46,8 @@ class H(http.server.BaseHTTPRequestHandler):
         a = q.get("action"); cat = lambda *n: [{"category_id": str(i + 1), "category_name": x} for i, x in enumerate(n)]
         return {None: {"user_info": {"auth": 1, "status": "Active", "exp_date": None}}, "get_live_categories": cat("General", "Sport", *COUNTRIES, "Games tonight", "Quiet ones"), "get_vod_categories": cat("EN | Drama", "EN | Netflix", "Family"), "get_series_categories": cat("Series", "Disney+ Series"),
             "get_live_streams": [{"num": i + 1, "name": n, "stream_id": i + 1, "stream_icon": f"{me}/c{i+1}.jpg", "epg_channel_id": f"ch{i+1}", "category_id": "2" if i == 1 else "1"} for i, n in enumerate(CHANNELS) if q.get("category_id") in (None, "2" if i == 1 else "1")] + self.more(me, q),
-            "get_vod_streams": [{"name": n, "stream_id": i + 1, "stream_icon": f"{me}/p{i+1}.jpg", "container_extension": "mkv" if i == 1 else "mp4", "category_id": str(i % 3 + 1), "rating": str(6 + i / 2), "added": str(1700000000 + i)} for i, n in enumerate(FILMS)],
-            "get_series": [{"name": n, "series_id": i + 1, "cover": f"{me}/p{6-i}.jpg", "category_id": str(i % 2 + 1), "last_modified": "1700000000"} for i, n in enumerate(["Lighthouse Road", "The Night Shift", "Coastline"])],
+            "get_vod_streams": [{"name": n, "stream_id": i + 1, "stream_icon": f"{me}/p{i+1}.jpg", "container_extension": "mkv" if i == 1 else "mp4", "category_id": str(i % 3 + 1), "rating": str(6 + i / 2), "tmdb": str(i + 1), "added": str(1700000000 + i)} for i, n in enumerate(FILMS)],
+            "get_series": [{"name": n, "series_id": i + 1, "cover": f"{me}/p{6-i}.jpg", "category_id": str(i % 2 + 1), "last_modified": "1700000000", "tmdb": str(i + 1), "cast": ["Ada Vane, Tom Reed", "", "Ann O'Hara, Tom Reed"][i]} for i, n in enumerate(["Lighthouse Road", "The Night Shift", "Coastline"])],
             "get_vod_info": {"info": {"plot": "A keeper returns to the harbour she left as a girl, and finds the light still burning.", "genre": "Drama", "cast": "Ada Vane, Tom Reed", "director": "I. Marsh", "duration_secs": 240}},
             "get_series_info": {"info": {"plot": "Five keepers, one road.", "genre": "Drama"}, "episodes": {str(s): [{"id": str(s * 100 + n), "episode_num": n, "title": f"Part {n}", "container_extension": "mkv" if s == 2 else "mp4", "season": s, "info": {"duration_secs": 1320 if s == 2 else 240, "plot": "The storm comes closer."}} for n in range(1, 5)] for s in (1, 2)}},
             "get_short_epg": {"epg_listings": []}, "get_simple_data_table": {"epg_listings": self.whole(q)}}.get(a, [])

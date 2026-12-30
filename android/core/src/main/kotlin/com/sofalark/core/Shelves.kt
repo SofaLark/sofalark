@@ -14,6 +14,7 @@ class Shelves(c: Catalogue, locked: Set<String> = emptySet(), list: PlatformList
     val byId: Map<String, Entry> = HashMap<String, Entry>(open.size * 2).also { m -> for (e in open) m.putIfAbsent(e.id, e) }
     val newest: Map<Kind, List<Entry>>
     val search by lazy { Search(seen) }
+    val people by lazy { People(seen) }
     val isEmpty = c.isEmpty
 
     init {

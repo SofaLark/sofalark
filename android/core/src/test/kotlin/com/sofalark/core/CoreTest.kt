@@ -251,4 +251,33 @@ class CoreTest {
         for ((x, p) in listOf(e("Stranger Things", Kind.SERIES, "2016") to "Netflix", e("EN - The Mandalorian (4K)", Kind.SERIES, "2019") to "Disney+", e("Soul", Kind.MOVIE, "2020") to "Disney+", e("Ted Lasso", Kind.SERIES, "2020") to "Apple TV"))
             assertTrue(x.title, p in l.platforms(x))
     }
+
+    // MARK: actors
+
+    private val cruz = "Penélope Cruz\tm5 m9 m9000 s7\nTom Cruise\tm1\nCruz Beckham\tm12\nPeter Cruzado\tm77777\n".toByteArray()
+    @Test fun people() {
+        val shown = e("Voyages", Kind.SERIES, "2020", 7).copy(cast = "Penelope Cruz, Jane O'Doe"); val other = e("Home", Kind.SERIES, "2001").copy(cast = "Jane O’Doe")
+        val p = People(listOf(e("Old", Kind.MOVIE, "1999", 5), e("Old 4K", Kind.MOVIE, "1999", 5), e("New", Kind.MOVIE, "2019", 9), e("Nine", Kind.SERIES, "2000", 9), e("Boy", Kind.MOVIE, "2024", 12), e("Cruz TV", Kind.LIVE), shown, other))
+        val a = p.find("penelope cruz", cruz).single()
+        assertEquals("Penelope Cruz", a.name); assertEquals(listOf("Voyages", "New", "Old", "Old 4K"), a.entries.map { it.title }) // the source's name and the list's are one person
+        assertEquals(listOf("Penelope Cruz", "Cruz Beckham"), p.find("cruz", cruz).map { it.name }) // nobody without a title here
+        assertEquals(listOf("Penelope Cruz"), p.find("CRUZ pen", cruz).map { it.name }); assertEquals(1, p.find("Penélope").single().entries.size) // without the list: what the source says
+        assertEquals(listOf("Voyages", "Home"), p.find("o'doe").single().entries.map { it.title }); assertEquals(1, p.find("jane odoe").size)
+        for (t in listOf("", "cr", "a b", "ruz", "—")) assertTrue(t, p.find(t, cruz).isEmpty())
+        assertFalse(People(listOf(other)).hasNumbers); assertTrue(p.hasNumbers)
+    }
+    @Test fun peoplePieces() {
+        for ((t, x) in listOf("keanu reeves" to "ke", "Tom Ha" to "to", "O'Brien" to "ob", "Penélope" to "pe", "Łukasz Nowak" to "no", "Li Na" to "li", "50 Cent" to "ce")) assertEquals(t, x, People.piece(t))
+        for (t in listOf("", "ke", "Кухня")) assertNull(t, People.piece(t))
+        assertTrue(People.whole(cruz)); assertFalse(People.whole(cruz.copyOf(cruz.size - 3))); assertFalse(People.whole("<html>\nSign in</html>\n".toByteArray())); assertFalse(People.whole(ByteArray(0)))
+    }
+    @Test fun castIsKept() {
+        val c = Catalogue(listOf(Group("g", "G", Kind.SERIES)), listOf(e("A", Kind.SERIES).copy(cast = "Jane Doe"), e("B", Kind.SERIES))); val o = java.io.ByteArrayOutputStream()
+        Store.write(c, o); assertEquals(listOf("Jane Doe", null), Store.catalogue(o.toByteArray().inputStream())!!.entries.map { it.cast })
+    }
+    @Test fun bigPiece() {
+        val d = (0 until 40_000).joinToString("") { "Maria Person$it\tm${it + 1} m${it + 2} s${it + 3}\n" }.toByteArray(); val p = People(List(44_000) { e("$it", Kind.MOVIE, tmdb = it + 1) })
+        val at = System.nanoTime(); val r = p.find("person39999", d); val mid = System.nanoTime(); val some = p.find("maria", d)
+        println("people: one of 40,000 names ${(mid - at) / 1_000_000} ms, all of them ${(System.nanoTime() - mid) / 1_000_000} ms"); assertEquals(2, r.single().entries.size); assertEquals(20, some.size)
+    }
 }

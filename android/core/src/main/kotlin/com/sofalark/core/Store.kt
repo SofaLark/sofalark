@@ -45,7 +45,7 @@ object Store {
 
     // MARK: big files
 
-    private const val CATALOGUE = 0x534C4301
+    private const val CATALOGUE = 0x534C4302
     private const val GUIDE = 0x534C4701
     private fun DataOutputStream.text(s: String?) { if (s == null) writeInt(-1) else { val b = s.toByteArray(); writeInt(b.size); write(b) } }
     private fun DataInputStream.text(): String? {
@@ -62,7 +62,7 @@ object Store {
         d.writeInt(c.entries.size)
         for (e in c.entries) {
             d.text(e.id); d.writeByte(e.kind.ordinal); d.text(e.title); d.text(e.group); d.text(e.art); d.writeInt(e.number ?: Int.MIN_VALUE); d.text(e.guideId); d.text(e.ending); d.text(e.year)
-            d.writeDouble(e.rating ?: -1.0); d.writeLong(e.added ?: Long.MIN_VALUE); d.text(e.address); d.text(e.agent); d.writeInt(e.tmdb ?: 0)
+            d.writeDouble(e.rating ?: -1.0); d.writeLong(e.added ?: Long.MIN_VALUE); d.text(e.address); d.text(e.agent); d.writeInt(e.tmdb ?: 0); d.text(e.cast)
         }
         d.writeInt(c.episodes.size)
         for ((k, l) in c.episodes) { d.text(k); d.writeInt(l.size); for (e in l) { d.text(e.id); d.writeInt(e.season); d.writeInt(e.number); d.text(e.title); d.text(e.ending); d.text(e.art); d.text(e.address) } }
@@ -74,8 +74,8 @@ object Store {
         val groups = List(d.readInt()) { Group(same(d.word()), d.word(), Kind.entries[d.readByte().toInt()]) }
         val entries = List(d.readInt()) {
             val id = d.word(); val k = Kind.entries[d.readByte().toInt()]; val t = d.word(); val g = same(d.word()); val art = d.text(); val n = d.readInt(); val gid = d.text(); val end = d.text()?.let(::same); val y = d.text()?.let(::same)
-            val r = d.readDouble(); val add = d.readLong(); val a = d.text(); val ag = d.text(); val tm = d.readInt()
-            Entry(id, k, t, g, art, n.takeIf { it != Int.MIN_VALUE }, gid, end, y, r.takeIf { it >= 0 }, add.takeIf { it != Long.MIN_VALUE }, a, ag, tm.takeIf { it > 0 })
+            val r = d.readDouble(); val add = d.readLong(); val a = d.text(); val ag = d.text(); val tm = d.readInt(); val cast = d.text()
+            Entry(id, k, t, g, art, n.takeIf { it != Int.MIN_VALUE }, gid, end, y, r.takeIf { it >= 0 }, add.takeIf { it != Long.MIN_VALUE }, a, ag, tm.takeIf { it > 0 }, cast)
         }
         val eps = LinkedHashMap<String, List<Episode>>()
         repeat(d.readInt()) { val k = d.word(); eps[k] = List(d.readInt()) { Episode(d.word(), d.readInt(), d.readInt(), d.word(), d.text(), null, d.text(), null, d.text()) } }

@@ -421,3 +421,25 @@ object PlatformFile {
         } catch (e: Exception) { }
     }
 }
+
+/** Who is in which film: pieces of a list on the website, by the first two letters of a name (see [People]). Only those two letters are asked for. */
+object PeopleFile {
+    private val folder by lazy { File(app.cacheDir, "people").apply { mkdirs() } }
+    private val missed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun file(typed: String) = People.piece(typed)?.let { File(folder, "$it.tsv") }
+    fun kept(typed: String): ByteArray? = try { file(typed)?.takeIf { it.exists() }?.readBytes() } catch (e: java.io.IOException) { null }
+    /** Not there yet, or a month old. After a failure not again for some minutes. */
+    fun wanted(typed: String): Boolean {
+        val f = file(typed) ?: return false
+        return Disk.age(f) > 30 * 86_400_000L && System.currentTimeMillis() - (missed[f.name] ?: 0) > 5 * 60_000
+    }
+    fun fetch(typed: String): ByteArray? {
+        val f = file(typed) ?: return null
+        try {
+            val d = Net.open(BuildConfig.PEOPLE + f.name).use { it.readBytes() }
+            if (People.whole(d)) { Store.replace(f) { it.write(d) }; return d }
+        } catch (e: Exception) { }
+        missed[f.name] = System.currentTimeMillis()
+        return null
+    }
+}

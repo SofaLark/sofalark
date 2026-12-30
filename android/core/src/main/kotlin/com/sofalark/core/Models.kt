@@ -36,6 +36,8 @@ data class Entry(
     val address: String? = null, val agent: String? = null,
     /** The number of the title at themoviedb.org, when the source sends it. */
     val tmdb: Int? = null,
+    /** Who plays in it, when the source's list says so ("Jane Doe, John Roe"). */
+    val cast: String? = null,
 )
 
 data class Episode(

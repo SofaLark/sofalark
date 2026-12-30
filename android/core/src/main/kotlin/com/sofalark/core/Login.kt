@@ -133,7 +133,7 @@ class Login(val server: String, user: String, password: String, private val fetc
             ending = if (kind == Kind.MOVIE) Json.string(o["container_extension"])?.lowercase() else null,
             year = Json.string(o["year"]) ?: y.second ?: Json.string(o["releaseDate"])?.take(4),
             rating = Json.double(o["rating"])?.takeIf { it > 0 }, added = Json.long(o[if (kind == Kind.MOVIE) "added" else "last_modified"]),
-            tmdb = (Json.int(o["tmdb"]) ?: Json.int(o["tmdb_id"]))?.takeIf { it > 0 })
+            tmdb = (Json.int(o["tmdb"]) ?: Json.int(o["tmdb_id"]))?.takeIf { it > 0 }, cast = (Json.string(o["cast"]) ?: Json.string(o["actors"]))?.trim()?.take(600)?.ifEmpty { null })
     }
 
     fun details(e: Entry): Details {

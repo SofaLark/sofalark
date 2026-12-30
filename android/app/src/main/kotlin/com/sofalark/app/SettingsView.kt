@@ -229,7 +229,7 @@ private val parts = listOf(
         Section { Line("Version", end = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
         for ((t, s) in listOf(
             "What Sofalark is" to "Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions.",
-            "Platform shelves" to "Which platform a title was made for comes from Wikidata (wikidata.org) and from how your source names its groups. Sofalark isn't connected to these platforms and plays only what your source has.",
+            "Platforms and actors" to "Which platform a title was made for, and who is in it, comes from Wikidata (wikidata.org) and from your source. Sofalark isn't connected to these platforms and plays only what your source has.",
             "Free films" to "Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence."))
             Section(t) { Text(s, Modifier.padding(16.dp), fontSize = 15.sp, lineHeight = 21.sp) }
         Section("Open source") { Line("Licences", arrow = true) { Go.to(Spot.Licences) } }

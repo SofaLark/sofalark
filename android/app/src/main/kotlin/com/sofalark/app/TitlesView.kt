@@ -21,6 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -81,28 +84,48 @@ private val cells = GridCells.Adaptive(104.dp)
 @Composable fun SearchView() {
     var typed by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Entry>?>(null) }
+    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) } // the name of a person
     val s = AppModel.shelves; val now = minute()
     LaunchedEffect(typed, s) {
-        if (typed.isBlank()) { found = null; return@LaunchedEffect }
+        if (typed.isBlank()) { found = null; people = emptyList(); return@LaunchedEffect }
         if (found != null) delay(200)
-        found = withContext(Dispatchers.Default) { s.search.find(typed, 90) }
+        val t = typed
+        val (f, p) = withContext(Dispatchers.Default) { s.search.find(t, 90) to s.people.find(t, PeopleFile.kept(t)) }
+        found = f; people = p
+        // The names of who is in the films come from the website, a small piece at a time.
+        if (s.people.hasNumbers && PeopleFile.wanted(t)) { delay(300); people = withContext(Dispatchers.IO) { PeopleFile.fetch(t)?.let { s.people.find(t, it) } } ?: p }
     }
     Column {
         Header("Search")
-        OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = { Text("Channels, movies, series") }, singleLine = true, shape = CircleShape,
-            leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = "" }) { Icon(Icons.Rounded.Close, "Clear") } })
+        OutlinedTextField(typed, { typed = it; chosen = null }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = { Text("Titles, channels, actors") }, singleLine = true, shape = CircleShape,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = ""; chosen = null }) { Icon(Icons.Rounded.Close, "Clear") } })
         val f = found
         LazyVerticalGrid(cells, Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (f == null) wide("empty") { if (typed.isBlank()) EmptyPlace("Looking for something?", "Search channels, movies and series by any word in the title.") }
+            if (f == null) wide("empty") { if (typed.isBlank()) EmptyPlace("Looking for something?", "Search channels, movies and series by any word in the title, or by who is in them.") }
             else {
-                val live = f.filter { it.kind == Kind.LIVE }; val rest = f.filter { it.kind != Kind.LIVE }
-                if (f.isEmpty()) wide("nothing") { EmptyPlace("Nothing found", "No title in ${AppModel.current?.name ?: "this source"} has “$typed” in it.") }
-                if (live.isNotEmpty()) wide("live") { Shelf("Channels") { items(live, { it.id }) { ChannelCard(it, now, live) } } }
-                items(rest, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
+                // Nothing is called that: then it is the person that was meant.
+                val person = people.firstOrNull { it.name == chosen } ?: if (f.isEmpty()) people.firstOrNull() else null
+                if (people.isNotEmpty()) wide("people") { Shelf("Actors") { items(people, { it.name }) { p -> PersonChip(p, p === person) { chosen = if (p === person) null else p.name } } } }
+                if (person != null) {
+                    wide("with") { Text("With ${person.name}", Modifier.padding(horizontal = 16.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                    items(person.entries, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
+                } else {
+                    val live = f.filter { it.kind == Kind.LIVE }; val rest = f.filter { it.kind != Kind.LIVE }
+                    if (f.isEmpty()) wide("nothing") { EmptyPlace("Nothing found", "No title or actor in ${AppModel.current?.name ?: "this source"} has “$typed” in it.") }
+                    if (live.isNotEmpty()) wide("live") { Shelf("Channels") { items(live, { it.id }) { ChannelCard(it, now, live) } } }
+                    items(rest, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
+                }
             }
         }
     }
 }
+@Composable private fun PersonChip(p: Person, on: Boolean, tap: () -> Unit) =
+    Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) Lark else Panel).clickable(onClick = tap).padding(horizontal = 15.dp).semantics(mergeDescendants = true) { selected = on },
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(p.name, color = if (on) Night else androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text("${p.entries.size}", color = if (on) Night else Quiet, fontSize = 13.sp)
+    }
 
 private fun length(s: Double): String { val m = (s / 60).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
 fun timer(s: Double): String { val t = s.toLong(); return if (t >= 3600) String.format(Locale.ENGLISH, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) else String.format(Locale.ENGLISH, "%d:%02d", t / 60, t % 60) }
