@@ -499,11 +499,11 @@ final class Playback: NSObject, ObservableObject {
                 if a >= 20, !again || took < 3 { break }
                 if took > 0.7, speed >= 2, a >= 5 { break }
                 if took >= 3, speed >= 1.25, a >= 6 { break }
-                if a >= 6, now - grew > 5 { break } // Apple's player doesn't want more
+                if a >= 6, now - grew > (self.mkv == nil ? 6 : 20) { break } // Apple's player doesn't want more. (The pieces of an .mkv come in steps.)
                 if a < 2, took > 15, self.move(at: i.currentTime().seconds) { return }
                 if took >= 5 {
                     if self.toldSlow == nil { self.toldSlow = self.slowWords(); NSLog("Sofalark: slow, %.1f s in hand after %.0f s", a, took) }
-                    self.ahead.on(self.toldSlow ?? "", min(1, max(a / 40, took / 45))) { [weak self] in self?.player?.play() }
+                    self.ahead.on(self.toldSlow ?? "", min(1, max(a / 40, took / 45))) { [weak self] in self?.player?.playImmediately(atRate: 1) }
                     if again { self.controller?.showAhead() }
                 }
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -511,7 +511,8 @@ final class Playback: NSObject, ObservableObject {
             guard !Task.isCancelled, let self = self, self.player?.currentItem === i else { return }
             self.holding = nil; self.ahead.off()
             NSLog("Sofalark: runs with %.0f s in hand after %.1f s", self.inHand, ProcessInfo.processInfo.systemUptime - since)
-            self.player?.play()
+            // Apple's player would go on waiting by itself, without a word: enough has been waited.
+            if ProcessInfo.processInfo.systemUptime - since >= 5, self.inHand >= 3 { self.player?.playImmediately(atRate: 1) } else { self.player?.play() }
         }
     }
 

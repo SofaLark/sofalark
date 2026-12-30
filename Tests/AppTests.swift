@@ -99,16 +99,17 @@ final class AppTests: XCTestCase {
         let p = Playback.shared, asked = Date()
         var f = film("h264_ac3.mkv"); f.url = URL(string: "http://127.0.0.1:8099/slow/h264_ac3.mkv")!
         p.play(f)
-        var ran: Double?, words: String?
+        var ran: Double?, words: String?, again = false, hand = 0.0
         for n in 0..<150 {
             let i = p.player?.currentItem, at = i?.currentTime().seconds ?? -1, took = Date().timeIntervalSince(asked)
-            if ran == nil, (p.position ?? 0) > 0.5 { ran = took; print("FILM slow server: runs after \(took) s with \(p.inHand) s in hand") }
-            if words == nil, let w = p.ahead.words { words = w; print("FILM slow server: after \(took) s the viewer reads: \(w)"); await shoot("slow") }
+            if ran == nil, (p.position ?? 0) > 0.5 { ran = took; hand = p.inHand; print("FILM slow server: runs after \(took) s with \(p.inHand) s in hand") }
+            if words == nil, let w = p.ahead.words { words = w; print("FILM slow server: after \(took) s the viewer reads: \(w)"); Task { await shoot("slow") } }
+            if !again, p.stalls > 0, p.ahead.words != nil { again = true; print("FILM slow server: stands still at \(at), says so after \(took) s"); Task { await shoot("slow-again") } }
             if n % 5 == 0 { print("FILM slow \(Int(took)) s: at \(Int(at)), state \(p.player?.timeControlStatus.rawValue ?? -1), in hand \(Int(p.inHand)), Mbit/s \((p.pace?.has ?? 0) * 8e-6) of \((p.pace?.needs ?? 0) * 8e-6), still \(p.stalls)") }
             if at > 45 { break }
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        XCTAssertNotNil(words); XCTAssertNotNil(p.toldSlow); XCTAssertGreaterThan(p.player?.currentItem?.currentTime().seconds ?? 0, 45); XCTAssertLessThan(p.stalls, 4)
+        XCTAssertGreaterThan(hand, 14); XCTAssertNotNil(words); XCTAssertNotNil(p.toldSlow); XCTAssertGreaterThan(p.player?.currentItem?.currentTime().seconds ?? 0, 45); XCTAssertLessThan(p.stalls, 4)
         p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
     }
     private func shoot(_ name: String) async { _ = try? await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8099/shoot/\(name)")!) }
