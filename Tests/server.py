@@ -46,6 +46,9 @@ class H(http.server.BaseHTTPRequestHandler):
                     n = [1800, 5400, 3600, 7200][(i + c) % 4]; o.append(f'<programme start="{f(t)}" stop="{f(t + n)}" channel="ch{c}"><title>{["Morning in the Harbour", "News at Noon", "The Garden Hour", "Two Kitchens", "Evening Match"][(i * 2 + c) % 5]}</title><desc>Made up for the test.</desc></programme>'); t += n; i += 1
             b = "".join(o + ["</tv>"]).encode(); self.send_response(200); self.send_header("Content-Type", "application/xml"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path.startswith("/gone/"): self.send_response(503); self.send_header("Content-Length", "0"); self.end_headers(); return
+        # drop: takes two seconds to answer, as real ones do, and ends every connection after a third of the film. slow: half as fast as the film plays (they are a minute long)
+        drop, slow = self.path.startswith("/drop/"), self.path.startswith("/slow/")
+        if drop: time.sleep(2); print("DROP", self.headers.get("Range"), flush=True)
         stall = self.path.startswith("/stall/") # sends the first tenth, and then nothing more
         p = os.path.join(ROOT, os.path.basename(self.path.split("?")[0]))
         if self.path in ("/shelves.m3u", "/free.m3u", "/cast.m3u", "/guide.m3u"): p = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.path[1:])
@@ -60,11 +63,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             with open(p, "rb") as f:
-                f.seek(a); left = b - a + 1
+                f.seek(a); left = b - a + 1; t0 = time.time(); sent = 0
                 while left > 0:
                     if stall and f.tell() > size / 10: time.sleep(60); return
-                    d = f.read(min(65536, left))
+                    d = f.read(min(16384 if slow else 65536, left))
                     if not d: break
-                    self.wfile.write(d); left -= len(d)
+                    self.wfile.write(d); left -= len(d); sent += len(d)
+                    if drop and sent > size / 3: self.close_connection = True; return
+                    if slow and (wait := sent / (size / 60 * .5) - (time.time() - t0) - 12) > 0: time.sleep(wait) # the first twelve seconds of that at once
         except (BrokenPipeError, ConnectionResetError): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()

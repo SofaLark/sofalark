@@ -45,6 +45,20 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
     private(set) var total: Int64 = -1
     private(set) var lastError = ""
 
+    /// How fast the film comes in while it is being fetched, over the last half minute or so of that, and how fast it has to: bytes a second.
+    private var needs = 0.0, gotBytes = 0.0, gotSeconds = 0.0, gotAt = 0.0
+    func plays(for seconds: Double) { cond.lock(); if total > 0, seconds > 1 { needs = Double(total) / seconds }; cond.unlock() }
+    var pace: (has: Double, needs: Double)? {
+        cond.lock(); defer { cond.unlock() }
+        return needs > 0 && gotSeconds > 4 ? (gotBytes / gotSeconds, needs) : nil
+    }
+    private func count(_ n: Int) { // cond is held
+        let now = ProcessInfo.processInfo.systemUptime
+        if gotAt > 0 { gotSeconds += now - gotAt; gotBytes += Double(n) }
+        gotAt = now
+        if gotSeconds > 30 { gotSeconds /= 2; gotBytes /= 2 }
+    }
+
     private let room = Buffer.chosen.bytes
     private static let noJumps = "the server does not allow jumping"
 
@@ -78,6 +92,17 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
         line.task.resume()
     }
 
+    /// The connection is gone while some of what it brought is still unused, or the one that was to go on from there got nowhere: the
+    /// next is opened now, not when the film stands still. Never more than one ahead: a server may end every connection that rests.
+    private func goOn(_ line: Line) { // cond is held
+        guard !opening, !closed, line.end > line.usedTo, let f = line.failure, f != Self.noJumps, f != "HTTP 404", total < 0 || line.end < total else { return }
+        if lines.count == 2, lines[0] === line, let n = lines.last, n.failure != nil, n.buffer.isEmpty, Date().timeIntervalSince(n.since) > 3 { drop(n) }
+        guard lines.count == 1, lines[0] === line else { return }
+        NSLog("Sofalark: connection gone (%@), %lld KB left, going on at once", f, (line.end - line.usedTo) >> 10)
+        direct = nil
+        open(at: line.end)
+    }
+
     private func drop(_ line: Line) { line.task.cancel(); lines.removeAll { $0 === line } }
 
     /// Blocks until len bytes at offset are there (or the film ends). Returns the count, -1 on failure.
@@ -98,6 +123,8 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
                 open(at: want)
                 continue
             }
+            if !opening, lines.count > 1, line === lines.last { lines.dropLast().forEach { $0.task.cancel() }; lines = [line] } // the one before it is used up
+            if line.failure != nil { goOn(line) }
             if want < line.end {
                 let from = line.buffer.startIndex + Int(want - line.bufferAt)
                 let n = min(Int(len - done), line.buffer.endIndex - from)
@@ -113,7 +140,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
                     }
                 }
                 tries = 0
-                if line.paused, line.end - line.usedTo < room.low { line.paused = false; line.task.resume() }
+                if line.paused, line.end - line.usedTo < room.low { line.paused = false; gotAt = 0; line.task.resume() }
                 continue
             }
             if line.ended { return done }
@@ -137,7 +164,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
                 open(at: want)
                 continue
             }
-            if line.paused { line.paused = false; line.task.resume() }
+            if line.paused { line.paused = false; gotAt = 0; line.task.resume() }
             // Usually answered within 3 s; one that stays silent this long is given up and asked again.
             // (By the clock that never jumps: the phone's own time can be corrected while a film plays.)
             let now = ProcessInfo.processInfo.systemUptime
@@ -180,6 +207,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
         } else {
             line.failure = "HTTP \(http.statusCode)"; cond.broadcast(); completionHandler(.cancel); return
         }
+        gotAt = 0
         NSLog("Sofalark: connection answered %d after %.1f s", http.statusCode, Date().timeIntervalSince(line.since))
         completionHandler(.allow)
     }
@@ -193,7 +221,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
             line.skip -= n
             d = d.subdata(in: (d.startIndex + Int(n))..<d.endIndex)
         }
-        line.buffer.append(d)
+        line.buffer.append(d); count(d.count)
         if line.end - line.usedTo > room.high, !line.paused { line.paused = true; dataTask.suspend() }
         cond.broadcast()
     }
@@ -208,6 +236,7 @@ final class HttpSource: NSObject, URLSessionDataDelegate {
         } else {
             line.ended = true
         }
+        goOn(line)
         cond.broadcast()
     }
 }
@@ -234,6 +263,7 @@ final class MkvStream {
     private var desk: SubtitleDesk?
 
     init(url: URL, agent: String) { source = HttpSource(url: url, agent: agent) }
+    var pace: (has: Double, needs: Double)? { source.pace }
 
     /// base: the film server's address, on this phone only or on the Wi-Fi when a TV has to fetch the film.
     func playlistUrl(base: String, startAt: Double) -> URL {
@@ -254,6 +284,7 @@ final class MkvStream {
             var problem: Problem?
             if let f = f {
                 self.file = f
+                self.source.plays(for: mkv_duration(f))
                 self.silentCodec = String(cString: mkv_silent_codec(f))
                 self.summary = String(cString: mkv_summary(f))
                 NSLog("Sofalark: mkv %@, %d subtitles, %d of them pictures", self.summary, mkv_sub_count(f) + mkv_picture_subs(f), mkv_picture_subs(f))

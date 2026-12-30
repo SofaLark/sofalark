@@ -96,7 +96,7 @@ final class Playback: NSObject, ObservableObject {
         ]
         watches = [
             p.observe(\.isExternalPlaybackActive) { [weak self] _, _ in DispatchQueue.main.async { self?.tvChanged() } },
-            p.observe(\.timeControlStatus) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshBar(); self?.lookAtServer() } },
+            p.observe(\.timeControlStatus) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshBar(); self?.lookAtServer(); self?.lookAtPace() } },
         ]
     }
 
@@ -151,6 +151,8 @@ final class Playback: NSObject, ObservableObject {
         watch = nil; watches = []
         if let o = endObserver { NotificationCenter.default.removeObserver(o) }
         endObserver = nil
+        if let o = jumps { NotificationCenter.default.removeObserver(o) }
+        jumps = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         player?.pause()
@@ -389,6 +391,9 @@ final class Playback: NSObject, ObservableObject {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: i, queue: .main) { [weak self] _ in
             self?.finished()
         }
+        stalls = 0; toldSlow = nil; lastState = nil; lastJump = Date()
+        if let o = jumps { NotificationCenter.default.removeObserver(o) }
+        jumps = NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: i, queue: .main) { [weak self] _ in self?.lastJump = Date() }
         loaded = p
         Buffer.chosen.apply(to: i, live: p.live)
         player.replaceCurrentItem(with: i)
@@ -432,6 +437,32 @@ final class Playback: NSObject, ObservableObject {
         default: return
         }
         standstill = w
+    }
+
+    // MARK: a film that comes in too slowly
+
+    /// How often the film stood still by itself, and what the viewer was told about it.
+    private(set) var stalls = 0
+    private(set) var toldSlow: String?
+    private var lastJump = Date.distantPast
+    private var jumps: NSObjectProtocol?
+    /// What the player did until now: only from playing into waiting is standing still.
+    private var lastState: AVPlayer.TimeControlStatus?
+    /// One server of a service may be far slower than the next: say so, or the app looks broken.
+    private func lookAtPace() {
+        let now = player?.timeControlStatus, went = lastState
+        lastState = now
+        guard went == .playing, let p = loaded, !p.live, let i = player?.currentItem, i.status == .readyToPlay, now == .waitingToPlayAtSpecifiedRate, player?.reasonForWaitingToPlay == .toMinimizeStalls,
+              Date().timeIntervalSince(lastJump) > 8 else { return }
+        stalls += 1
+        NSLog("Sofalark: stands still, time %d", stalls)
+        guard toldSlow == nil else { return }
+        if let m = mkv, let x = m.pace {
+            guard x.has < x.needs * 1.15 else { return }
+            func word(_ b: Double) -> String { let v = b * 8 / 1e6; return v < 10 ? String(format: "%.1f", v) : String(format: "%.0f", v) }
+            toldSlow = "This video comes in too slowly: about \(word(x.has)) of the \(word(x.needs)) Mbit/s it needs. The server it comes from or your connection is slow right now. Pausing for a few minutes can help."
+        } else if stalls >= 3 { toldSlow = "This video keeps stopping to load. The server it comes from or your connection is too slow for it right now." }
+        if let t = toldSlow { controller?.note(t, for: 12) }
     }
 
     // MARK: what else there is to play

@@ -25,6 +25,6 @@ enum Buffer: String, CaseIterable, Identifiable {
     }
     /// For .mkv films, which the app fetches itself: bytes ahead before it pauses, and where it goes on.
     var bytes: (high: Int64, low: Int64) {
-        switch self { case .normal: return (24 << 20, 8 << 20); case .large: return (56 << 20, 32 << 20); case .xlarge: return (120 << 20, 80 << 20) }
+        switch self { case .normal: return (48 << 20, 24 << 20); case .large: return (80 << 20, 48 << 20); case .xlarge: return (120 << 20, 80 << 20) }
     }
 }

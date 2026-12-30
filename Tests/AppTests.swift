@@ -85,6 +85,24 @@ final class AppTests: XCTestCase {
         t.play(no, on: tv, from: 0); try await wait(30, "says no") { t.tv == nil && t.note != nil }; print("FILM TV: \(t.note ?? "")"); t.note = nil
     }
 
+    /// A server that ends every connection after a third of the film: nobody may notice.
+    func testDroppedConnections() async throws {
+        let p = Playback.shared
+        var f = film("h264_ac3.mkv"); f.url = URL(string: "http://127.0.0.1:8099/drop/h264_ac3.mkv")!
+        p.play(f); try await wait(60, "plays") { (p.position ?? 0) > 1 }
+        let t = Date(); try await wait(80, "plays to second 50") { (p.position ?? 0) > 50 }
+        print("FILM dropped connections: 49 s of film took \(Date().timeIntervalSince(t)) s, stood still \(p.stalls) times")
+        XCTAssertEqual(p.stalls, 0); XCTAssertLessThan(Date().timeIntervalSince(t), 55); p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
+    }
+    /// A film that comes in half as fast as it plays: the viewer is told.
+    func testSlowServer() async throws {
+        let p = Playback.shared
+        var f = film("h264_ac3.mkv"); f.url = URL(string: "http://127.0.0.1:8099/slow/h264_ac3.mkv")!
+        p.play(f); try await wait(120, "plays") { (p.position ?? 0) > 1 }
+        try await wait(120, "says so") { p.toldSlow != nil }
+        print("FILM slow server: \(p.stalls), \(p.toldSlow ?? "")"); XCTAssertTrue(p.toldSlow?.contains("Mbit/s") == true); p.stop(); try await Task.sleep(nanoseconds: 2_000_000_000)
+    }
+
     /// The guide file knows one channel of forty. The others are asked for one after the other while the guide is open.
     func testEmptyChannelsFill() async throws {
         let m = AppModel(); m.sources.forEach(m.remove); defer { m.sources.forEach(m.remove) }
