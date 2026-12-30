@@ -126,11 +126,28 @@ object Playback {
         report()
         Cast.tv?.let { Cast.play(it, p, seconds, p.episode?.seconds ?: 0.0, queue); return } // the TV goes on with what is chosen next
         this.queue = queue; this.channels = channels
-        wanted = null
+        wanted = null; corner = false; fromCorner = false
         way = Way.FIRST // the next episodes keep the decoders that worked
         open(p, seconds)
         app.startActivity(Intent(app, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    // MARK: the guide's corner on a TV
+
+    /** Plays in the corner of the TV's guide, without the player's screen. */
+    var corner by mutableStateOf(false); private set
+    /** The channel that was on when the player's screen went: the guide goes there. */
+    var cameFrom: String? = null
+    fun corner(p: Playable, channels: List<Entry>) {
+        report(); queue = emptyList(); this.channels = channels; wanted = null; way = Way.FIRST; corner = true
+        open(p, 0.0)
+    }
+    /** The same on the whole screen: it just goes on. */
+    fun fill() { if (item == null) return; corner = false; fromCorner = true; app.startActivity(Intent(app, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    private var fromCorner = false
+    /** Back to the guide: the channel goes on in the corner, if that is where it came from. */
+    fun shrink(): Boolean { if (!fromCorner || item?.live != true || problem != null) return false; cameFrom = item?.entry?.id; fromCorner = false; corner = true; return true }
+    fun endCorner() { if (corner) stop() }
 
     /**
      * Some phones' chips give up on films that are fine, or can't do 10-bit colour at all. Then the same film is tried from the
@@ -266,7 +283,7 @@ object Playback {
     private fun look(t: Tracks) {
         for (g in t.groups) if (g.length > 0) { if (g.type == C.TRACK_TYPE_VIDEO) picture = g.getTrackFormat(0); if (g.type == C.TRACK_TYPE_AUDIO && (sound == null || g.isSelected)) sound = g.getTrackFormat(0) }
         val sounds = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        if (!silent && sounds.isNotEmpty() && sounds.none { it.isSupported }) { silent = true; android.widget.Toast.makeText(app, "This phone can't play this kind of sound (${sound?.let(::kind)}).", android.widget.Toast.LENGTH_LONG).show() }
+        if (!silent && sounds.isNotEmpty() && sounds.none { it.isSupported }) { silent = true; android.widget.Toast.makeText(app, "This ${com.sofalark.app.tv.device} can't play this kind of sound (${sound?.let(::kind)}).", android.widget.Toast.LENGTH_LONG).show() }
     }
     /** "HEVC 3840x2160 10-bit HDR", "E-AC-3 5.1": for the viewer to pass on. */
     private fun kind(f: Format): String {
@@ -360,7 +377,7 @@ object Playback {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The server took too long to answer."
             in 4000..4999 -> {
                 val part = (e as? ExoPlaybackException)?.rendererFormat
-                (if (part?.sampleMimeType?.startsWith("audio") == true) "This phone couldn't decode the sound." else "This phone couldn't decode the picture.") +
+                (if (part?.sampleMimeType?.startsWith("audio") == true) "This ${com.sofalark.app.tv.device} couldn't decode the sound." else "This ${com.sofalark.app.tv.device} couldn't decode the picture.") +
                     "\n" + listOfNotNull(picture?.let(::kind), sound?.let(::kind)).joinToString("\n") + "\n" + listOfNotNull(decoder(e), "try ${way.ordinal + 1}", android.os.Build.MODEL, "Android ${android.os.Build.VERSION.RELEASE}").joinToString(", ")
             }
             else -> "Reason: ${e.errorCodeName}"
@@ -415,7 +432,8 @@ object Playback {
         session?.release(); session = null
         player?.removeListener(listener); player?.release(); player = null
         stalled?.let(main::removeCallbacks); stalled = null
-        item = null; queue = emptyList(); channels = emptyList(); problem = null; playing = false; waiting = true; ready = false; handing = false
+        if (item?.live == true && !corner) cameFrom = item?.entry?.id
+        corner = false; fromCorner = false; item = null; queue = emptyList(); channels = emptyList(); problem = null; playing = false; waiting = true; ready = false; handing = false
     }
 
     // MARK: sounds and subtitles

@@ -1,5 +1,6 @@
 package com.sofalark.app
 
+import com.sofalark.app.tv.byRemote
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -61,12 +62,12 @@ import kotlinx.coroutines.launch
             TextButton({ sent = false; wrong = null; Pro.otherEmail() }, enabled = !Pro.busy) { Text("Use another email", fontSize = 16.sp) }
         } else {
             Big("Sign in")
-            if (Pro.bought) Body("Use your own email. Your Pro is then tied to it: sign in with it on your other phones, Android or iPhone, and add the people you share with. No password: you get a code each time.")
+            if (Pro.bought) Body("Use your own email. Your Pro is then tied to it: sign in with it on your other devices, Android or iPhone, and add the people you share with. No password: you get a code each time.")
             else {
                 Body("Use your own email. If someone shares Pro with you, use the one they added. No password: you get a code each time.")
-                Body("Bought it on another phone? First open Settings in Sofalark there, tap the Pro line, then \"Share with family\". Then use the same email here.")
+                Body("Bought it on another device? First open Settings in Sofalark there, tap the Pro line, then \"Share with family\". Then use the same email here.")
             }
-            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
+            OutlinedTextField(email, { email = it }, Modifier.byRemote().fillMaxWidth(), label = { Text("Email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onSend = { send() }))
             wrong?.let { Text(it, color = Beak, fontSize = 15.sp) }
             LarkButton("Send the code", enabled = typed.isNotEmpty() && !Pro.busy, busy = Pro.busy) { send() }
@@ -86,7 +87,7 @@ import kotlinx.coroutines.launch
             typed = t.filter { it in '0'..'9' }.take(6)
             if (typed.length == 6) { asking = true; scope.launch { done(typed); typed = ""; asking = false } }
         }
-    }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("6 digits") }, singleLine = true, textStyle = TextStyle(fontSize = 26.sp, textAlign = TextAlign.Center, letterSpacing = 6.sp),
+    }, Modifier.byRemote().fillMaxWidth().focusRequester(focus), label = { Text("6 digits") }, singleLine = true, textStyle = TextStyle(fontSize = 26.sp, textAlign = TextAlign.Center, letterSpacing = 6.sp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), trailingIcon = if (asking) ({ CircularProgressIndicator(Modifier.size(22.dp), color = Lark, strokeWidth = 2.dp) }) else null)
     if (wrong != null) Text(wrong, color = Beak, fontSize = 15.sp)
 }
@@ -108,7 +109,7 @@ import kotlinx.coroutines.launch
 @Composable internal fun Invited(by: String) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text("$by shares Sofalark Pro with you.", color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     LarkButton("Turn Pro on here", enabled = !Pro.busy, busy = Pro.busy) { Pro.join() }
-    Small("They will see your email and the name of your phone, not what you watch.")
+    Small("They will see your email and the name of your device, not what you watch.")
 }
 
 private fun message(email: String) = "I'm sharing my Sofalark Pro with you. Get the app at https://sofalark.com, open Settings, tap Get Sofalark Pro, then Sign in to use Pro, and sign in with $email. You'll get a code by email."
@@ -132,7 +133,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
         } else {
             Big("Add someone")
             Body("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your $limit devices.")
-            OutlinedTextField(email, { email = it; wrong = null }, Modifier.fillMaxWidth(), label = { Text("Their email") }, singleLine = true,
+            OutlinedTextField(email, { email = it; wrong = null }, Modifier.byRemote().fillMaxWidth(), label = { Text("Their email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { go() }))
             wrong?.let { Text(it, color = Beak, fontSize = 15.sp) }
             LarkButton("Add", enabled = typed.isNotEmpty() && !Pro.busy, busy = Pro.busy) { go() }
@@ -182,7 +183,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
                 Text(when {
                     s.standing == Standing.NOPRO -> "There is no Pro with this email yet. Ask the person who has it to add this email: in Sofalark, under Settings, then the Pro line. If you bought it on another phone, sign in there with this same email."
                     s.used >= s.limit && s.plan != null -> if (s.devices.isEmpty()) "All ${s.limit} devices are in use. Ask the person who shares Pro with you to make room, and Pro turns on here."
-                        else "All ${s.limit} devices are in use. Remove a phone of yours you don't use anymore, or ask the person who shares Pro with you to make room."
+                        else "All ${s.limit} devices are in use. Remove one of yours that you don't use anymore, or ask the person who shares Pro with you to make room."
                     s.used >= s.limit -> "Pro is already on ${s.limit} devices. Remove one you don't use anymore and Pro turns on here."
                     s.standing == Standing.ACTIVE -> "Sofalark hasn't reached its sign-in for a month. Pro turns on again once it does."
                     else -> "Pro is off on this device. There is room for it."
@@ -190,7 +191,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
                 if (s.standing != Standing.NOPRO && s.standing != Standing.ACTIVE && s.used < s.limit) Line("Turn Pro on here", color = Lark) { Pro.useHere() }
             }
             if (s.standing != Standing.NOPRO) Section("${s.used} of ${s.limit} devices", when {
-                s.plan != null -> "Your own phones are listed here. The rest are used by the person who shares Pro with you and others they added."
+                s.plan != null -> "Your own devices are listed here. The rest are used by the person who shares Pro with you and others they added."
                 !s.members.isNullOrEmpty() -> "Removing a device turns Pro off there and makes room for another. Someone you share with can sign in again on it: to stop that, stop sharing with them below."
                 else -> "Removing a device turns Pro off there and makes room for another. It can take until Sofalark is opened there again."
             }) {
@@ -208,7 +209,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
                 for (m in all) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(m.email, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Small(if (!m.joined) "Hasn't signed in yet" else if (m.devices == 0) "No phone right now" else if (m.devices == 1) "1 phone" else "${m.devices} phones")
+                        Small(if (!m.joined) "Hasn't signed in yet" else if (m.devices == 0) "No device right now" else if (m.devices == 1) "1 device" else "${m.devices} devices")
                     }
                     if (!m.joined) IconButton({ tell(context, m.email) }) { Icon(Icons.Rounded.Share, "Send instructions to ${m.email}", tint = Lark) }
                     IconButton({ out = m }, enabled = !Pro.busy) { Icon(Icons.Rounded.RemoveCircle, "Stop sharing with ${m.email}", tint = Beak) }
@@ -229,12 +230,12 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     naming?.let { d ->
         var name by remember(d.id) { mutableStateOf(d.name) }
         AlertDialog({ naming = null }, { TextButton({ if (name.isNotBlank()) Pro.rename(d, name.trim()); naming = null }) { Text("Save") } }, containerColor = Panel,
-            dismissButton = { TextButton({ naming = null }) { Text("Cancel") } }, title = { Text("Name") }, text = { OutlinedTextField(name, { name = it }, singleLine = true) })
+            dismissButton = { TextButton({ naming = null }) { Text("Cancel") } }, title = { Text("Name") }, text = { OutlinedTextField(name, { name = it }, Modifier.byRemote(), singleLine = true) })
     }
     out?.let { m -> Sure("Stop sharing Pro with ${m.email}?", "Pro turns off on all their phones.", "Stop sharing", { out = null }) { Pro.removeMember(m) } }
     if (part) Sure("Stop using the Pro of ${s.plan}?", "It turns off on all your phones.", "Stop using it", { part = false }, Pro::leave)
     if (move) Sure("Use it with this email?", "Pro turns off on the devices that are signed in with ${Pro.elsewhere}.", "Use it here", { move = false }) { Pro.moveHere() }
-    if (leave) Sure("Sign out?", if (Pro.bought) null else "Pro turns off on this phone.", "Sign out", { leave = false }, Pro::signOut)
+    if (leave) Sure("Sign out?", if (Pro.bought) null else "Pro turns off on this ${com.sofalark.app.tv.device}.", "Sign out", { leave = false }, Pro::signOut)
     if (delete) Sure("Delete the sign-in?", "The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. The purchase stays with the buyer.", "Delete", { delete = false }) {
         if (s.manage) Pro.deleteSignIn() else prove = "To delete the sign-in" to Pro::deleteSignIn
     }

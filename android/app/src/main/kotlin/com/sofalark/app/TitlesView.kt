@@ -1,5 +1,6 @@
 package com.sofalark.app
 
+import com.sofalark.app.tv.byRemote
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sofalark.app.tv.onTV
+import com.sofalark.app.tv.spot
 import com.sofalark.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,15 +38,13 @@ import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
 
-private val orders = listOf("source" to "As in the source", "new" to "Newest first", "name" to "A to Z", "rating" to "Best rated")
+internal val orders = listOf("source" to "As in the source", "new" to "Newest first", "name" to "A to Z", "rating" to "Best rated")
 private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
 private val cells = GridCells.Adaptive(104.dp)
 
-@Composable fun PosterView(kind: Kind) {
-    val s = AppModel.shelves; val movies = kind == Kind.MOVIE
-    var group by keptChoice("group.${kind.word}", ""); var order by keptChoice("order.${kind.word}", "source")
-    // Sorting tens of thousands of names takes a moment: the old list stays until the new one is there.
-    var titles by remember { mutableStateOf<List<Entry>>(emptyList()) }
+/** Sorting tens of thousands of names takes a moment: the old list stays until the new one is there. */
+@Composable internal fun sorted(kind: Kind, group: String, order: String): List<Entry> {
+    val s = AppModel.shelves; var titles by remember { mutableStateOf<List<Entry>>(emptyList()) }
     LaunchedEffect(s, group, order) {
         titles = withContext(Dispatchers.Default) {
             val l = s.titles(group) ?: s.all(kind)
@@ -55,6 +56,13 @@ private val cells = GridCells.Adaptive(104.dp)
             }.distinctBy { it.id }
         }
     }
+    return titles
+}
+
+@Composable fun PosterView(kind: Kind) {
+    val s = AppModel.shelves; val movies = kind == Kind.MOVIE
+    var group by keptChoice("group.${kind.word}", ""); var order by keptChoice("order.${kind.word}", "source")
+    val titles = sorted(kind, group, order)
     Column {
         Header(if (movies) "Movies" else "Series")
         Refreshable {
@@ -98,7 +106,7 @@ private val cells = GridCells.Adaptive(104.dp)
     }
     Column {
         Header("Search")
-        OutlinedTextField(typed, { typed = it; chosen = null }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = { Text("Titles, channels, actors") }, singleLine = true, shape = CircleShape,
+        OutlinedTextField(typed, { typed = it; chosen = null }, Modifier.byRemote().fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = { Text("Titles, channels, actors") }, singleLine = true, shape = CircleShape,
             leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = ""; chosen = null }) { Icon(Icons.Rounded.Close, "Clear") } })
         val f = found
         LazyVerticalGrid(cells, Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -127,17 +135,21 @@ private val cells = GridCells.Adaptive(104.dp)
         Text("${p.entries.size}", color = if (on) Night else Quiet, fontSize = 13.sp)
     }
 
-private fun length(s: Double): String { val m = (s / 60).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
+internal fun length(s: Double): String { val m = (s / 60).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
 fun timer(s: Double): String { val t = s.toLong(); return if (t >= 3600) String.format(Locale.ENGLISH, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) else String.format(Locale.ENGLISH, "%d:%02d", t / 60, t % 60) }
 
+/** Where somebody is in a series: the episode they were in, or the one after it. */
+internal fun lastEpisode(e: Entry, d: Details): Episode? {
+    val m = AppModel; val w = m.history.watched.firstOrNull { it.source == m.current?.id && it.entry.id == e.id }; val here = d.episodes.firstOrNull { it.id == w?.episode?.id } ?: return null
+    return if (w!!.share >= 0.95) d.after(here).firstOrNull() ?: here else here
+}
+
 @Composable fun DetailView(e: Entry) {
+    if (onTV) { com.sofalark.app.tv.TvDetail(e); return }
     val m = AppModel; val id = m.current?.id ?: ""
     var details by remember { mutableStateOf<Details?>(null) }
     var season by rememberSaveable { mutableIntStateOf(-1) }
-    fun last(d: Details): Episode? {
-        val w = m.history.watched.firstOrNull { it.source == id && it.entry.id == e.id }; val here = d.episodes.firstOrNull { it.id == w?.episode?.id } ?: return null
-        return if (w!!.share >= 0.95) d.after(here).firstOrNull() ?: here else here
-    }
+    fun last(d: Details) = lastEpisode(e, d)
     LaunchedEffect(e) { val d = m.details(e); details = d; if (season < 0) season = last(d)?.season ?: d.seasons.firstOrNull() ?: 1 }
     val d = details; val on = m.isFavourite(e)
     Page("", Go::back, actions = { IconButton({ m.toggleFavourite(e) }) { Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Remove from favourites" else "Add to favourites") } }, bottom = { com.sofalark.app.cast.OnTV(low = true) }) { p ->

@@ -62,6 +62,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
 }
 
 @Composable fun Root() {
+    if (com.sofalark.app.tv.onTV) { com.sofalark.app.tv.TvRoot { Over(it) }; return }
     val kept = rememberSaveableStateHolder()
     var tab by remember { mutableStateOf(Tab.HOME) }
     AppModel.offer?.let { r -> LaunchedEffect(r) { Go.to(Spot.Offer(r)); AppModel.offer = null } }

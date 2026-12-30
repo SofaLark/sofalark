@@ -1,5 +1,6 @@
 package com.sofalark.app
 
+import com.sofalark.app.tv.byRemote
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sofalark.app.tv.device
+import com.sofalark.app.tv.onTV
 import com.sofalark.core.Login
 import com.sofalark.core.Source
 import com.sofalark.core.SourceError
@@ -51,7 +54,7 @@ import java.util.UUID
 
 @Composable fun Field(label: String, value: String, set: (String) -> Unit, type: KeyboardType = KeyboardType.Text, secret: Boolean = false, fills: ContentType? = null) {
     var show by remember { mutableStateOf(false) }
-    OutlinedTextField(value, set, Modifier.fillMaxWidth().then(if (fills != null) Modifier.semantics { contentType = fills } else Modifier), label = { Text(label) }, singleLine = true,
+    OutlinedTextField(value, set, Modifier.byRemote().fillMaxWidth().then(if (fills != null) Modifier.semantics { contentType = fills } else Modifier), label = { Text(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = if (secret) KeyboardType.Password else type),
         visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = if (!secret) null else ({ IconButton({ show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the password" else "Show the password", tint = Quiet) } }))
@@ -95,9 +98,9 @@ import java.util.UUID
     Page("Add a source", Go::back, cross = true) { p ->
         Column(Modifier.fillMaxSize().padding(p).consumeWindowInsets(p).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf("Login", "Playlist link", "File").forEachIndexed { i, t ->
-                    SegmentedButton(way == i, { way = i; problem = null }, SegmentedButtonDefaults.itemShape(i, 3), colors = SegmentedButtonDefaults.colors(activeContainerColor = Velvet, activeContentColor = androidx.compose.ui.graphics.Color.White, inactiveContainerColor = Panel, inactiveContentColor = Quiet)) { Text(t, maxLines = 1) }
-                }
+                (if (onTV) listOf("Login", "Playlist link") else listOf("Login", "Playlist link", "File")).let { all -> all.forEachIndexed { i, t ->
+                    SegmentedButton(way == i, { way = i; problem = null }, SegmentedButtonDefaults.itemShape(i, all.size), colors = SegmentedButtonDefaults.colors(activeContainerColor = Velvet, activeContentColor = androidx.compose.ui.graphics.Color.White, inactiveContainerColor = Panel, inactiveContentColor = Quiet)) { Text(t, maxLines = 1) }
+                } }
             }
             when (way) {
                 0 -> {
@@ -110,7 +113,7 @@ import java.util.UUID
             }
             Field("Name in the app (optional)", name, { name = it })
             Small(when (way) {
-                0 -> "For media services that gave you a server address, a username and a password. Your password is saved only on this phone."
+                0 -> "For media services that gave you a server address, a username and a password. Your password is saved only on this $device."
                 1 -> "The link often ends in .m3u or .m3u8."
                 else -> "Sofalark keeps its own copy. Add the file again when it changes."
             })

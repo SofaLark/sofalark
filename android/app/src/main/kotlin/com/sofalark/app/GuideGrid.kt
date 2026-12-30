@@ -56,7 +56,7 @@ private val MINUTE = 3.5.dp
 private const val HALF = 1800L
 
 /** What the grid shows of time: the second at its left edge. Until somebody moves it, it goes along with the clock. */
-private class Window(private val perSecond: Float) {
+internal class Window(private val perSecond: Float) {
     var from by mutableLongStateOf(0); var width by mutableIntStateOf(0)
     private var moved by mutableStateOf<Double?>(null)
     val left get() = (moved ?: from.toDouble()).coerceIn(from.toDouble(), maxOf(from.toDouble(), from + 48 * 3600 - span))
@@ -134,7 +134,7 @@ private class Window(private val perSecond: Float) {
 @Composable internal fun Jump(name: String, on: Boolean, tap: () -> Unit) = Box(Modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (on) Velvet else Panel).clickable(onClick = tap).padding(horizontal = 14.dp).semantics { selected = on }, contentAlignment = Alignment.Center) {
     Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Lark else Color.White)
 }
-private fun dayName(t: Long, now: Long): String {
+internal fun dayName(t: Long, now: Long): String {
     fun day(x: Long) = Calendar.getInstance().run { timeInMillis = x * 1000; get(Calendar.DAY_OF_YEAR) }
     return when (day(t)) { day(now) -> "Today"; day(now + 86_400) -> "Tomorrow"; else -> android.text.format.DateFormat.format("EEEE", java.util.Date(t * 1000)).toString() }
 }

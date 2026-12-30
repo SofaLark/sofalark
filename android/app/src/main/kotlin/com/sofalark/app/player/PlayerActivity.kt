@@ -52,12 +52,15 @@ import com.sofalark.app.*
 import com.sofalark.app.R
 import com.sofalark.app.cast.Cast
 import com.sofalark.app.cast.PickTV
+import com.sofalark.app.tv.TvPlayerScreen
+import com.sofalark.app.tv.device
+import com.sofalark.app.tv.onTV
 import kotlinx.coroutines.delay
 
 /** The full-screen player, and the small window (Pro) while other apps are used. */
 class PlayerActivity : ComponentActivity() {
     private var small by mutableStateOf(false)
-    private val canShrink get() = Pro.owned && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private val canShrink get() = !onTV && Pro.owned && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -65,10 +68,13 @@ class PlayerActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideBars()
-        setContent { SofalarkTheme { PlayerScreen(small, ::leave) } }
+        setContent { SofalarkTheme { if (onTV) TvPlayerScreen(::leave) else PlayerScreen(small, ::leave) } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent) }
-    override fun onStart() { super.onStart(); Playback.onClose = { finish() }; if (Playback.item == null) finish() }
+    override fun onStart() { super.onStart(); Playback.onClose = { finish() }; if (Playback.item == null) finish()
+        // Back from the TV's own home screen: a channel goes on.
+        if (onTV && Playback.item?.live == true) Playback.player?.run { if (!playWhenReady) { seekToDefaultPosition(); play() } }
+    }
     override fun onResume() { super.onResume(); shrinkRules() }
     override fun onWindowFocusChanged(on: Boolean) { super.onWindowFocusChanged(on); if (on) hideBars() }
     private fun hideBars() = WindowCompat.getInsetsController(window, window.decorView).run {
@@ -94,7 +100,7 @@ class PlayerActivity : ComponentActivity() {
         if (small) { Playback.stop(); finish() } else if (!isFinishing && !Playback.handing) Playback.player?.pause()
     }
     private fun leave() { finish() }
-    override fun finish() { if (Playback.onClose != null) Playback.onClose = null; Playback.stop(); super.finish() }
+    override fun finish() { if (Playback.onClose != null) Playback.onClose = null; if (!Playback.shrink()) Playback.stop(); super.finish() }
 }
 
 private enum class Sheet { NONE, TRACKS, TV }
@@ -192,7 +198,7 @@ private enum class Sheet { NONE, TRACKS, TV }
 
 @Composable private fun Key(icon: ImageVector, name: String, size: Int = 26, onClick: () -> Unit) = IconButton(onClick, Modifier.size(56.dp)) { Icon(icon, name, Modifier.size(size.dp), tint = Color.White) }
 
-@Composable private fun BoxScope.Tracks(close: () -> Unit) {
+@Composable internal fun BoxScope.Tracks(close: () -> Unit) {
     val p = Playback; val n = p.tracks
     val texts = remember(n) { p.list(C.TRACK_TYPE_TEXT) }; val sounds = remember(n) { p.list(C.TRACK_TYPE_AUDIO) }
     androidx.activity.compose.BackHandler(onBack = close)
@@ -207,7 +213,7 @@ private enum class Sheet { NONE, TRACKS, TV }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Head("Sound")
             for (t in sounds) Choice(t.name, t.on) { p.pick(C.TRACK_TYPE_AUDIO, t); close() }
-            if (sounds.isEmpty()) Small("No sound that this phone can play.", modifier = Modifier.padding(12.dp, 4.dp))
+            if (sounds.isEmpty()) Small("No sound that this $device can play.", modifier = Modifier.padding(12.dp, 4.dp))
             if (p.item?.live == false) {
                 Head("Speed")
                 for (s in listOf(0.75f, 1f, 1.25f, 1.5f, 2f)) Choice(if (s == 1f) "Normal" else "$s ×", p.player?.playbackParameters?.speed == s) { p.player?.setPlaybackSpeed(s); close() }

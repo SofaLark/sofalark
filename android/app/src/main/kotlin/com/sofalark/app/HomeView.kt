@@ -32,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sofalark.app.tv.LocalRow
+import com.sofalark.app.tv.onTV
+import com.sofalark.app.tv.spot
 import com.sofalark.core.Entry
 import com.sofalark.core.Group
 import com.sofalark.core.History
@@ -51,8 +54,8 @@ import kotlinx.coroutines.delay
         more()
         // Everything of the source once more: channels, movies, series and the guide.
         if (AppModel.loading || AppModel.readingGuide) Box(Modifier.size(48.dp).semantics { contentDescription = "Loading the list" }, contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = Lark, strokeWidth = 2.dp) }
-        else IconButton({ AppModel.refresh() }) { Icon(Icons.Rounded.Refresh, "Refresh the list", tint = Lark) }
-        IconButton({ Go.to(Spot.Settings) }) { Icon(Icons.Rounded.Settings, "Settings", tint = Lark) }
+        else if (!onTV) IconButton({ AppModel.refresh() }) { Icon(Icons.Rounded.Refresh, "Refresh the list", tint = Lark) }
+        if (!onTV) IconButton({ Go.to(Spot.Settings) }) { Icon(Icons.Rounded.Settings, "Settings", tint = Lark) }
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,7 +72,7 @@ import kotlinx.coroutines.delay
     val favourites = m.favourites(Kind.MOVIE, Kind.SERIES)
     val now = minute()
     Column {
-        Header(m.current?.name ?: "Sofalark") { if (m.sources.size > 1) SourcePick() }
+        Header(m.current?.name ?: "Sofalark") { if (m.sources.size > 1 && !onTV) SourcePick() }
         Refreshable {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
                 m.problem?.let { item { Problem(it) } }
@@ -83,7 +86,7 @@ import kotlinx.coroutines.delay
                 s.newest[Kind.SERIES]?.takeIf { it.isNotEmpty() }?.let { shelf("New episodes") { posters(it) } }
                 if (s.isEmpty) { if (m.loading) item { Waiting("Loading ${m.current?.name ?: ""}…") } }
                 else if (watching.isEmpty() && channels.isEmpty() && favourites.isEmpty() && s.newest[Kind.MOVIE].isNullOrEmpty())
-                    item { EmptyPlace("Get comfortable", "What you watch and mark as a favourite shows up here. Start with Live, Movies or Series below.") }
+                    item { EmptyPlace("Get comfortable", "What you watch and mark as a favourite shows up here. Start with Live, Movies or Series${if (onTV) "" else " below"}.") }
             }
         }
     }
@@ -105,7 +108,7 @@ private fun LazyListScope.posters(l: List<Entry>) = items(l, { it.id }) { Poster
 
 @Composable fun Shelf(title: String, content: LazyListScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(title, Modifier.padding(horizontal = 16.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    CompositionLocalProvider(LocalRow provides title) { LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (onTV) 16.dp else 12.dp), content = content) }
 }
 
 @Composable fun Problem(text: String) = Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(16.dp)) {
@@ -121,7 +124,7 @@ private fun LazyListScope.posters(l: List<Entry>) = items(l, { it.id }) { Poster
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun Poster(e: Entry, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
-    Column(modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { Go.to(Spot.Title(e)) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.spot(e.id).clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { Go.to(Spot.Title(e)) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             Picture(e.art, e.title, Modifier.fillMaxWidth().aspectRatio(2 / 3f))
             if (AppModel.isFavourite(e)) Icon(Icons.Rounded.Favorite, "Favourite", Modifier.align(Alignment.TopEnd).padding(5.dp).background(Night.copy(alpha = .8f), CircleShape).padding(5.dp).size(14.dp), tint = Lark)
@@ -134,7 +137,7 @@ private fun LazyListScope.posters(l: List<Entry>) = items(l, { it.id }) { Poster
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun WatchingCard(w: History.Watched) {
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.width(208.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClickLabel = "Remove", onLongClick = { menu = true }) { AppModel.resume(w) }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(Modifier.spot(w.entry.id).width(208.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClickLabel = "Remove", onLongClick = { menu = true }) { AppModel.resume(w) }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().height(117.dp).clip(RoundedCornerShape(10.dp))) {
             Picture(w.episode?.art ?: w.entry.art, w.entry.title, Modifier.fillMaxSize(), corner = 10.dp)
             Icon(Icons.Rounded.PlayCircle, null, Modifier.align(Alignment.Center).size(46.dp), tint = Color.White)
@@ -150,7 +153,7 @@ private fun LazyListScope.posters(l: List<Entry>) = items(l, { it.id }) { Poster
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun ChannelCard(e: Entry, now: Long, among: List<Entry>) {
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.width(132.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { AppModel.play(e, among = among) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.spot(e.id).width(132.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { AppModel.play(e, among = among) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box { Picture(e.art, e.title, Modifier.fillMaxWidth().height(74.dp), fill = false, corner = 10.dp, pad = 10.dp); FavouriteMenu(e, menu) { menu = false } }
         Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Small(AppModel.guide.now(e, now)?.title ?: " ", lines = 1)

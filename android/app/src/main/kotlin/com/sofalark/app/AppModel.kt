@@ -350,6 +350,8 @@ object AppModel {
         if (e.kind == Kind.LIVE) keep(history.tunedIn(s.id, e))
         start(p, if (fromStart) 0.0 else history.place(s.id, e.id), channels = among)
     }
+    /** On a TV: in the corner of the guide first. */
+    fun corner(e: Entry, among: List<Entry>) { current?.let { keep(history.tunedIn(it.id, e)) }; playable(e)?.let { Playback.corner(it, among) } }
     /** For the player's own next and previous channel. */
     fun tuned(e: Entry): Playable? { current?.let { keep(history.tunedIn(it.id, e)) }; return playable(e) }
     fun play(e: Entry, ep: Episode, d: Details, fromStart: Boolean = false) {

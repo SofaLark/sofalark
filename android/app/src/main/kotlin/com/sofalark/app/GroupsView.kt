@@ -1,5 +1,6 @@
 package com.sofalark.app
 
+import com.sofalark.app.tv.byRemote
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +37,7 @@ import com.sofalark.core.Regions
             if (kinds.size > 1) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (k in kinds) Jump(when (k) { Kind.LIVE -> "Live"; Kind.MOVIE -> "Movies"; Kind.SERIES -> "Series" }, k == kind) { kind = k }
             }
-            OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
+            OutlinedTextField(typed, { typed = it }, Modifier.byRemote().fillMaxWidth().padding(16.dp, 4.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (here.isEmpty()) item { Text("This source has no groups yet.", Modifier.padding(20.dp), color = Quiet) }
                 if (regions.isEmpty() || typed.isNotBlank()) items(here.filter { it.name.contains(typed.trim(), true) }, { it.id }) { Tick(it, 8.dp) }

@@ -1,5 +1,7 @@
 package com.sofalark.app
 
+import com.sofalark.app.tv.byRemote
+import com.sofalark.app.tv.readable
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
@@ -44,7 +46,7 @@ import com.sofalark.core.Login
 object Links {
     const val PRIVACY = "https://sofalark.com/privacy"
     const val SUPPORT = "https://sofalark.com/support"
-    fun open(a: String) { try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: android.content.ActivityNotFoundException) { } }
+    fun open(a: String) { if (com.sofalark.app.tv.onTV) { com.sofalark.app.tv.say(a.removePrefix("https://")); return }; try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: android.content.ActivityNotFoundException) { } }
 }
 
 @Composable internal fun Section(title: String? = null, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -98,6 +100,7 @@ object Links {
                     }
                 }
             }
+            if (com.sofalark.app.tv.onTV) m.current?.let { Section { Line(if (m.loading) "Loading…" else "Load channels and movies again", Icons.Rounded.Refresh) { if (!m.loading) m.refresh() } } }
             Section { Line("Show or hide groups", Icons.Rounded.Checklist, arrow = true) { Go.to(Spot.Groups) } }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
                 Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }
@@ -160,7 +163,7 @@ object Links {
         OutlinedTextField(typed, { t ->
             typed = t.filter { it in '0'..'9' }.take(4)
             if (typed.length == 4) { val c = typed; typed = ""; wrong = !done(c) } else if (typed.isNotEmpty()) wrong = false
-        }, Modifier.width(180.dp).focusRequester(focus), label = { Text("4 digits") }, singleLine = true, textStyle = TextStyle(fontSize = 26.sp, textAlign = TextAlign.Center, letterSpacing = 6.sp),
+        }, Modifier.byRemote().width(180.dp).focusRequester(focus), label = { Text("4 digits") }, singleLine = true, textStyle = TextStyle(fontSize = 26.sp, textAlign = TextAlign.Center, letterSpacing = 6.sp),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
         Small(if (wrong) "That's not the code." else " ", color = Beak)
     }
@@ -171,7 +174,7 @@ object Links {
     Page("Locked groups", Go::back) { p ->
         Column(Modifier.fillMaxSize().padding(p)) {
             if (open) {
-                OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
+                OutlinedTextField(typed, { typed = it }, Modifier.byRemote().fillMaxWidth().padding(16.dp, 4.dp), placeholder = { Text("Find a group") }, singleLine = true, shape = CircleShape)
                 LazyColumn(Modifier.weight(1f)) { items(AppModel.allGroups.filter { it.name.contains(typed, true) }, { it.id }) { g ->
                     val on = AppModel.isLocked(g)
                     Row(Modifier.fillMaxWidth().clickable { AppModel.toggleLock(g) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,23 +193,25 @@ object Links {
 
 private val parts = listOf(
     Triple(Icons.Rounded.Movie, "Every movie and series", "Without Pro: ${FreeTitles.MOVIES} movies and ${FreeTitles.EPISODES} episodes. Live channels are always free."),
-    Triple(Icons.Rounded.Layers, "As many sources as you like", "Home, cabin, family: switch between them in a tap."),
+    Triple(Icons.Rounded.Layers, "As many sources as you like", "Home, cabin, family: switch between them any time."),
     Triple(Icons.Rounded.CalendarMonth, "The whole TV guide", "All channels side by side, for the next two days."),
     Triple(Icons.Rounded.PictureInPictureAlt, "Small window", "Keep watching while you use other apps."),
     Triple(Icons.Rounded.Lock, "Locked groups", "Hide what isn't for everyone behind a code."))
 
 @Composable fun ProOffer(reason: String?) {
     val a = LocalActivity.current
+    // A TV stick without a store that sells it: Pro comes from signing in there.
+    val shop = !com.sofalark.app.tv.onTV || Pro.price != null
     LaunchedEffect(Unit) { Pro.message = null; Pro.load() }
     // Nobody is sent here with Pro on. It can come on meanwhile, also from the list of devices that takes this page's place.
     LaunchedEffect(Pro.owned) { if (Pro.owned) Go.close(Spot.Offer(reason)) }
-    Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } } }) { p ->
+    Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { if (shop) LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } else if (Pro.signIn == null) LarkButton("Sign in to use Pro") { Go.to(Spot.SignIn) } } }) { p ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
+            if (!com.sofalark.app.tv.onTV) Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
             Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone.", color = Quiet, fontSize = 16.sp)
+            Text(if (shop) "Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone." else "Have Pro on a phone, or does somebody share it with you? Sign in here with the same email. This device takes one of the 5 places.", color = Quiet, fontSize = 16.sp)
             reason?.let { Text(it, color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-            for ((i, t, s) in parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
+            for ((i, t, s) in if (com.sofalark.app.tv.onTV) parts.filter { it.second != "Small window" } else parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
                 Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
             }
@@ -214,10 +219,10 @@ private val parts = listOf(
             if (i?.invite != null) Invited(i.invite!!)
             else if (i?.standing == AccountState.Standing.NOPRO) Text("You're signed in as ${i.email}, and there is no Pro with this email yet. You can get it here, or ask someone who has it to add your email.", color = Lark, fontSize = 15.sp)
             Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp) }
-            TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
-            if (Pro.signIn == null) Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (shop) TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
+            if (shop && Pro.signIn == null) Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton({ Go.to(Spot.SignIn) }, enabled = !Pro.busy) { Text("Sign in to use Pro", fontSize = 16.sp) }
-                Small("When someone shares it with you, or you bought it on another phone.", align = androidx.compose.ui.text.style.TextAlign.Center)
+                Small("When someone shares it with you, or you bought it on another device.", align = androidx.compose.ui.text.style.TextAlign.Center)
             }
             TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
         }
@@ -231,12 +236,12 @@ private val parts = listOf(
             "What Sofalark is" to "Sofalark plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions.",
             "Platforms and actors" to "Which platform a title was made for, and who is in it, comes from Wikidata (wikidata.org) and from your source. Sofalark isn't connected to these platforms and plays only what your source has.",
             "Free films" to "Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation (blender.org), shared under the Creative Commons Attribution licence."))
-            Section(t) { Text(s, Modifier.padding(16.dp), fontSize = 15.sp, lineHeight = 21.sp) }
+            Section(t) { Text(s, Modifier.readable().padding(16.dp), fontSize = 15.sp, lineHeight = 21.sp) }
         Section("Open source") { Line("Licences", arrow = true) { Go.to(Spot.Licences) } }
     }
 }
 
 @Composable fun LicencesView() = Page("Licences", Go::back) { p ->
     val text = remember { app.assets.open("licences.txt").bufferedReader().use { it.readText() } }.split("\n\n")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = p) { items(text) { Small(it, modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = p) { items(text) { Small(it, modifier = Modifier.readable().padding(horizontal = 20.dp, vertical = 5.dp)) } }
 }

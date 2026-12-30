@@ -36,14 +36,16 @@ val Lark = Color(0xFFFFC21F)    // what can be tapped or is on now
 val Beak = Color(0xFFFF6A42)    // live, warnings
 val Quiet = Color(0xFFA6C8BE)   // second-line text
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun SofalarkTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(primary = Lark, onPrimary = Night, secondary = Velvet, onSecondary = Color.White, secondaryContainer = Velvet, onSecondaryContainer = Color.White,
         background = Night, onBackground = Color.White, surface = Night, onSurface = Color.White, surfaceVariant = Panel, onSurfaceVariant = Quiet, surfaceContainer = Panel,
         surfaceContainerLow = Panel, surfaceContainerHigh = Panel, surfaceContainerHighest = Panel, surfaceTint = Color.Transparent, error = Beak, onError = Night, outline = Quiet, outlineVariant = Color(0xFF1D4A42), tertiary = Lark),
-    content = { Surface(color = Night, contentColor = Color.White, content = content) })
+    // Dialogs and menus have windows of their own, where the TV's ring doesn't reach: there the thing itself is tinted.
+    content = { Surface(color = Night, contentColor = Color.White) { if (com.sofalark.app.tv.onTV) CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(Color.White, androidx.compose.material.ripple.RippleAlpha(.16f, .18f, .08f, .24f)), content = content) else content() } })
 
 @Composable fun LarkButton(text: String, icon: ImageVector? = null, strong: Boolean = true, enabled: Boolean = true, busy: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled && !busy, shape = CircleShape,
+    Button({ if (!busy) onClick() }, modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled && (!busy || com.sofalark.app.tv.onTV), // a disabled button loses the remote shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = if (strong) Lark else Velvet, contentColor = if (strong) Night else Color.White)) {
         if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Lark, strokeWidth = 2.5.dp)
         else {
@@ -90,8 +92,20 @@ val Quiet = Color(0xFFA6C8BE)   // second-line text
 }
 
 /** A page over the tabs, with a way back. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Page(title: String, close: () -> Unit, cross: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) =
+    if (com.sofalark.app.tv.onTV) TvPage(title, actions, bottom, content) else PhonePage(title, close, cross, actions, bottom, content)
+
+/** The remote has a Back key, so there is none here; nobody reads lines as wide as a TV. */
+@Composable private fun TvPage(title: String, actions: @Composable RowScope.() -> Unit, bottom: @Composable () -> Unit, content: @Composable (PaddingValues) -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(top = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); actions() }
+        Box(Modifier.weight(1f)) { content(PaddingValues(bottom = 28.dp)) }
+        bottom()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun PhonePage(title: String, close: () -> Unit, cross: Boolean, actions: @Composable RowScope.() -> Unit, bottom: @Composable () -> Unit, content: @Composable (PaddingValues) -> Unit) =
     Scaffold(containerColor = Night, contentWindowInsets = WindowInsets.safeDrawing, bottomBar = bottom, topBar = {
         TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 19.sp) },
             navigationIcon = { IconButton(close) { Icon(if (cross) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (cross) "Close" else "Back") } },
