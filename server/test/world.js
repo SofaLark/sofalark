@@ -35,7 +35,7 @@ export function fakeApple({ leafOid = "1.2.840.113635.100.6.11.1", middleOid = "
 }
 
 /** The real server code; only the mailbox, the clock and the root certificate are replaced. */
-export async function startServer(apple, { port, mails = "95", review, testers, google = true } = {}) {
+export async function startServer(apple, { port, mails = "95", review, testers, google = true, amazon = true } = {}) {
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const entry = `import { createApp } from "${here}src/app.js";
     import { verify } from "node:crypto";
@@ -44,6 +44,14 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
     const says = (o, status = 200) => new Response(JSON.stringify(o), { status });
     const ask = async (u, o = {}) => {
       if (down) return says({}, 503);
+      if (u.startsWith("https://appstore-sdk.amazon.com/version/1.0/verifyReceiptId/developer/")) { // a pretend Amazon
+        const x = u.split("/"), k = decodeURIComponent(x[7]), who = decodeURIComponent(x[9]), r = decodeURIComponent(x[11]); if (x.length !== 12) return says({}, 404);
+        if (k !== "shared+key/1=") return says({}, 496);
+        if (r.startsWith("unknown")) return says({}, 400);
+        if (who.startsWith("stranger")) return says({}, 497);
+        if (r.startsWith("over")) return says({}, 410);
+        return says({ productId: r.startsWith("other") ? "coins" : "sofalark_pro", productType: "ENTITLED", receiptId: r, cancelDate: r.startsWith("gone") || back.includes(r) ? 1 : null, testTransaction: r.startsWith("test") });
+      }
       if (u === "https://oauth2.googleapis.com/token") {
         const [h, b, g] = new URLSearchParams(o.body).get("assertion").split("."), c = JSON.parse(Buffer.from(b, "base64url"));
         const fine = verify("sha256", Buffer.from(h + "." + b), ${JSON.stringify(pair.publicKey)}, Buffer.from(g, "base64url")) && c.iss === "reader@x.iam.gserviceaccount.com" && c.aud === u && c.scope.endsWith("/androidpublisher") && c.exp - c.iat === 3600;
@@ -69,7 +77,7 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
   const out = await build({ stdin: { contents: entry, resolveDir: here }, bundle: true, format: "esm", write: false, external: ["node:*"], logLevel: "error" });
   const mf = new Miniflare({ ...(port ? { port, host: "127.0.0.1" } : {}), workers: [{ config: { name: "accounts", compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat"],
     manifest: { mainModule: "index.js", modulesRoot: here, modules: { "index.js": { type: "esm", contents: out.outputFiles[0].text } } },
-    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(google ? { GOOGLE_KEY: { type: "json", value: JSON.stringify({ client_email: "reader@x.iam.gserviceaccount.com", private_key: pair.privateKey }) } } : {}), ...(testers ? { TEST_CODE: { type: "json", value: testers.code }, TEST_UNTIL: { type: "json", value: testers.until } } : {}), ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
+    env: { DB: { type: "d1", id: "sofalark" }, CODE_KEY: { type: "json", value: "k".repeat(40) }, MAILS_A_DAY: { type: "json", value: mails }, ...(amazon ? { AMAZON_KEY: { type: "json", value: "shared+key/1=" } } : {}), ...(google ? { GOOGLE_KEY: { type: "json", value: JSON.stringify({ client_email: "reader@x.iam.gserviceaccount.com", private_key: pair.privateKey }) } } : {}), ...(testers ? { TEST_CODE: { type: "json", value: testers.code }, TEST_UNTIL: { type: "json", value: testers.until } } : {}), ...(review ? { REVIEW_CODE: { type: "json", value: review } } : {}) } } }] });
   const url = await mf.ready, db = await mf.getD1Database("DB");
   for (const m of readdirSync(here + "migrations").sort()) {
     const sql = readFileSync(`${here}migrations/${m}`, "utf8").replace(/--.*$/gm, "");

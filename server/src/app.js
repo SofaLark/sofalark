@@ -1,5 +1,6 @@
 import { APPLE_ROOT, purchase, verify } from "./apple.js";
 import * as google from "./google.js";
+import * as amazon from "./amazon.js";
 
 /**
  * Sofalark's sign-in: who has Pro, and on which five devices. Runs on Cloudflare Workers with a D1 database.
@@ -12,6 +13,8 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
 /** At Google Play. */
 const PLAY = { app: "com.sofalark.app", product: "pro" };
+/** In Amazon's Appstore, for Fire TV. */
+const AMAZON = { product: "sofalark_pro" };
 
 /**
  * The people who check apps for Google and Apple can't read our emails or buy anything. This address signs in with a code that never
@@ -218,23 +221,30 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
   }
   const receipt = async (jws, now) => { try { return await purchase(jws, { root, now, ...APP }); } catch (e) { console.warn("receipt refused:", e.message); throw new Stop(400, "receipt"); } };
 
-  /** What a phone shows for a purchase: the App Store's signed text (receipt), or Google Play's token, which only Google can explain. */
+  /** What a phone shows for a purchase: the App Store's signed text (receipt), or Google Play's token or Amazon's receipt, which only they can explain. */
   async function proof(env, body, now) {
-    if (body.google === undefined) return { store: "apple", ...await receipt(body.receipt, now) };
+    if (body.google === undefined && body.amazon === undefined) return { store: "apple", ...await receipt(body.receipt, now) };
     try {
+      if (body.amazon !== undefined) {
+        if (!env.AMAZON_KEY) throw new google.NoAnswer("AMAZON_KEY is missing");
+        return { store: "amazon", ...await amazon.purchase(body.amazon, { key: env.AMAZON_KEY, ask, ...AMAZON }) };
+      }
       const key = google.account(env);
       if (!key) throw new google.NoAnswer("GOOGLE_KEY is missing");
       return { store: "google", ...await google.purchase(body.google, { key, ask, now, ...PLAY }) };
     } catch (e) {
-      if (e instanceof google.NoAnswer) { console.error("Google Play:", e.message); throw new Stop(503, "store"); }
-      console.warn("Google purchase refused:", e.message); throw new Stop(400, "receipt");
+      if (e instanceof google.NoAnswer) { console.error("The store:", e.message); throw new Stop(503, "store"); }
+      console.warn("Purchase refused:", e.message); throw new Stop(400, "receipt");
     }
   }
 
   /** Ties a purchase to an account. A purchase belongs to one account at a time. */
   async function attach(env, s, body, now) {
     const p = await proof(env, body, now), move = body.move === true;
-    if (p.revoked) throw new Stop(409, "refunded");
+    if (p.revoked) { // asked at the store just now, and perhaps the first we hear of it: over everywhere. (Apple's text can be an old one.)
+      if (p.store !== "apple") await env.DB.prepare("INSERT INTO purchases (store, id, account, revoked, added) VALUES (?1, ?2, NULL, 1, ?3) ON CONFLICT (store, id) DO UPDATE SET revoked = 1").bind(p.store, p.id, now).run();
+      throw new Stop(409, "refunded");
+    }
     await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES (?5, ?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING").bind(p.id, s.account, p.test ? 1 : 0, now, p.store).run();
     const row = await env.DB.prepare("SELECT p.account, p.revoked, a.email FROM purchases p LEFT JOIN accounts a ON a.id = p.account WHERE p.store = ?2 AND p.id = ?1").bind(p.id, p.store).first();
     if (row.revoked) throw new Stop(409, "refunded");

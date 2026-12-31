@@ -494,3 +494,39 @@ test("Google doesn't answer, or isn't set up: nobody loses anything and it is to
   const v = await startServer(apple, { google: false }), s = await v.signin("a@example.com", v.phone(), 2);
   assert.equal((await v.post("/v1/purchase", { google: play() }, s.token)).error, "store"); await v.night(); await v.stop();
 });
+
+const amazon = (kind = "good") => `buyer${++buys}=|${kind}.${String(++buys).padStart(24, "a")}+/=:1:11`;
+/** Bought on a Fire TV and signed in there. */
+async function onFire(shown = amazon(), email = someone()) {
+  const d = { ...w.phone("Fire TV"), platform: "android" }, s = await w.signin(email, d, 2), r = await w.post("/v1/purchase", { amazon: shown }, s.token);
+  return { ...r, linkedTo: r.email, email, d, bought: shown, token: s.token, me: () => w.raw("/v1/me", { token: s.token }) };
+}
+
+test("bought at Amazon on a Fire TV: on the buyer's phone too, and shared", async () => {
+  const b = await onFire(); assert.equal(b.state, "active", JSON.stringify(b)); assert.equal(b.admin, true);
+  const i = await w.signin(b.email, w.phone("iPhone"), 2); assert.equal(i.state, "active");
+  const e = someone(); assert.equal((await w.post("/v1/members/add", { email: e }, b.token)).status, 200); assert.equal((await w.signin(e, w.phone(), 2)).state, "active");
+  const kept = await w.db.prepare("SELECT id FROM purchases WHERE store = 'amazon'").all(); assert.ok(kept.results.length && kept.results.every((r) => /^[0-9a-f]{64}$/.test(r.id)));
+  const c = await onFire(b.bought); assert.equal(c.error, "linked");
+});
+
+test("only a paid Sofalark Pro counts at Amazon", async () => {
+  for (const [t, why] of [[amazon("unknown"), "receipt"], [amazon("other"), "receipt"], [amazon("gone"), "refunded"], [amazon("over"), "refunded"], ["stranger" + amazon(), "receipt"], ["norecept", "receipt"], ["a|b", "receipt"], [amazon() + "?x=1", "receipt"], [7, "receipt"], [null, "receipt"]]) {
+    const s = await w.signin(someone(), w.phone(), 2), r = await w.post("/v1/purchase", { amazon: t }, s.token);
+    assert.equal(r.error, why, String(t)); assert.equal((await w.raw("/v1/me", { token: s.token })).state, "nopro");
+  }
+  assert.equal((await onFire(amazon("test"))).state, "active", "Amazon's own testers can try it");
+});
+
+test("money back at Amazon: over everywhere as soon as the Fire TV says so", async () => {
+  const b = await onFire(), i = await w.signin(b.email, w.phone("iPhone"), 2); assert.equal(i.state, "active");
+  await w.raw(`/test/void?token=${encodeURIComponent(b.bought.split("|")[1])}`);
+  assert.equal((await w.post("/v1/purchase", { amazon: b.bought }, b.token)).error, "refunded");
+  assert.equal((await w.raw("/v1/me", { token: i.token })).state, "nopro"); assert.equal((await b.me()).state, "nopro");
+});
+
+test("Amazon doesn't answer, or isn't set up: told apart from a bad purchase", async () => {
+  await w.raw("/test/google?up=0"); assert.equal((await onFire()).error, "store"); await w.raw("/test/google?up=1");
+  const v = await startServer(apple, { amazon: false }), s = await v.signin("a@example.com", v.phone(), 2);
+  assert.equal((await v.post("/v1/purchase", { amazon: amazon() }, s.token)).error, "store"); await v.stop();
+});

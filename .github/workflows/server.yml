@@ -28,6 +28,7 @@ jobs:
           REVIEW_CODE: ${{ secrets.REVIEW_CODE }} # optional: the login for Google's and Apple's reviewers
           TEST_CODE: ${{ secrets.TEST_CODE }} # optional: the login for people who test the app
           GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }} # optional: the service account that reads purchases at Google Play
+          AMAZON_KEY: ${{ secrets.AMAZON_KEY }} # optional: the shared key of the Amazon developer account, to check purchases made on Fire TV
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -euo pipefail
@@ -50,6 +51,11 @@ jobs:
             jq '. + {GOOGLE_KEY: env.GOOGLE_KEY}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With purchases from Google Play"
             # Google answers "not found" or "invalid" for a purchase that doesn't exist, and "forbidden" when the account has no access.
             node --input-type=module -e 'import { account, purchase } from "./src/google.js"; try { await purchase("a".repeat(40), { key: account(process.env), ask: fetch, now: Date.now(), app: "com.sofalark.app", product: "pro" }); } catch (e) { console.log(e.constructor.name === "NoAnswer" ? "::warning::Google Play says no: " + e.message + ". Check the invitation in the Play Console; it can take a day." : "Google Play answers"); }'
+          fi
+          if [ -n "$AMAZON_KEY" ]; then
+            jq '. + {AMAZON_KEY: (env.AMAZON_KEY | gsub("\\s"; ""))}' "$F" > "$F.2" && mv "$F.2" "$F"; echo "With purchases from Amazon"
+            # Amazon says 496 when the key is wrong, and something else about a purchase that doesn't exist.
+            node -e 'const k = encodeURIComponent(process.env.AMAZON_KEY.replace(/\s/g, "")); fetch(`https://appstore-sdk.amazon.com/version/1.0/verifyReceiptId/developer/${k}/user/nobody/receiptId/nothing`).then((r) => console.log(r.status === 496 ? "::warning::Amazon says that AMAZON_KEY is wrong" : `Amazon answers (${r.status})`), () => console.log("::warning::Amazon does not answer"))'
           fi
           npx wrangler deploy --secrets-file "$F" | tee "$RUNNER_TEMP/out.txt"; rm -f "$F"
           URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out.txt" | head -1)"
