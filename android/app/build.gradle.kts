@@ -37,8 +37,12 @@ android {
             buildConfigField("boolean", "TRIAL", "true")
             matchingFallbacks += "release"
         }
+        // The same app for Amazon's Appstore, for Fire TV: with Amazon's shop instead of Google's, and at home on a TV.
+        create("amazon") { initWith(getByName("release")); matchingFallbacks += "release" }
         debug { applicationIdSuffix = ".test"; buildConfigField("boolean", "TRIAL", "true") }
     }
+    // Google's shop is in every app but Amazon's (src/amazon).
+    for (t in listOf("release", "trial", "debug")) sourceSets.getByName(t).java.srcDir("src/play/kotlin")
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { resources.excludes += listOf("META-INF/*.version", "META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") }
@@ -61,5 +65,6 @@ dependencies {
     implementation("androidx.media3:media3-session:1.6.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
-    implementation("com.android.billingclient:billing:8.0.0")
+    for (t in listOf("release", "trial", "debug")) add("${t}Implementation", "com.android.billingclient:billing:8.0.0")
+    add("amazonImplementation", "com.amazon.device:amazon-appstore-sdk:3.0.9")
 }

@@ -6,9 +6,6 @@ import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.android.billingclient.api.*
-import com.android.billingclient.api.BillingClient.BillingResponseCode
-import com.android.billingclient.api.BillingClient.ProductType
 import com.sofalark.core.Account
 import com.sofalark.core.AccountError
 import com.sofalark.core.AccountState
@@ -22,17 +19,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Sofalark Pro: bought once at Google Play, no subscription, and on every phone with the buyer's Google account. Or bought on another
+ * Sofalark Pro: bought once at the [Shop], no subscription, and on every device with the buyer's account there. Or bought on another
  * phone, an iPhone say, and used here with a sign-in ([Account]): then this phone has one of the buyer's five places.
- * A purchase made here can be shared the same way: the server asks Google Play about it.
+ * A purchase made here can be shared the same way: the server asks the shop about it.
  */
 object Pro {
-    private const val ID = "pro"
-    /** Bought with this phone's Google account. In the test app: the switch in Settings. */
+    /** Bought with this device's account at the shop. In the test app: the switch in Settings. */
     var bought by mutableStateOf(prefs.getBoolean("pro", false)); private set
     /** Pro is on, one way or the other. */
     val owned get() = if (signIn == null) bought else allowed
-    /** Google Play's name for the purchase on this phone. Only the server can do something with it, by asking Google. */
+    /** The shop's name for the purchase on this device. Only the server can do something with it, by asking the shop. */
     private var token: String? = null
     /** Only a real purchase can be shared, so not in the test app. */
     private val pretend = BuildConfig.TRIAL && BuildConfig.SIGN_IN.startsWith("http://127.0.0.1")
@@ -42,14 +38,12 @@ object Pro {
     var price by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
-    private var product: ProductDetails? = null
     private var looked = 0L
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val scope = MainScope()
 
     // MARK: sign-in
 
-    private val account by lazy { Account(BuildConfig.SIGN_IN, deviceID(), deviceName(), Vault, SignInWire) }
+    private val account by lazy { Account(BuildConfig.SIGN_IN, deviceID(), deviceName(), Vault, SignInWire, theShop.id) }
     /** How the sign-in stands. null: not signed in. */
     var signIn by mutableStateOf(account.state); private set
     private var allowed by mutableStateOf(account.allows(bought))
@@ -95,30 +89,11 @@ object Pro {
     }
     private fun deviceName() = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.trim()?.ifEmpty { null } ?: Build.MODEL ?: "Android phone"
 
-    // MARK: Google Play
+    // MARK: the shop
 
-    private val client: BillingClient by lazy {
-        BillingClient.newBuilder(app).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection()
-            .setListener { r, list -> main.post {
-                busy = false
-                when (r.responseCode) {
-                    BillingResponseCode.OK -> take(list ?: emptyList(), false)
-                    BillingResponseCode.USER_CANCELED -> {}
-                    BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
-                    else -> message = "Google Play couldn't finish the purchase. Try again in a moment."
-                }
-            } }.build()
-    }
-
-    /** With Google Play ready: does [work]; else says so when somebody is waiting for it. */
-    private fun ready(loud: Boolean, work: () -> Unit) {
-        if (client.isReady) return work()
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(r: BillingResult) { main.post { if (r.responseCode == BillingResponseCode.OK) work() else if (loud) noShop() } }
-            override fun onBillingServiceDisconnected() {}
-        })
-    }
-    private fun noShop() { busy = false; message = "Google Play didn't answer. Check your connection and that you're signed in to the Play Store." }
+    val shop: Shop get() = theShop
+    init { if (!BuildConfig.TRIAL) theShop.news = { take(it, false) } }
+    private fun noShop() { busy = false; message = shop.silent }
 
     /** A phone keeps an app for days: looks again when Sofalark is opened, at most once an hour. */
     fun lookAgain() { val n = System.currentTimeMillis(); if (n - looked > 3600_000) { looked = n; refresh(); lookAtSignIn() } }
@@ -126,51 +101,37 @@ object Pro {
     fun refresh(loud: Boolean = false) {
         if (BuildConfig.TRIAL) { if (loud) message = "This is the test app. Pro is switched on and off in Settings."; return }
         if (loud) busy = true
-        ready(loud) {
-            client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.INAPP).build()) { r, list -> main.post {
-                busy = false
-                if (r.responseCode == BillingResponseCode.OK) { take(list, true); if (loud && !bought && message == null) message = "This Google account hasn't bought Sofalark Pro." } else if (loud) noShop()
-            } }
+        shop.look { b ->
+            if (loud) busy = false
+            if (b != null) { take(b, true); if (loud && !bought && message == null) message = "${shop.account} hasn't bought Sofalark Pro." } else if (loud) noShop()
         }
     }
     /** [all]: this is everything the account has, so nothing in it means that Pro was refunded. */
-    private fun take(list: List<Purchase>, all: Boolean) {
-        val mine = list.filter { ID in it.products }
-        val done = mine.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        if (done != null) {
-            token = done.purchaseToken
+    private fun take(b: Shop.Bought, all: Boolean) {
+        if (b.pro) {
+            token = b.proof
             set(true)
-            if (signIn?.bought == false) lookAtSignIn() // signed in before it was bought, or before the server knew Google Play
-            // Google gives the money back after three days when an app doesn't say it got the purchase.
-            if (!done.isAcknowledged) client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(done.purchaseToken).build()) {}
+            if (signIn?.bought == false) lookAtSignIn() // signed in before it was bought, or before the server knew the shop
         } else {
-            if (mine.any { it.purchaseState == Purchase.PurchaseState.PENDING }) message = "Your payment is on its way. Pro turns on by itself once it's there."
-            if (all) { token = null; set(false) }
+            if (b.pending) message = "Your payment is on its way. Pro turns on by itself once it's there."
+            if (all) {
+                token = null; set(false)
+                // The money went back: the server hears it from here, if it hasn't yet.
+                b.proof?.let { p -> if (signIn?.bought == true) scope.launch { withContext(Dispatchers.IO) { account.gaveBack(p) }; show() } }
+            }
         }
     }
     private fun set(v: Boolean) { bought = v; prefs.edit().putBoolean("pro", v).apply(); show() }
 
-    fun load(then: (() -> Unit)? = null) {
-        if (BuildConfig.TRIAL) return
-        if (product != null) { then?.invoke(); return }
-        ready(then != null) {
-            val q = QueryProductDetailsParams.newBuilder().setProductList(listOf(QueryProductDetailsParams.Product.newBuilder().setProductId(ID).setProductType(ProductType.INAPP).build())).build()
-            client.queryProductDetailsAsync(q) { r, found -> main.post {
-                product = found.productDetailsList.firstOrNull().takeIf { r.responseCode == BillingResponseCode.OK }
-                price = product?.oneTimePurchaseOfferDetails?.formattedPrice
-                if (product != null) then?.invoke() else if (then != null) noShop()
-            } }
-        }
-    }
+    fun load() { if (!BuildConfig.TRIAL && price == null) shop.price { price = it } }
     fun buy(a: Activity) {
         if (busy) return
         message = null
         if (BuildConfig.TRIAL) { message = "This is the test app, so nothing can be bought here. Switch Pro on in Settings to try it."; return }
         busy = true
-        load {
-            val p = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product!!).build()
-            val r = client.launchBillingFlow(a, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(p)).build())
-            if (r.responseCode != BillingResponseCode.OK) { busy = false; if (r.responseCode == BillingResponseCode.ITEM_ALREADY_OWNED) refresh() else noShop() }
+        shop.buy(a) { e ->
+            busy = false
+            if (e.bought != null) take(e.bought, false) else if (e.owned) refresh() else if (e.failed) message = "${shop.name} couldn't finish the purchase. Check your connection and try again in a moment."
         }
     }
     /** Only in the app called "Sofalark Test". */

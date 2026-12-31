@@ -45,7 +45,7 @@ data class AccountState(
     }
 }
 
-class AccountError(val code: String, val email: String? = null) : Exception(code) {
+class AccountError(val code: String, val email: String? = null, private val shop: String = "Google Play") : Exception(code) {
     val words: String get() = when (code) {
         "offline" -> "Sofalark's sign-in can't be reached. Check your connection and try again."
         "email" -> "That doesn't look like an email address."
@@ -60,8 +60,8 @@ class AccountError(val code: String, val email: String? = null) : Exception(code
         "members" -> "You already share Pro with the most people possible. Remove someone first."
         "nopro", "member" -> "Only the person who has Sofalark Pro can do that."
         "gone" -> "That is already off the list."
-        "store" -> "Google Play can't confirm your purchase right now. Pro stays on here. Try sharing it again later."
-        "receipt" -> "Google Play doesn't confirm this purchase, so it can't be shared. Write to us if that's wrong."
+        "store" -> "$shop can't confirm your purchase right now. Pro stays on here. Try sharing it again later."
+        "receipt" -> "$shop doesn't confirm this purchase, so it can't be shared. Write to us if that's wrong."
         "refunded" -> "This purchase was refunded, so it can't be shared."
         else -> "Something went wrong on our side. Try again in a while."
     }
@@ -77,7 +77,7 @@ fun interface Wire { fun ask(method: String, address: String, token: String?, bo
  * Sofalark's optional sign-in: one purchase, five places, on any phone of the buyer and of the people they add by email. The server is in the repository's `server/`.
  * Without a sign-in nothing here talks to it. Everything waits for the network and one call waits for the other: never on the main thread.
  */
-class Account(private val base: String, private val device: String, private val name: String, private val vault: AccountVault, private val wire: Wire) {
+class Account(private val base: String, private val device: String, private val name: String, private val vault: AccountVault, private val wire: Wire, private val shop: String = "google") {
     private class Kept(val at: Long, val state: AccountState)
     @Volatile private var kept: Kept? = null
 
@@ -110,6 +110,9 @@ class Account(private val base: String, private val device: String, private val 
         if (signedIn) try { ask("GET", "me"); if (purchase != null && state?.bought == false) attach(purchase) } catch (e: AccountError) { }
     }
 
+    /** The shop gave the money back: the server asks it about [purchase], and then Pro is over on the other devices too. */
+    @Synchronized fun gaveBack(purchase: String) { if (signedIn) try { ask("POST", "purchase", mapOf(shop to purchase)) } catch (e: AccountError) { if (e.code == "refunded") try { ask("GET", "me") } catch (e: AccountError) { } } }
+
     @Synchronized fun sendCode(email: String) { call("POST", "code", mapOf("email" to email, "v" to 2), signed = false) }
     @Synchronized fun signIn(email: String, code: String, purchase: String? = null) {
         val m = call("POST", "signin", mapOf("email" to email, "code" to code, "device" to device, "name" to name, "platform" to "android", "v" to 2), signed = false)
@@ -120,7 +123,7 @@ class Account(private val base: String, private val device: String, private val 
         if (purchase != null) attach(purchase) // signed in either way: what is wrong with the purchase is told apart
     }
     private fun attach(purchase: String, move: Boolean = false) {
-        try { ask("POST", "purchase", mapOf("google" to purchase, "move" to move)); elsewhere = null; unshared = null }
+        try { ask("POST", "purchase", mapOf(shop to purchase, "move" to move)); elsewhere = null; unshared = null }
         catch (e: AccountError) { if (e.code == "linked") elsewhere = e.email ?: "another email" else unshared = e.words }
     }
     /** Use the purchase with this email from now on, and no longer with the other one. */
@@ -158,7 +161,7 @@ class Account(private val base: String, private val device: String, private val 
         if (status in 200..299) return m
         val e = m["error"] as? String ?: throw AccountError("offline")
         if (e == "signedout" && signed) forget()
-        throw AccountError(e, m["email"] as? String)
+        throw AccountError(e, m["email"] as? String, if (shop == "amazon") "Amazon" else "Google Play")
     }
 
     companion object { const val PATIENCE = 30L * 86_400_000 }

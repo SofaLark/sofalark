@@ -102,7 +102,7 @@ class AccountTest {
     @Test fun strangeAnswersDontSignOut() {
         val m = mail(); get("buyer?email=$m"); val v = Memory(); signIn(phone(v), m)
         for ((text, status) in listOf("<html>Sign in to this Wi-Fi</html>" to 200, "<html>Unauthorized</html>" to 401, "" to 502, "{\"error\":\"server\"}" to 500, "[]" to 200, "{}" to 200, "{\"ok\":true}" to 200)) {
-            val a = Account("http://x", "d", "n", v) { _, _, _, _ -> text to status }
+            val a = Account("http://x", "d", "n", v, { _, _, _, _ -> text to status })
             a.refresh(); assertTrue(text, a.signedIn && a.allows())
         }
     }

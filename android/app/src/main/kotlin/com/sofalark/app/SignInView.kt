@@ -148,7 +148,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
         Section(note = "Sign in with your email first. Then add the emails of the people you share Pro with, or sign in with your own on another phone, Android or iPhone. All phones together share your 5 devices.") {
             Line("Share with family", Icons.Rounded.PersonAdd) { Go.to(Spot.SignIn) }
         }
-        Section(note = "On another phone with this Google account, Pro turns on by itself. Nothing to type there.") { Line("Bought at Google Play", Icons.Rounded.Favorite) }
+        Section(note = "On another device with ${if (Pro.shop.id == "amazon") "this Amazon" else "this Google"} account, Pro turns on by itself. Nothing to type there.") { Line("Bought at ${Pro.shop.name}", Icons.Rounded.Favorite) }
     }
 }
 
