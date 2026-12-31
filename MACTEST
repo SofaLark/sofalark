@@ -1,4 +1,7 @@
-1798637991
-SofalarkTests/AppTests/testActors
-SofalarkTests/AppTests/testEmptyChannelsFill
-SofalarkUITests/ScreenTests/testActorSearch
+1798753746
+SofalarkTests/AppTests/testPlayerComesAfterASheet
+SofalarkTests/AppTests/testLiveThroughThePhone
+SofalarkTests/AppTests/testFilmsPlayAndResume
+SofalarkTests/AppTests/testOtherServer
+SofalarkUITests/ScreenTests/testGuide
+SofalarkUITests/ScreenTests/testCast
