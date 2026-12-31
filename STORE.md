@@ -116,7 +116,7 @@ To do, by the end of February 2027: in `testflight.yml` and `test.yml` change `r
 
 ## Version 1.4.3 (branch `sign-in-live`)
 
-On the App Store since 2026-12-30: 1.4.1 (build 14). 1.4.2 never went out, so this version brings its changes too. When it is out, the website's What's New page, home page and IPTV guide get the actor search.
+On the App Store since 2026-12-31 (build 17); the website has it. Before that, since 2026-12-30: 1.4.1 (build 14). 1.4.2 never went out, so this version brings its changes too.
 
 What's New: "Search by actor: type a name to see the movies and series in your source that they are in."
 
