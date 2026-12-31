@@ -280,4 +280,14 @@ class CoreTest {
         val at = System.nanoTime(); val r = p.find("person39999", d); val mid = System.nanoTime(); val some = p.find("maria", d)
         println("people: one of 40,000 names ${(mid - at) / 1_000_000} ms, all of them ${(System.nanoTime() - mid) / 1_000_000} ms"); assertEquals(2, r.single().entries.size); assertEquals(20, some.size)
     }
+
+    /** Plays a film that comes in at [speed] times what it needs: how long until it runs, and with how much in hand. */
+    private fun start(speed: Double, again: Boolean = false): Pair<Double, Double> { var t = 0.0; while (true) { val has = t * speed; if (HeadStart.go(t, has, 0.0, again)) return t to has; t += .05 } }
+    @Test fun `a fast film runs at once, a slow one loads ahead`() {
+        assertTrue(start(20.0).first < 1); assertTrue(start(3.0).first < 2); assertTrue(start(1.5).first < 5)
+        val (took, has) = start(1.1); assertTrue(has >= 19.9 && took < 19)
+        assertTrue(start(.6).let { it.first < 34 && it.second >= 19.9 }); assertEquals(45.0, start(.2).first, .1) // not for ever
+        assertTrue(start(1.1, again = true).second >= 39.9)
+        assertTrue(HeadStart.words(2_000_000, 5.0, 2.0).contains("3.2 of the 8.0 Mbit/s")); assertFalse(HeadStart.words(2_000_000, 5.0, 8.0).contains("Mbit"))
+    }
 }

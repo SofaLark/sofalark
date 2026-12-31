@@ -94,8 +94,9 @@ object Playback {
         override fun onBytesTransferred(s: DataSource, d: DataSpec, net: Boolean, n: Int) { arrived.addAndGet(n.toLong()) }
         override fun onTransferEnd(s: DataSource, d: DataSpec, net: Boolean) {}
     })
+    private val shortWay = ShortWay(http) { item?.live == false && !asHls }
     /** Bytes that came in, ever. */
-    private val arrived = java.util.concurrent.atomic.AtomicLong()
+    internal val arrived = java.util.concurrent.atomic.AtomicLong()
     /** A server that says no is not asked again at once: that is for [again], which waits a little longer each time. */
     private val patience = object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo) =
@@ -114,7 +115,7 @@ object Playback {
     }
     private val main = Handler(Looper.getMainLooper())
     private var address = 0
-    private var asHls = false
+    @Volatile private var asHls = false
     /** Not to look for an .mkv's index: some say they have one and don't, and some servers answer with the wrong bytes. */
     private var noIndex = false
     private var tries = 0
@@ -192,7 +193,7 @@ object Playback {
         extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         made = way
         madeBuffer = Buffer.chosen
-        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(http, Readers(extractors)).setLoadErrorHandlingPolicy(patience)).setLoadControl(madeBuffer.control(live))
+        val x = ExoPlayer.Builder(app, sound, DefaultMediaSourceFactory(shortWay, Readers(extractors)).setLoadErrorHandlingPolicy(patience)).setLoadControl(madeBuffer.control(live))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
         // Subtitles that a file only marks as "default" stay off until somebody chooses them; "forced" ones (signs, foreign lines) show.
@@ -225,7 +226,7 @@ object Playback {
             .setMediaMetadata(MediaMetadata.Builder().setTitle(p.title).setArtist(p.subtitle.ifEmpty { null }).setArtworkUri((p.episode?.art ?: p.entry.art)?.let(android.net.Uri::parse)).build())
         extractors.setMatroskaExtractorFlags(if (noIndex || tries >= 2) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
         if (asHls) m.setMimeType(MimeTypes.APPLICATION_M3U8)
-        waiting = true; slow(p)
+        waiting = true; slow(p); Ahead.reset(); if (tries > 0) shortWay.forget()
         if (startAt > 0) x.setMediaItem(m.build(), startAt) else x.setMediaItem(m.build())
         x.prepare(); x.play()
         patient(true)
@@ -249,6 +250,7 @@ object Playback {
         }
         override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (on && player?.playbackState == Player.STATE_BUFFERING) patient(true) }
         override fun onTracksChanged(t: Tracks) { tracks++; look(t); choose(t) }
+        override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_SEEK) Ahead.reset() }
         override fun onPlayerError(e: PlaybackException) = failed(e)
     }
 
@@ -432,7 +434,7 @@ object Playback {
     fun stop() {
         report()
         retry?.let(main::removeCallbacks); retry = null
-        session?.release(); session = null
+        session?.release(); session = null; Ahead.reset()
         player?.removeListener(listener); player?.release(); player = null
         stalled?.let(main::removeCallbacks); stalled = null
         if (item?.live == true && !corner) cameFrom = item?.entry?.id

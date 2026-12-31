@@ -8,6 +8,7 @@ SHOWS = ["Morning in the Harbour", "News at Noon", "The Garden Hour", "Two Kitch
 CHANNELS = ["Harbour One", "Sofa Sports", "News Coast", "Kids Corner", "Movie Nook", "Nature View"]
 FILMS = ["The Quiet Harbour (2021)", "Lamp and Shadow (2019)", "Northern Mile (2024)", "Paper Boats (2018)", "A Winter Garden (2023)", "Seven Kettles (2020)"]
 COUNTRIES = [f"{c} | {n}" for c in ("USA", "Canada", "UK", "France") for n in ("News", "Kids", "Movies")]
+PACE = [0.0]; WAYS = [0, 0]
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): print(time.strftime("%H:%M:%S"), self.command, re.sub(r"(username|password)=[^&]*", r"\1=x", self.path), self.headers.get("Range", ""), flush=True)
@@ -24,6 +25,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if u.path == "/xmltv.php": return self.guide()
             return self.say(200, self.api(q, me))
         p = u.path.split("/")
+        if p[1] == "pace": PACE[0] = float(p[2]); return self.say(200, "ok") # /pace/0.7: films come in at 0.7 times what they need. 0: as fast as it goes
+        if p[1] == "gone": WAYS[1] = WAYS[0]; return self.say(200, "ok") # /gone: the addresses given so far are no good any more
         if p[1] == "people": # PEOPLE_AT=http://127.0.0.1:8077/people/ when building the test app
             print("PEOPLE", p[2], flush=True); return self.say(200, PEOPLE[p[2]].encode(), "text/tab-separated-values") if p[2] in PEOPLE else self.say(404)
         if p[1] == "live":
@@ -41,6 +44,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p[1] == "edge" and p[2] != "live.ts": return self.stream(os.path.join(ROOT, "hls", os.path.basename(p[2])), False)
         if p[1] == "edge": return self.stream(os.path.join(ROOT, "live.ts"), True)
         f = {"movie": "subs.mkv" if p[-1].endswith("mkv") else "film.mp4", "series": "noindex.mkv" if p[-1].endswith("mkv") else "film.mp4"}.get(p[1], p[-1])
+        if p[1] in ("movie", "series"): print("LONG WAY", self.headers.get("Range"), flush=True); time.sleep(2); WAYS[0] += 1; return self.say(302, Location=f"{me}/file/{WAYS[0]}/{os.path.basename(f)}") # as real services do
+        if p[1] == "file":
+            print("FILE", p[2], self.headers.get("Range"), flush=True)
+            if int(p[2]) <= WAYS[1]: return self.say(403)
         self.stream(os.path.join(ROOT, os.path.basename(f)), False)
     def api(self, q, me):
         a = q.get("action"); cat = lambda *n: [{"category_id": str(i + 1), "category_name": x} for i, x in enumerate(n)]
@@ -82,6 +89,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 f.seek(a); left = b - a + 1; t = time.time(); sent = 0; rate = size / 600 * 1.0
                 while left > 0:
                     d = f.read(min(32768, left)); self.wfile.write(d); left -= len(d); sent += len(d)
+                    if not live and PACE[0] and p.endswith(("film.mp4", "subs.mkv")): time.sleep(len(d) / (size / 240 * PACE[0]))
                     if live and (ahead := sent / rate - (time.time() - t) - 10) > 0: time.sleep(ahead) # ten seconds at once, then as it comes
         except (BrokenPipeError, ConnectionResetError): pass
 http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[2]) if len(sys.argv) > 2 else 8077), H).serve_forever()

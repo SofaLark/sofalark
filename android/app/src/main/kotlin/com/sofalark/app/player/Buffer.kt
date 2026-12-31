@@ -17,15 +17,15 @@ import com.sofalark.app.prefs
 enum class Buffer(val word: String) {
     NORMAL("Normal"), LARGE("Large"), XLARGE("Extra large");
 
-    @OptIn(UnstableApi::class) fun control(live: Boolean): LoadControl = DefaultLoadControl.Builder().run {
-        when (this@Buffer) { // at least, at most, before it starts, after it ran dry (milliseconds)
-            NORMAL -> if (live) setBufferDurationsMs(15_000, 40_000, 1_200, 3_000) else setBufferDurationsMs(30_000, 60_000, 1_500, 4_000)
-            LARGE -> if (live) setBufferDurationsMs(30_000, 60_000, 4_000, 7_000) else setBufferDurationsMs(90_000, 120_000, 2_500, 7_000)
-            XLARGE -> if (live) setBufferDurationsMs(45_000, 90_000, 8_000, 12_000) else setBufferDurationsMs(180_000, 240_000, 5_000, 10_000)
+    @OptIn(UnstableApi::class) fun control(live: Boolean): LoadControl {
+        val (least, most, start, again) = when (this) { // at least, at most, before it starts, after it ran dry (milliseconds)
+            NORMAL -> if (live) listOf(15_000, 40_000, 1_200, 3_000) else listOf(30_000, 60_000, 1_500, 4_000)
+            LARGE -> if (live) listOf(30_000, 60_000, 4_000, 7_000) else listOf(90_000, 120_000, 2_500, 7_000)
+            XLARGE -> if (live) listOf(45_000, 90_000, 8_000, 12_000) else listOf(180_000, 240_000, 5_000, 10_000)
         }
         // Media3 stops at about 140 MB by itself. A phone with room to spare may keep more, one without never more than half of what it has.
-        if (this@Buffer != NORMAL) setTargetBufferBytes(if (this@Buffer == XLARGE) (Runtime.getRuntime().maxMemory() / 2).coerceIn(48L shl 20, 260L shl 20).toInt() else C.LENGTH_UNSET)
-        build()
+        val bytes = if (this == XLARGE) (Runtime.getRuntime().maxMemory() / 2).coerceIn(48L shl 20, 260L shl 20).toInt() else C.LENGTH_UNSET
+        return if (live) DefaultLoadControl.Builder().setBufferDurationsMs(least, most, start, again).setTargetBufferBytes(bytes).build() else FilmControl(least, most, start, again, bytes)
     }
 
     companion object {

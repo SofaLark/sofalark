@@ -40,6 +40,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.sofalark.app.*
 import com.sofalark.app.R
+import com.sofalark.app.player.Ahead
+import com.sofalark.app.player.AheadCard
 import com.sofalark.app.player.Playback
 import com.sofalark.app.player.Tracks
 import com.sofalark.core.Guide
@@ -104,7 +106,7 @@ import kotlinx.coroutines.delay
             KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) { if (live) { buttons = true; bar = true } else skip(far) }; true }
             KeyEvent.KEYCODE_DPAD_UP -> { if (down) { if (live && p.channels.size > 1) zap(-1) else { buttons = true; bar = true } }; true }
             KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) { if (live && p.channels.size > 1) zap(1) else { buttons = true; bar = true } }; true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { if (!down) { if (!live) toggle(); buttons = true; bar = true }; true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { if (!down && Ahead.words != null) Ahead.playNow() else if (!down) { if (!live) toggle(); buttons = true; bar = true }; true }
             else -> false
         }
     }) {
@@ -113,7 +115,7 @@ import kotlinx.coroutines.delay
         // Has the focus while there are no buttons. As small as a dot, so that no ring shows around the picture.
         Box(Modifier.fillMaxSize().focusRequester(screen).focusable())
         if (p.waiting && p.problem == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            CircularProgressIndicator(Modifier.size(56.dp), color = Lark, strokeWidth = 4.dp); p.note?.let { Text(it, color = Color.White.copy(alpha = .9f)) }
+            CircularProgressIndicator(Modifier.size(56.dp), color = Lark, strokeWidth = 4.dp); if (Ahead.words != null) AheadCard { Text("OK: play now", color = Lark, fontWeight = FontWeight.SemiBold) } else p.note?.let { Text(it, color = Color.White.copy(alpha = .9f)) }
         }
         hint?.let { Text(it, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .6f), CircleShape).padding(18.dp, 10.dp), fontWeight = FontWeight.SemiBold) }
         AnimatedVisibility((bar || buttons) && p.problem == null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {

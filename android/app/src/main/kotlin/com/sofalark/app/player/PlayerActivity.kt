@@ -133,10 +133,11 @@ private enum class Sheet { NONE, TRACKS, TV }
         Box(Modifier.fillMaxSize().pointerInput(item?.live) {
             detectTapGestures(onDoubleTap = { o -> if (item?.live == false) { if (o.x < size.width / 2) { hint = "10 seconds back"; jump(-10_000) } else { hint = "10 seconds ahead"; jump(10_000) } } }) { shown = !shown; touched++ }
         })
-        if (p.waiting && p.problem == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(if (shown) 86.dp else 52.dp), color = Lark, strokeWidth = 4.dp)
-        if (p.waiting && p.problem == null) p.note?.let { Text(it, Modifier.align(Alignment.Center).padding(top = 150.dp), color = Color.White.copy(alpha = .85f)) }
+        if (p.waiting && p.problem == null && Ahead.words == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(if (shown) 86.dp else 52.dp), color = Lark, strokeWidth = 4.dp)
+        if (p.waiting && p.problem == null && Ahead.words != null) AheadCard(Modifier.align(Alignment.Center)) { Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { TextButton(leave) { Text("Close", color = Color.White) }; TextButton({ Ahead.playNow() }) { Text("Play now", color = Lark, fontWeight = FontWeight.SemiBold) } } }
+        else if (p.waiting && p.problem == null) p.note?.let { Text(it, Modifier.align(Alignment.Center).padding(top = 150.dp), color = Color.White.copy(alpha = .85f)) }
         hint?.let { Text(it, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .6f), CircleShape).padding(18.dp, 10.dp), fontWeight = FontWeight.SemiBold) }
-        AnimatedVisibility(shown && p.problem == null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(shown && p.problem == null && !(p.waiting && Ahead.words != null), Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .75f), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f)))))
@@ -225,4 +226,15 @@ private enum class Sheet { NONE, TRACKS, TV }
 @Composable private fun Choice(name: String, on: Boolean, tap: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = tap).heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = if (on) Lark else Color.Transparent)
     Text(name, Modifier.padding(start = 10.dp), color = if (on) Lark else Color.White, fontSize = 16.sp)
+}
+
+/** Why a film doesn't run yet, and how long it will be. */
+@Composable internal fun AheadCard(modifier: Modifier = Modifier, end: @Composable () -> Unit) {
+    val w = Ahead.words ?: return
+    Column(modifier.widthIn(max = 360.dp).padding(horizontal = 24.dp).background(Color.Black.copy(alpha = .8f), RoundedCornerShape(14.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(w, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center, color = Color.White)
+        Text("Loading ahead so it stops less often…", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        LinearProgressIndicator({ Ahead.part }, Modifier.fillMaxWidth(), color = Lark, trackColor = Color.White.copy(alpha = .25f), drawStopIndicator = {})
+        end()
+    }
 }
