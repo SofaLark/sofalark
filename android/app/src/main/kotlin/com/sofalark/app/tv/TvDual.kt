@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -154,7 +155,9 @@ import kotlinx.coroutines.delay
 @Composable private fun Half(s: DualSide, on: Boolean, names: Boolean, modifier: Modifier) = Box(modifier.fillMaxSize().border(3.dp, if (on) Lark else Color.Transparent).padding(3.dp)) {
     val x = s.player; val fit = Dual.fit
     key(x) { AndroidView({ c -> (android.view.LayoutInflater.from(c).inflate(R.layout.player, null) as PlayerView).apply { useController = false; isFocusable = false; descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS } }, Modifier.fillMaxSize(),
-        update = { v -> if (v.player !== x) v.player = x; v.resizeMode = when (fit) { Dual.Fit.WHOLE -> AspectRatioFrameLayout.RESIZE_MODE_FIT; Dual.Fit.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; Dual.Fit.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL } }, onRelease = { it.player = null }) }
+        update = { v -> if (v.player !== x) v.player = x; v.resizeMode = if (fit == Dual.Fit.WHOLE) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_FILL
+            // The edges are cut by the decoder, not by a picture bigger than its half: that one would lie over the other half.
+            x?.videoScalingMode = if (fit == Dual.Fit.FILL) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING else C.VIDEO_SCALING_MODE_DEFAULT }, onRelease = { it.player = null }) }
     if (names || s.note != null) Row(Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = .65f)).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val heard = !Dual.muted[s.index] && (on || Dual.speaker.any { it != null })
         Icon(if (!heard) Icons.AutoMirrored.Rounded.VolumeOff else if (Dual.speaker[s.index] != null) Icons.Rounded.Headphones else Icons.AutoMirrored.Rounded.VolumeUp, if (heard) "Sound on" else "No sound", Modifier.padding(end = 8.dp).size(18.dp), tint = if (heard) Lark else Quiet)
