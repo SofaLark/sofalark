@@ -42,6 +42,13 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".player.DualActivity"
+            android:exported="false"
+            android:theme="@style/Player"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+        <activity
             android:name=".player.PlayerActivity"
             android:exported="false"
             android:theme="@style/Player"

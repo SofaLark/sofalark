@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -43,6 +44,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sofalark.app.*
@@ -59,6 +61,14 @@ val onTV: Boolean by lazy {
 }
 /** What the device is called in sentences. */
 val device get() = if (onTV) "device" else "phone"
+
+/** How large things are, for those who sit far away or see badly. */
+enum class Scale(val word: String, val factor: Float) { NORMAL("Normal", 1f), LARGE("Large", 1.15f), XLARGE("Extra large", 1.3f);
+    companion object {
+        private var kept: Scale by mutableStateOf(entries.firstOrNull { it.name == prefs.getString("size", null) } ?: NORMAL)
+        var chosen: Scale get() = kept; set(s) { kept = s; prefs.edit().putString("size", s.name).apply() }
+    }
+}
 
 /** Text on a page that is longer than the screen: the remote stops at it, and so the page moves. */
 fun Modifier.readable(): Modifier = if (onTV) focusable() else this
@@ -133,7 +143,7 @@ fun Modifier.spot(id: String): Modifier = if (!onTV) this else composed {
 }
 
 enum class TvTab(val word: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home), LIVE("Live", Icons.Rounded.LiveTv), MOVIES("Movies", Icons.Rounded.Movie), SERIES("Series", Icons.Rounded.VideoLibrary), SEARCH("Search", Icons.Rounded.Search), SETTINGS("Settings", Icons.Rounded.Settings)
+    HOME("Home", Icons.Rounded.Home), LIVE("Live", Icons.Rounded.LiveTv), MOVIES("Movies", Icons.Rounded.Movie), SERIES("Series", Icons.Rounded.VideoLibrary), SEARCH("Search", Icons.Rounded.Search), DUAL("Dual screen", Icons.Rounded.VerticalSplit), SETTINGS("Settings", Icons.Rounded.Settings)
 }
 object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester(); var menuOn by mutableStateOf(false) }
 
@@ -148,7 +158,7 @@ object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester()
         val key = "${Go.stack.size} $top"
         kept.SaveableStateProvider(key) { key(key) { Entered(null, Modifier.fillMaxSize()) { over(top) } } }
         DisposableEffect(key) { val n = Go.stack.size; onDispose { if (Go.stack.size < n) kept.removeState(key) } }
-        return@WithRing
+        Choosing(); return@WithRing
     }
     if (AppModel.sources.isEmpty()) { Entered(null, Modifier.fillMaxSize()) { Welcome() }; return@WithRing }
     Row(Modifier.fillMaxSize()) {
@@ -161,14 +171,21 @@ object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester()
                     TvTab.MOVIES -> TvPosters(Kind.MOVIE)
                     TvTab.SERIES -> TvPosters(Kind.SERIES)
                     TvTab.SEARCH -> Entered("search") { SearchView() }
+                    TvTab.DUAL -> TvDualPick()
                     TvTab.SETTINGS -> Entered("settings") { SettingsView() }
                 }
             } }
         }
     }
+    Choosing()
 }
 
-@Composable private fun Menu() {
+/** However large somebody has the rest: all of the menu has to fit. */
+@Composable private fun Menu() = BoxWithConstraints(Modifier.fillMaxHeight()) {
+    val d = LocalDensity.current; val fits = minOf(1f, maxHeight / 566.dp)
+    CompositionLocalProvider(LocalDensity provides Density(d.density * fits, d.fontScale)) { Lines() }
+}
+@Composable private fun Lines() {
     val go = TvGo
     Column(Modifier.width(86.dp).fillMaxHeight().background(Color(0xFF061512)).onFocusChanged { go.menuOn = it.hasFocus }
         .focusProperties { onEnter = { go.menu.requestFocus() } }.focusGroup().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,7 +193,7 @@ object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester()
         for (t in TvTab.entries) {
             val on = t == go.tab
             if (t == TvTab.SETTINGS) Spacer(Modifier.weight(1f))
-            Column((if (on) Modifier.focusRequester(go.menu) else Modifier).width(70.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Velvet else Color.Transparent).clickable { go.tab = t }.semantics { selected = on }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column((if (on) Modifier.focusRequester(go.menu) else Modifier).width(76.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Velvet else Color.Transparent).clickable { go.tab = t }.semantics { selected = on }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(t.icon, null, Modifier.size(24.dp), tint = if (on) Lark else Quiet)
                 Text(t.word, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else Quiet, maxLines = 1)
             }

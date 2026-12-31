@@ -123,6 +123,7 @@ object Playback {
     private var retry: Runnable? = null
 
     fun play(p: Playable, seconds: Double, queue: List<Playable>, channels: List<Entry>) {
+        if (Dual.take(p, seconds)) return // it was chosen for a half of the screen
         report()
         Cast.tv?.let { Cast.play(it, p, seconds, p.episode?.seconds ?: 0.0, queue); return } // the TV goes on with what is chosen next
         this.queue = queue; this.channels = channels
@@ -139,6 +140,7 @@ object Playback {
     /** The channel that was on when the player's screen went: the guide goes there. */
     var cameFrom: String? = null
     fun corner(p: Playable, channels: List<Entry>) {
+        if (Dual.take(p, 0.0)) return
         report(); queue = emptyList(); this.channels = channels; wanted = null; way = Way.FIRST; corner = true
         open(p, 0.0)
     }
@@ -154,7 +156,7 @@ object Playback {
      * same place with other decoders: first the app's own, which run on the processor, then Android's, then the chip again but
      * without Dolby Vision (most such films hold a normal picture as well).
      */
-    private enum class Way(val decoders: MediaCodecSelector) {
+    internal enum class Way(val decoders: MediaCodecSelector) {
         FIRST(MediaCodecSelector.DEFAULT),
         OWN(MediaCodecSelector.DEFAULT),
         ANDROID({ type, secure, tunnel -> MediaCodecUtil.getDecoderInfos(type, secure, tunnel).sortedBy { it.hardwareAccelerated } }),
@@ -181,11 +183,12 @@ object Playback {
     private var picture: Format? = null
     private var sound: Format? = null
 
+    /** The app's own decoders only for what the phone can't do; the second time they go first. */
+    internal fun decoders(way: Way) = Renderers(way == Way.OWN).setExtensionRendererMode(if (way == Way.OWN || way == Way.ANDROID) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setEnableDecoderFallback(true).setMediaCodecSelector(way.decoders)
+
     private fun make(live: Boolean): ExoPlayer {
-        val own = way == Way.OWN
-        // The app's own decoders only for what the phone can't do; the second time they go first.
-        val sound = Renderers(own).setExtensionRendererMode(if (own || way == Way.ANDROID) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true).setMediaCodecSelector(way.decoders)
+        val sound = decoders(way)
         extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         made = way
         madeBuffer = Buffer.chosen
@@ -361,11 +364,11 @@ object Playback {
     /** A TV is being asked. */
     var handing by mutableStateOf(false); private set
     fun tryAgain() { problem = null; refused = null; note = null; tries = 0; address = 0; asHls = false; way = Way.FIRST; item?.let { if (made != way || drawn) build(it.live) }; prepare() }
-    private val DECODERS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+    internal val DECODERS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 
     /** Codes only, never an address: it may hold a login. */
-    private fun reason(e: PlaybackException): String {
+    internal fun reason(e: PlaybackException): String {
         refusal(e)?.let { n -> return when (n) {
             401, 403 -> "The server didn't let us in ($n). Is the account already in use on another device?"
             404 -> "The server doesn't have it any more (404)."

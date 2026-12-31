@@ -100,6 +100,9 @@ object Links {
                     }
                 }
             }
+            if (com.sofalark.app.tv.onTV) Section { var open by remember { mutableStateOf(false) }; val size = com.sofalark.app.tv.Scale.chosen
+                Box { Line("Size of text and pictures", Icons.Rounded.FormatSize, end = size.word) { open = true }
+                    DropdownMenu(open, { open = false }, containerColor = Velvet) { for (z in com.sofalark.app.tv.Scale.entries) DropdownMenuItem({ Text(z.word) }, { com.sofalark.app.tv.Scale.chosen = z; open = false }, trailingIcon = { if (z == size) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) }) } } }
             if (com.sofalark.app.tv.onTV) m.current?.let { Section { Line(if (m.loading) "Loading…" else "Load channels and movies again", Icons.Rounded.Refresh) { if (!m.loading) m.refresh() } } }
             Section { Line("Show or hide groups", Icons.Rounded.Checklist, arrow = true) { Go.to(Spot.Groups) } }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
@@ -211,7 +214,7 @@ private val parts = listOf(
             Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             Text(if (shop) "Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone." else "Have Pro on a phone, or does somebody share it with you? Sign in here with the same email. This device takes one of the 5 places.", color = Quiet, fontSize = 16.sp)
             reason?.let { Text(it, color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-            for ((i, t, s) in if (com.sofalark.app.tv.onTV) parts.filter { it.second != "Small window" } else parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
+            for ((i, t, s) in if (com.sofalark.app.tv.onTV) parts.map { if (it.second == "Small window") Triple(Icons.Rounded.VerticalSplit, "Dual screen", "Two channels, movies or episodes at once.") else it } else parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
                 Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
             }

@@ -121,8 +121,8 @@ fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.
     }
 }
 
-@Composable private fun TvButton(text: String, icon: ImageVector, strong: Boolean = false, tap: () -> Unit) =
-    Row(Modifier.clip(CircleShape).background(if (strong) Lark else Velvet).clickable(onClick = tap).heightIn(min = 44.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+@Composable internal fun TvButton(text: String, icon: ImageVector, strong: Boolean = false, modifier: Modifier = Modifier, tap: () -> Unit) =
+    Row(modifier.clip(CircleShape).background(if (strong) Lark else Velvet).clickable(onClick = tap).heightIn(min = 44.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.padding(end = 7.dp).size(21.dp), tint = if (strong) Night else Color.White)
         Text(text, color = if (strong) Night else Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }

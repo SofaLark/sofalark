@@ -8,7 +8,7 @@ import java.util.Locale
 
 /** Which sound plays first in a video that has several. Another one can be chosen in the player. */
 enum class Sound(val word: String) {
-    ENGLISH("English"), PHONE("The phone's language"), FILE("As the video says");
+    ENGLISH("English"), PHONE("The ${com.sofalark.app.tv.device}'s language"), FILE("As the video says");
     /** null: the video's own choice. */
     val language: String? get() = when (this) { ENGLISH -> "en"; PHONE -> Locale.getDefault().language; FILE -> null }
 

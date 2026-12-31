@@ -148,6 +148,7 @@ import kotlinx.coroutines.delay
                         Key(Icons.Rounded.Replay10, "10 seconds back") { skip(-10_000) }; Key(Icons.Rounded.Forward10, "10 seconds ahead") { skip(10_000) }
                         if (p.queue.isNotEmpty()) Key(Icons.Rounded.SkipNext, "Next episode") { p.next() }
                     }
+                    if (item != null) Key(Icons.Rounded.VerticalSplit, "Dual screen") { val at = if (live) 0.0 else (x?.currentPosition ?: 0) / 1000.0; leave(); Playback.endCorner(); com.sofalark.app.player.Dual.with(item, at) }
                     Key(Icons.Rounded.Subtitles, "Subtitles and sound") { tracks = true }
                     Key(if (fill) Icons.Rounded.FitScreen else Icons.Rounded.ZoomOutMap, if (fill) "Whole picture" else "Fill the screen") { fill = !fill }
                 }
