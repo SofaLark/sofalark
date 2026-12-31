@@ -90,6 +90,7 @@ object Cast {
     val vpn get() = Lan.vpn
     val offWifi get() = Lan.mine == null
 
+    fun follow(then: List<Playable>) { if (queue.isEmpty()) queue = then }
     /** [works]: the address that just played on the phone. [done]: whether the TV took it. */
     fun play(t: UpnpCast.Renderer, p: Playable, at: Double, long: Double, then: List<Playable>, works: String? = null, done: (Boolean) -> Unit = {}) {
         report()

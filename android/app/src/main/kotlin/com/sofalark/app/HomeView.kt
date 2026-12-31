@@ -23,6 +23,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +69,9 @@ import kotlinx.coroutines.delay
 @Composable fun HomeView() {
     val m = AppModel; val s = m.shelves
     val watching = m.watching
+    // What somebody goes on with is likely opened next.
+    val soon = watching.take(3).filter { it.episode != null }.map { it.entry }
+    LaunchedEffect(m.loading, soon.map { it.id }) { if (!m.loading) for (e in soon) { delay(400); m.expect(e) } }
     val channels = (m.favourites(Kind.LIVE) + m.recentChannels).distinctBy { it.id }
     val favourites = m.favourites(Kind.MOVIE, Kind.SERIES)
     val now = minute()
@@ -124,7 +128,10 @@ private fun LazyListScope.posters(l: List<Entry>) = items(l, { it.id }) { Poster
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun Poster(e: Entry, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
-    Column(modifier.spot(e.id).clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { Go.to(Spot.Title(e)) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // On a TV somebody rests on a series before opening it: time to ask for its episodes.
+    var on by remember { mutableStateOf(false) }
+    if (onTV && e.kind == Kind.SERIES) LaunchedEffect(on) { if (on) { delay(500); AppModel.expect(e) } }
+    Column(modifier.spot(e.id).onFocusChanged { on = it.hasFocus }.clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClickLabel = "Favourite", onLongClick = { menu = true }) { Go.to(Spot.Title(e)) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             Picture(e.art, e.title, Modifier.fillMaxWidth().aspectRatio(2 / 3f))
             if (AppModel.isFavourite(e)) Icon(Icons.Rounded.Favorite, "Favourite", Modifier.align(Alignment.TopEnd).padding(5.dp).background(Night.copy(alpha = .8f), CircleShape).padding(5.dp).size(14.dp), tint = Lark)

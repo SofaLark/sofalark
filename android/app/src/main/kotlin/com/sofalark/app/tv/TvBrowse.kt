@@ -129,8 +129,8 @@ fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.
 
 @Composable fun TvDetail(e: Entry) {
     val m = AppModel; val id = m.current?.id ?: ""
-    var details by remember { mutableStateOf<Details?>(null) }; var season by rememberSaveable { mutableIntStateOf(-1) }
-    LaunchedEffect(e) { val d = m.details(e); details = d; if (season < 0) season = lastEpisode(e, d)?.season ?: d.seasons.firstOrNull() ?: 1 }
+    var details by remember { mutableStateOf<Details?>(null) }; var silent by remember { mutableStateOf(false) }; var tries by remember { mutableIntStateOf(0) }; var season by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(e, tries) { silent = false; val d = m.details(e); details = d; silent = d == null; if (d != null && season < 0) season = lastEpisode(e, d)?.season ?: d.seasons.firstOrNull() ?: 1 }
     val d = details; val series = e.kind == Kind.SERIES; val on = m.isFavourite(e)
     Row(Modifier.fillMaxSize().padding(start = 40.dp, end = 30.dp, top = 30.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         Picture(e.art, e.title, Modifier.width(if (series) 150.dp else 230.dp).aspectRatio(2 / 3f), corner = 12.dp)
@@ -141,14 +141,14 @@ fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.
                 if (facts.isNotEmpty()) Text(facts.joinToString(", "), color = Quiet, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } }
             item("buttons") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val ep = if (series) d?.let { lastEpisode(e, it) ?: it.episodes.firstOrNull() } else null
+                val known = if (series && d == null) m.midway(e) else null; val ep = if (series) d?.let { lastEpisode(e, it) ?: it.episodes.firstOrNull() } ?: known?.episode else null
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (!series) {
                         val at = m.history.place(id, e.id); val may = m.mayWatch(e)
                         TvButton(if (!may) "Watch with Pro" else if (at > 0) "Continue from ${timer(at)}" else "Play", if (may) Icons.Rounded.PlayArrow else Icons.Rounded.Lock, true) { m.play(e) }
                         if (at > 0 && may) TvButton("From the beginning", Icons.Rounded.Replay) { m.play(e, fromStart = true) }
                     } else if (ep != null) { val may = m.mayWatch(e, ep)
-                        TvButton(if (!may) "Watch with Pro" else "${if (m.history.place(id, ep.id) > 0) "Continue" else "Play"} S${ep.season} E${ep.number}", if (may) Icons.Rounded.PlayArrow else Icons.Rounded.Lock, true) { m.play(e, ep, d!!) }
+                        TvButton(if (!may) "Watch with Pro" else "${if (m.history.place(id, ep.id) > 0) "Continue" else "Play"} S${ep.season} E${ep.number}", if (may) Icons.Rounded.PlayArrow else Icons.Rounded.Lock, true) { if (d != null) m.play(e, ep, d) else known?.let(m::resume) }
                     }
                     if (!series || d != null) TvButton(if (on) "In favourites" else "Favourite", if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { m.toggleFavourite(e) }
                 }
@@ -157,7 +157,7 @@ fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.
             d?.plot?.let { item("plot") { Text(it, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (series) 3 else 8, overflow = TextOverflow.Ellipsis) } }
             for ((n, t) in listOf("With" to d?.cast, "By" to d?.director)) if (t != null) item(n) { Text("$n $t", color = Quiet, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (series) {
-                if (d == null) item("wait") { Waiting() }
+                if (d == null) item("wait") { if (silent) NoAnswer { tries++ } else Waiting() }
                 else {
                     if (d.episodes.isEmpty()) item("none") { Text("No episodes were found for this series.", color = Quiet) }
                     if (d.seasons.size > 1) item("seasons") { LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(6.dp)) { items(d.seasons) { n -> Jump(if (n == 0) "Specials" else "Season $n", n == season) { season = n } } } }

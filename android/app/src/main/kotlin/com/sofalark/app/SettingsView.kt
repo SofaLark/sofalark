@@ -208,13 +208,23 @@ private val parts = listOf(
     LaunchedEffect(Unit) { Pro.message = null; Pro.load() }
     // Nobody is sent here with Pro on. It can come on meanwhile, also from the list of devices that takes this page's place.
     LaunchedEffect(Pro.owned) { if (Pro.owned) Go.close(Spot.Offer(reason)) }
-    Page("", Go::back, cross = true, bottom = { Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { if (shop) LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } else if (Pro.signIn == null) LarkButton("Sign in to use Pro") { Go.to(Spot.SignIn) } } }) { p ->
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (!com.sofalark.app.tv.onTV) Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
+    val tv = com.sofalark.app.tv.onTV
+    Page("", Go::back, cross = true, bottom = { if (!tv) Box(Modifier.background(Night).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) { LarkButton(Pro.price?.let { "Get Pro for $it" } ?: "Get Pro", busy = Pro.busy) { a?.let(Pro::buy) } } }) { p ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 18.dp)) {
+            if (!tv) Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
             Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             Text(if (shop) "Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone." else "Have Pro on a phone, or does somebody share it with you? Sign in here with the same email. This device takes one of the 5 places.", color = Quiet, fontSize = 16.sp)
+            // On a TV everything that can be pressed comes first and in one row: what lies below a bar at the bottom can't be reached with a remote.
+            if (tv) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (shop) com.sofalark.app.tv.TvButton(if (Pro.busy) "One moment…" else "Get Pro for ${Pro.price}", Icons.Rounded.AutoAwesome, true) { a?.let(Pro::buy) }
+                    if (Pro.signIn == null) com.sofalark.app.tv.TvButton("I have Pro: sign in", Icons.Rounded.Person, !shop) { Pro.toSignIn() }
+                    if (shop) com.sofalark.app.tv.TvButton("Restore", Icons.Rounded.Refresh) { if (!Pro.busy) { Pro.message = null; Pro.refresh(loud = true) } }
+                }
+                if (shop && Pro.signIn == null) Small("Sign in when someone shares Pro with you, or when you bought it on a phone or tablet.")
+            }
             reason?.let { Text(it, color = Lark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-            for ((i, t, s) in if (com.sofalark.app.tv.onTV) parts.map { if (it.second == "Small window") Triple(Icons.Rounded.VerticalSplit, "Dual screen", "Two channels, movies or episodes at once.") else it } else parts) Row(Modifier.semantics(mergeDescendants = true) {}) {
+            for ((i, t, s) in if (tv) parts.map { if (it.second == "Small window") Triple(Icons.Rounded.VerticalSplit, "Dual screen", "Two channels, movies or episodes at once.") else it } else parts) Row(Modifier.readable().semantics(mergeDescendants = true) {}) {
                 Icon(i, null, Modifier.padding(end = 16.dp, top = 2.dp), tint = Lark)
                 Column { Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(s, color = Quiet, fontSize = 15.sp) }
             }
@@ -222,12 +232,12 @@ private val parts = listOf(
             if (i?.invite != null) Invited(i.invite!!)
             else if (i?.standing == AccountState.Standing.NOPRO) Text("You're signed in as ${i.email}, and there is no Pro with this email yet. You can get it here, or ask someone who has it to add your email.", color = Lark, fontSize = 15.sp)
             Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp) }
-            if (shop) TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
-            if (shop && Pro.signIn == null) Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
-                TextButton({ Go.to(Spot.SignIn) }, enabled = !Pro.busy) { Text("Sign in to use Pro", fontSize = 16.sp) }
+            if (!tv) TextButton({ Pro.message = null; Pro.refresh(loud = true) }, Modifier.align(Alignment.CenterHorizontally), enabled = !Pro.busy) { Text("Restore purchase", fontSize = 16.sp) }
+            if (!tv && Pro.signIn == null) Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
+                TextButton({ Pro.toSignIn() }) { Text("Sign in to use Pro", fontSize = 16.sp) }
                 Small("When someone shares it with you, or you bought it on another device.", align = androidx.compose.ui.text.style.TextAlign.Center)
             }
-            TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
+            if (!tv) TextButton({ Links.open(Links.PRIVACY) }, Modifier.align(Alignment.CenterHorizontally)) { Text("Privacy", color = Quiet) }
         }
     }
 }

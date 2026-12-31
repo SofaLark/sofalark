@@ -147,10 +147,10 @@ internal fun lastEpisode(e: Entry, d: Details): Episode? {
 @Composable fun DetailView(e: Entry) {
     if (onTV) { com.sofalark.app.tv.TvDetail(e); return }
     val m = AppModel; val id = m.current?.id ?: ""
-    var details by remember { mutableStateOf<Details?>(null) }
+    var details by remember { mutableStateOf<Details?>(null) }; var silent by remember { mutableStateOf(false) }; var tries by remember { mutableIntStateOf(0) }
     var season by rememberSaveable { mutableIntStateOf(-1) }
     fun last(d: Details) = lastEpisode(e, d)
-    LaunchedEffect(e) { val d = m.details(e); details = d; if (season < 0) season = last(d)?.season ?: d.seasons.firstOrNull() ?: 1 }
+    LaunchedEffect(e, tries) { silent = false; val d = m.details(e); details = d; silent = d == null; if (d != null && season < 0) season = last(d)?.season ?: d.seasons.firstOrNull() ?: 1 }
     val d = details; val on = m.isFavourite(e)
     Page("", Go::back, actions = { IconButton({ m.toggleFavourite(e) }) { Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Remove from favourites" else "Add to favourites") } }, bottom = { com.sofalark.app.cast.OnTV(low = true) }) { p ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = p.calculateTopPadding(), bottom = p.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -169,7 +169,8 @@ internal fun lastEpisode(e: Entry, d: Details): Episode? {
                     LarkButton(if (!may) "Watch with Pro" else if (at > 0) "Continue from ${timer(at)}" else "Play", if (may) Icons.Rounded.PlayArrow else Icons.Rounded.Lock) { m.play(e) }
                     m.freeNote(e)?.let { Small(it, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center) }
                     if (at > 0 && may) LarkButton("Start from the beginning", Icons.Rounded.Replay, strong = false) { m.play(e, fromStart = true) }
-                } else if (d != null) (last(d) ?: d.episodes.firstOrNull())?.let { ep ->
+                } else if (d == null) m.midway(e)?.let { w -> val ep = w.episode!!; if (m.mayWatch(e, ep)) LarkButton("Continue season ${ep.season}, episode ${ep.number}", Icons.Rounded.PlayArrow) { m.resume(w) } }
+                else (last(d) ?: d.episodes.firstOrNull())?.let { ep ->
                     if (m.mayWatch(e, ep)) LarkButton("${if (m.history.place(id, ep.id) > 0) "Continue" else "Play"} season ${ep.season}, episode ${ep.number}", Icons.Rounded.PlayArrow) { m.play(e, ep, d) }
                     else LarkButton("Watch with Pro", Icons.Rounded.Lock) { m.play(e, ep, d) }
                     m.freeNote(e, ep)?.let { Small(it, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center) }
@@ -178,7 +179,7 @@ internal fun lastEpisode(e: Entry, d: Details): Episode? {
             d?.plot?.let { item("plot") { Text(it, fontSize = 16.sp, lineHeight = 23.sp) } }
             for ((n, t) in listOf("Cast" to d?.cast, "Director" to d?.director)) if (t != null) item(n) { Column { Small(n); Text(t, fontSize = 15.sp) } }
             if (e.kind == Kind.SERIES) {
-                if (d == null) item("wait") { Waiting() }
+                if (d == null) item("wait") { if (silent) NoAnswer { tries++ } else Waiting() }
                 else {
                     if (d.episodes.isEmpty()) item("none") { Text("No episodes were found for this series.", color = Quiet) }
                     if (d.seasons.size > 1) item("season") { Box {
@@ -194,6 +195,11 @@ internal fun lastEpisode(e: Entry, d: Details): Episode? {
             }
         }
     }
+}
+
+@Composable internal fun NoAnswer(again: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text("The episodes didn't come through. Your service may be busy.", color = Quiet, fontSize = 15.sp)
+    if (onTV) com.sofalark.app.tv.TvButton("Try again", Icons.Rounded.Refresh, tap = again) else LarkButton("Try again", Icons.Rounded.Refresh, strong = false, onClick = again)
 }
 
 @Composable private fun EpisodeRow(e: Episode, place: Double, done: Boolean, open: Boolean, tap: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = tap).padding(vertical = 6.dp).heightIn(min = 44.dp), Arrangement.spacedBy(12.dp)) {

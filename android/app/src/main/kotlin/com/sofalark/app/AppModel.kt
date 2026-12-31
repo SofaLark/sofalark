@@ -18,6 +18,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -153,7 +155,7 @@ object AppModel {
         shelves = Shelves.none; guide = Guide(); problem = null; catalogue = Catalogue(); asked.clear(); askedAt.clear()
         run(s, false)
     }
-    fun refresh() { asked.clear(); askedAt.clear(); current?.let { run(it, true) } }
+    fun refresh() { told.clear(); asked.clear(); askedAt.clear(); current?.let { run(it, true) } }
     /** Android keeps an app for days: what is on now has to come from today's guide. */
     fun lookAgain() {
         val s = current ?: return
@@ -194,16 +196,22 @@ object AppModel {
         val l = login(s)
         val new = if (l != null) {
             withContext(Dispatchers.IO) { l.check() }
-            // Channels first, then movies, then series, each shown as soon as it is there.
+            // Channels first. Then series and movies together, each shown as soon as it is there: a few thousand series don't wait for all the movies.
             var worst: Exception? = null
-            val first = catalogue.isEmpty
-            var c = Catalogue()
-            for (k in Kind.entries) try {
-                val (g, e) = withContext(Dispatchers.IO) { l.load(k) }
+            val before = catalogue; val first = before.isEmpty
+            val parts = HashMap<Kind, Pair<List<Group>, List<Entry>>>()
+            fun all() = Kind.entries.mapNotNull { parts[it] }.let { p -> Catalogue(p.flatMap { it.first }, p.flatMap { it.second }) }
+            suspend fun part(k: Kind) { try {
+                parts[k] = withContext(Dispatchers.IO) { l.load(k) }
                 ensureActive()
-                c = Catalogue(c.groups + g, c.entries + e)
-                if (first) show(c)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { worst = e }
+                if (first) show(all())
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { worst = e } }
+            part(Kind.LIVE)
+            coroutineScope { launch { part(Kind.SERIES) }; launch { part(Kind.MOVIE) } }
+            // Some services don't like two questions at once. What still doesn't come stays as it was.
+            for (k in listOf(Kind.SERIES, Kind.MOVIE)) if (k !in parts) part(k)
+            for (k in Kind.entries) if (k !in parts && !first) before.groups.filter { it.kind == k }.takeIf { it.isNotEmpty() }?.let { g -> parts[k] = g to before.entries(k) }
+            val c = all()
             if (c.isEmpty) throw worst ?: SourceError.Empty
             c
         } else withContext(Dispatchers.IO) { playlist(s) }
@@ -310,10 +318,21 @@ object AppModel {
         show(new)
         withContext(writer) { val f = catalogueFile(s); val t = f.lastModified(); Store.replace(f) { Store.write(new, it) }; f.setLastModified(t) } // the rest is as old as it was
     }
-    suspend fun details(e: Entry): Details {
-        val l = current?.let(::login) ?: return Details(episodes = (catalogue.episodes[e.id] ?: emptyList()).sortedWith(Details.ORDER))
-        return withContext(Dispatchers.IO) { try { l.details(e) } catch (x: Exception) { Details() } }
+    /** What the service said about titles, for half an hour. It takes a second or two to answer, for a series with all its episodes. */
+    private val told = object : LinkedHashMap<String, Pair<Long, Deferred<Details?>>>(32, .75f, true) { override fun removeEldestEntry(x: Map.Entry<String, Pair<Long, Deferred<Details?>>>) = size > 40 }
+    /** null: the service didn't answer. */
+    suspend fun details(e: Entry): Details? {
+        val s = current; val l = s?.let(::login) ?: return Details(episodes = (catalogue.episodes[e.id] ?: emptyList()).sortedWith(Details.ORDER))
+        val key = s.id + "/" + e.id
+        told[key]?.let { (at, d) -> if (since(at) < HALF_HOUR && !(d.isCompleted && d.await() == null)) return d.await() }
+        val d = scope.async(Dispatchers.IO) { repeat(2) { n -> try { return@async l.details(e) } catch (x: SourceError.NotAService) { return@async Details() } catch (x: Exception) { if (n == 0) delay(700) } }; null }
+        told[key] = System.currentTimeMillis() to d
+        return d.await()
     }
+    /** Asks for a series somebody will probably open, so that its episodes are there by then. */
+    fun expect(e: Entry) { if (e.kind == Kind.SERIES && !loading) scope.launch { details(e) } }
+    /** The episode somebody is in the middle of, known without asking the service. */
+    fun midway(e: Entry): History.Watched? = history.watched.firstOrNull { it.source == current?.id && it.entry.id == e.id && it.episode != null && it.share < 0.95 }
 
     // MARK: playing
 
@@ -361,10 +380,18 @@ object AppModel {
     /** From the "Continue watching" row; a finished episode leads to the next one. */
     fun resume(w: History.Watched) {
         val ep = w.episode ?: return play(w.entry)
-        scope.launch {
-            val d = details(w.entry)
-            val here = d.episodes.firstOrNull { it.id == ep.id } ?: return@launch play(w.entry, ep, d)
-            if (w.share >= 0.95) d.after(here).firstOrNull()?.let { play(w.entry, it, d) } else play(w.entry, here, d)
+        if (w.share < 0.95) {
+            // It starts at once. Which episodes follow is known a moment later.
+            play(w.entry, ep, Details())
+            scope.launch { details(w.entry)?.after(ep)?.mapNotNull { playable(w.entry, it) }?.let { Playback.follow(w.entry, ep, it) } }
+        } else {
+            // The next one is only known from the list of episodes: the series' page shows while that comes.
+            val page = Spot.Title(w.entry); Go.to(page)
+            scope.launch {
+                val d = details(w.entry) ?: return@launch
+                val here = d.episodes.firstOrNull { it.id == ep.id } ?: return@launch
+                if (Go.stack.lastOrNull() == page) d.after(here).firstOrNull()?.let { play(w.entry, it, d) }
+            }
         }
     }
 

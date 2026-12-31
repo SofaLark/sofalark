@@ -134,6 +134,12 @@ object Playback {
         app.startActivity(Intent(app, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** The episodes after this one, for when it started before they were known. */
+    fun follow(e: Entry, ep: Episode, then: List<Playable>) {
+        fun same(p: Playable?) = p?.entry?.id == e.id && p.episode?.id == ep.id
+        if (Cast.tv != null) { if (same(Cast.item)) Cast.follow(then) } else if (same(item) && queue.isEmpty()) queue = then
+    }
+
     // MARK: the guide's corner on a TV
 
     /** Plays in the corner of the TV's guide, without the player's screen. */

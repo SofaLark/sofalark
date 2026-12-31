@@ -32,7 +32,9 @@ object Pro {
     private var token: String? = null
     /** Only a real purchase can be shared, so not in the test app. */
     private val pretend = BuildConfig.TRIAL && BuildConfig.SIGN_IN.startsWith("http://127.0.0.1")
-    val canShare get() = bought && (!BuildConfig.TRIAL || pretend)
+    val canShare get() = bought && (!BuildConfig.TRIAL || pretend || asSold)
+    /** The test app can look as if it were sold, to try the pages for buying and sharing. */
+    private val asSold get() = BuildConfig.TRIAL && Settings.Global.getInt(app.contentResolver, "sofalark_shop", 0) == 1
     /** Signed in with an email that has Pro, but it isn't on here: there is no place left, or this phone was taken off the list. */
     val askDevices get() = !owned && signIn.let { it != null && it.standing != AccountState.Standing.NOPRO }
     var price by mutableStateOf<String?>(null); private set
@@ -123,14 +125,17 @@ object Pro {
     }
     private fun set(v: Boolean) { bought = v; prefs.edit().putBoolean("pro", v).apply(); show() }
 
-    fun load() { if (!BuildConfig.TRIAL && price == null) shop.price { price = it } }
+    fun load() { if (asSold) price = "US$21.99"; if (!BuildConfig.TRIAL && price == null) shop.price { price = it } }
+    /** A purchase whose window was closed without a word must not keep somebody from signing in. */
+    fun toSignIn() { if (buying) { buying = false; busy = false }; Go.to(Spot.SignIn) }
+    private var buying = false
     fun buy(a: Activity) {
         if (busy) return
         message = null
         if (BuildConfig.TRIAL) { message = "This is the test app, so nothing can be bought here. Switch Pro on in Settings to try it."; return }
-        busy = true
+        busy = true; buying = true
         shop.buy(a) { e ->
-            busy = false
+            if (buying) busy = false; buying = false
             if (e.bought != null) take(e.bought, false) else if (e.owned) refresh() else if (e.failed) message = "${shop.name} couldn't finish the purchase. Check your connection and try again in a moment."
         }
     }

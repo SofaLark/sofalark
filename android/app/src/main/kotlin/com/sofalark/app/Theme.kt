@@ -70,11 +70,13 @@ val Quiet = Color(0xFFA6C8BE)   // second-line text
 }
 
 /** A poster or a channel's logo; its name until the picture is there, or when there is none. */
+/** Services send posters in a size for a big page. The same picture is there in a size that fits, a third as heavy. */
+private fun lighter(a: String) = if ("image.tmdb.org/t/p/" in a) a.replace("/w600_and_h900_bestv2/", "/w342/").replace("/original/", "/w780/") else a
 @Composable fun Picture(address: String?, fallback: String, modifier: Modifier = Modifier, fill: Boolean = true, corner: Dp = 8.dp, pad: Dp = 0.dp) {
     Box(modifier.background(Panel, RoundedCornerShape(corner)).clip(RoundedCornerShape(corner)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         val c = androidx.compose.ui.platform.LocalContext.current
         val scale = if (fill) ContentScale.Crop else ContentScale.Fit
-        val p = if (address == null) null else rememberAsyncImagePainter(remember(address) { ImageRequest.Builder(c).data(address).build() }, contentScale = scale)
+        val p = if (address == null) null else rememberAsyncImagePainter(remember(address) { ImageRequest.Builder(c).data(lighter(address)).build() }, contentScale = scale)
         if (p == null || p.state !is AsyncImagePainter.State.Success) Text(fallback, Modifier.padding(6.dp), color = Quiet, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
         if (p != null) Image(p, null, Modifier.fillMaxSize().padding(pad), contentScale = scale)
     }
