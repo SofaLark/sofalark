@@ -121,3 +121,9 @@ On the App Store since 2026-12-31 (build 17); the website has it. Before that, s
 What's New: "Search by actor: type a name to see the movies and series in your source that they are in."
 
 Where the names come from: the source's own list (series), and `people/<two letters>.tsv` on the website, made every week from Wikidata (CC0) by `tools/people.py` there, matched by TMDB number. The app asks for the first two letters of a typed word only; the privacy page says so. The list has to be on the website before this version is out.
+
+## Version 1.4.4 (branch `sign-in-live`)
+
+Clients (2026-12-31): channels are heard while the guide stays on the screen, now and then, until the app is closed. Cause: "Watch" on a show's page in the guide waited half a second for that page to close; when that took longer, iOS dropped the player's screen without an error, and the app then took it for open. Now it is tried until it is there (`Playback.bring`), and a player without a screen no longer blocks the next one.
+- "What's New": Fixes channels from the TV guide that played with sound only and no picture.
+- Found on the way, not in this version: about 2 of 48 channels of the test account are H.265 in MPEG-TS, which Apple's player plays without a picture. Branch `live-hevc` has the repackaging (`tshls.c`), not connected yet.

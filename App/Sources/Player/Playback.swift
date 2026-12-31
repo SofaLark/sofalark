@@ -65,6 +65,8 @@ final class Playback: NSObject, ObservableObject {
     static let agent = "Sofalark/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")"
 
     func play(_ p: Playable, from seconds: Double = 0, then queue: [Playable] = []) {
+        // A player that never came up, or went without a word, must not keep everything else from playing.
+        if controller != nil, !inWindow, coming == nil, controller?.viewIfLoaded?.window == nil { NSLog("Sofalark: a player without a screen, let go of"); controller = nil }
         guard controller == nil || inWindow else { return }
         if MainActor.assumeIsolated({ // the TV goes on with what is chosen next
             guard let t = TVs.shared.tv else { return false }
@@ -115,7 +117,31 @@ final class Playback: NSObject, ObservableObject {
         c.onLeave = { [weak self] in self?.dismissForGood() }
         controller = c
         UIApplication.shared.isIdleTimerDisabled = true
-        Self.top()?.present(c, animated: true)
+        bring(c)
+    }
+
+    /// The player's screen on its way. It can't come up while a sheet is still closing: iOS then drops it without an error, and the
+    /// channel would be heard behind the guide (clients, 2026-12-31). So it is tried until it is there.
+    private var coming: Task<Void, Never>?
+    private func bring(_ c: PlayerController) {
+        coming?.cancel()
+        coming = Task { @MainActor [weak self] in
+            for n in 0..<80 { // eight seconds
+                guard !Task.isCancelled, let self = self, self.controller === c else { return }
+                if c.viewIfLoaded?.window != nil { self.coming = nil; if n > 1 { NSLog("Sofalark: the player's screen came after %d tries", n) }; return }
+                if c.presentingViewController == nil, let t = Self.top(), Self.steady(t) { t.present(c, animated: true) }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard !Task.isCancelled, let self = self, self.controller === c else { return }
+            self.coming = nil
+            guard UIApplication.shared.applicationState == .active, c.viewIfLoaded?.window == nil else { return }
+            NSLog("Sofalark: the player's screen didn't come")
+            self.stop() // rather nothing than only sound
+        }
+    }
+    /// Whether something can come up on this screen right now.
+    private static func steady(_ t: UIViewController) -> Bool {
+        t.viewIfLoaded?.window != nil && !t.isBeingDismissed && !t.isBeingPresented && t.presentedViewController == nil && t.transitionCoordinator == nil
     }
 
     private func closed() {
@@ -146,6 +172,7 @@ final class Playback: NSObject, ObservableObject {
 
     func stop() {
         report()
+        coming?.cancel(); coming = nil
         inBar = nil; inWindow = false
         standstill?.cancel(); standstill = nil
         holding?.cancel(); holding = nil; ahead.off()
@@ -561,6 +588,11 @@ final class Playback: NSObject, ObservableObject {
     }
 
     private func fail(_ text: String) {
+        if coming != nil { // the words need the player's screen under them
+            let i = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if let s = self, s.item == i, s.player != nil { s.fail(text) } }
+            return
+        }
         controller?.hideLoading()
         let alert = UIAlertController(title: item?.title, message: text, preferredStyle: .alert)
         guard let c = controller, !inWindow else {
@@ -588,7 +620,7 @@ final class Playback: NSObject, ObservableObject {
     static func top() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState != .unattached }
         var c = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
-        while let next = c?.presentedViewController { c = next }
+        while let next = c?.presentedViewController, !next.isBeingDismissed { c = next }
         return c
     }
 }

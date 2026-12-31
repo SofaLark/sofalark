@@ -265,6 +265,38 @@ final class AppTests: XCTestCase {
         try await check(j, "Français", 2)
     }
 
+    /// "Watch" on a page of the guide: the page is still closing when the player wants to come up, longer than usual on a busy phone.
+    func testPlayerComesAfterASheet() async throws {
+        let p = Playback.shared, root = try XCTUnwrap(Playback.top()), window = try XCTUnwrap(root.view.window)
+        func sheet() async throws -> UIViewController {
+            let s = UIViewController(); s.view.backgroundColor = .darkGray
+            root.present(s, animated: false); try await wait(10, "sheet") { s.viewIfLoaded?.window != nil && !s.isBeingPresented }
+            window.layer.speed = 0.15 // closing takes several seconds
+            s.dismiss(animated: true)
+            try await Task.sleep(nanoseconds: 500_000_000) // as the guide does
+            return s
+        }
+        // As it was: a player put on the closing page.
+        let s1 = try await sheet(), old = AVPlayerViewController()
+        var c: UIViewController = root; while let n = c.presentedViewController { c = n }
+        print("DEMO the page is closing: \(s1.isBeingDismissed), on top is the page: \(c === s1)")
+        c.present(old, animated: true)
+        try await Task.sleep(nanoseconds: 1_000_000_000); window.layer.speed = 1; try await Task.sleep(nanoseconds: 5_000_000_000)
+        print("DEMO the old way: player on screen \(old.viewIfLoaded?.window != nil)")
+        root.dismiss(animated: false); try await Task.sleep(nanoseconds: 1_000_000_000)
+        // As it is now.
+        for name in ["first", "again"] {
+            _ = try await sheet()
+            p.play(film("plain.mp4"))
+            try await Task.sleep(nanoseconds: 1_000_000_000); window.layer.speed = 1
+            try await wait(12, "player \(name)") { (Playback.top() as? AVPlayerViewController)?.viewIfLoaded?.window != nil }
+            try await wait(40, "plays \(name)") { (p.position ?? 0) > 1 }
+            XCTAssertTrue(Playback.top() is AVPlayerViewController, name); print("DEMO the new way, \(name): on screen and playing")
+            p.stop(); try await wait(10, "gone \(name)") { !(Playback.top() is AVPlayerViewController) }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+
     /// The way a live channel takes to a TV: over the Wi-Fi address of this phone, from a server that only talks to the app.
     func testLiveThroughThePhone() async throws {
         let p = Playable(url: URL(string: "http://127.0.0.1:8099/live/me/secret/7.m3u8")!, title: "7", source: UUID(), entry: Entry(id: "l:7", kind: .live, title: "7", group: "g"))

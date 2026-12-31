@@ -86,7 +86,13 @@ final class ScreenTests: XCTestCase {
         let show = grid.cells.allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > grid.frame.minY + 60 && $0.frame.maxY < grid.frame.maxY }
         XCTAssertNotNil(show); show?.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Everything on'")).firstMatch.waitForExistence(timeout: 60)); sleep(1); shot("58 about")
-        app.swipeDown(velocity: .fast); sleep(2)
+        // From this page to the channel: the player has to come up, not only its sound.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Watch'")).firstMatch.tap()
+        let cast = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Play on a TV' OR identifier == 'cast'")).firstMatch
+        XCTAssertTrue(cast.waitForExistence(timeout: 60), "no player after the guide's page"); sleep(8); shot("58b player from the guide")
+        app.tap(); let shut = app.buttons["Close"].firstMatch
+        if shut.waitForExistence(timeout: 10) { shut.tap() } else { app.swipeDown(velocity: .fast) }; sleep(3)
+        XCTAssertTrue(grid.waitForExistence(timeout: 60))
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("59 wide"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.buttons["Only with a guide"].tap(); sleep(3); shot("59b only with a guide"); app.buttons["Only with a guide"].tap(); sleep(2)
         app.buttons["List"].tap(); sleep(2); shot("60 list again"); XCTAssertFalse(grid.exists)
