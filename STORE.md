@@ -127,3 +127,14 @@ Where the names come from: the source's own list (series), and `people/<two lett
 Clients (2026-12-31): channels are heard while the guide stays on the screen, now and then, until the app is closed. Cause: "Watch" on a show's page in the guide waited half a second for that page to close; when that took longer, iOS dropped the player's screen without an error, and the app then took it for open. Now it is tried until it is there (`Playback.bring`), and a player without a screen no longer blocks the next one.
 - "What's New": Fixes channels from the TV guide that played with sound only and no picture.
 - Found on the way, not in this version: about 2 of 48 channels of the test account are H.265 in MPEG-TS, which Apple's player plays without a picture. Branch `live-hevc` has the repackaging (`tshls.c`), not connected yet.
+
+## Version 1.5.0 (branch `sign-in-live`): additional screens
+
+The owner's wish (2027-01-01): more than 5 devices. CA$5 for each extra screen, paid once and kept, at most 10 in all for now (`MOST` in `server/src/app.js`; raising it there is enough, the apps offer what the server says).
+
+- The screens belong to the email, so a sign-in is needed, and they work on every kind of device. Only the buyer can add them.
+- App Store: one consumable, `com.sofalark.app.screen`, bought with a quantity. Google Play: `screens_1` … `screens_5`. Amazon: consumables `sofalark_screens_1` … `sofalark_screens_5`. Google and Amazon don't let the app say how many, so each number is a product there.
+- The store hears "delivered" only after the server has the screens. Until then the purchase comes back at every start.
+- The server goes first (SERVER), then the apps. The products have to exist and be approved before the apps go out.
+- "What's New": Need more than 5 devices? Add extra screens to Sofalark Pro in Settings. Pay once for each and keep them.
+- For the reviewer: Settings > Add additional screens, after signing in with the review address. Extra screens let Pro run on more devices at a time; they are kept with the account on our server, because a consumable can't be restored by the App Store.
