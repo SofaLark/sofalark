@@ -3,7 +3,7 @@ schema-version = 1
 [package]
 id = "com.sofalark.app"          # the same as the app for the other Fire TVs: one page in the store, one purchase
 title = "Sofalark"
-version = "1.0.0"
+version = "1.1.0"
 icon = "@image/icon.png"
 
 [os.version]

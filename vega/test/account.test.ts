@@ -37,3 +37,8 @@ test('places taken, place given away, wrong code', async () => {
   body = [on, 200]; await a.useHere(); assert.equal(a.allows(false), true);
   body = [{error: 'code'}, 400]; await assert.rejects(a.signIn('o@example.com', '9'), (e: AccountError) => /not the code/.test(e.message));
 });
+test('extra screens: how many can still be added, and they are shown to the server as Amazon knows them', async () => {
+  const sent: string[] = [], w = world(() => ['', 200]), pro = {...on, bought: true}, a = new Account('https://x', 'TV', w.vault, async (_, p, _t, b) => { if (b) sent.push(b); return [JSON.stringify(p.endsWith('signin') ? {...pro, token: 't1', screens: 5} : {...pro, limit: 7, screens: 3}), 200]; });
+  await a.signIn('o@example.com', '1'); assert.equal(a.state?.screens, 5);
+  await a.addScreens('user|receipt'); assert.equal(a.state?.limit, 7); assert.equal(a.state?.screens, 3); assert.equal(sent.at(-1), '{"amazon":"user|receipt"}');
+});

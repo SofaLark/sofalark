@@ -3,7 +3,7 @@ import {int, list, obj, str} from './read';
 /** The optional sign-in: Pro bought on a phone, or shared by somebody, used on this TV. The same server and rules as the other apps. */
 export type Standing = 'active' | 'full' | 'removed' | 'nopro';
 export interface Device { id: string; name: string; me: boolean }
-export interface AccountState { email: string; limit: number; standing: Standing; devices: Device[]; used: number; plan?: string; invite?: string }
+export interface AccountState { email: string; limit: number; standing: Standing; devices: Device[]; used: number; plan?: string; invite?: string; /** This email has a purchase of its own. */ bought?: boolean; /** How many screens can still be added here. undefined: this TV may not add any. */ screens?: number }
 export class AccountError extends Error {
   constructor(readonly code: string) { super(words[code] ?? 'Something went wrong on our side. Try again in a while.'); }
 }
@@ -11,7 +11,8 @@ const words: Record<string, string> = {
   offline: "Sofalark's sign-in can't be reached. Check your connection and try again.", email: "That doesn't look like an email address.",
   code: "That's not the code. Look for the newest email from Sofalark.", expired: 'That code no longer works. Ask for a new one.', slow: 'That was a lot of tries. Wait an hour and try again.',
   busy: 'Too many people are signing in today. Try again tomorrow; Pro stays on where it is.', mail: "The email couldn't be sent. Check the address and try again.", signedout: 'This TV is no longer signed in.',
-  nopro: 'Only the person who has Sofalark Pro can do that.', member: 'Only the person who has Sofalark Pro can do that.', gone: 'That is already off the list.', manage: "Changing the devices needs a new code from the buyer's email.",
+  nopro: 'Only the person who has Sofalark Pro can do that.', member: 'Only the person who has Sofalark Pro can do that.', gone: 'That is already off the list.', store: "Amazon can't confirm this purchase right now. Nothing is lost: it is tried again the next time Sofalark opens.", receipt: "Amazon doesn't confirm this purchase. Write to support@sofalark.com if that's wrong.", refunded: 'This purchase was refunded.', linked: 'This purchase is already used with another email.',
+  manage: "Changing the devices needs a new code from the buyer's email.",
 };
 export interface Vault { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void> }
 /** One question to the server: the answer's text and its status. Throws when nothing answers. */
@@ -22,7 +23,7 @@ export function stateOf(m: Record<string, unknown>): AccountState | undefined {
   const s = str(m.state), email = str(m.email), limit = int(m.limit);
   if (!s || !['active', 'full', 'removed', 'nopro'].includes(s) || !email || limit === undefined) return undefined;
   const devices = list(m.devices).flatMap(x => { const d = obj(x), id = str(d?.id); return id ? [{id, name: str(d!.name) ?? 'Device', me: d!.me === true}] : []; });
-  return {email, limit, standing: s as Standing, devices, used: int(m.used) ?? devices.length, plan: str(m.plan), invite: str(m.invite)};
+  return {email, limit, standing: s as Standing, devices, used: int(m.used) ?? devices.length, plan: str(m.plan), invite: str(m.invite), bought: m.bought === true, screens: int(m.screens)};
 }
 export class Account {
   private token?: string; private kept?: {at: number; state: AccountState};
@@ -38,7 +39,9 @@ export class Account {
     return k.state.standing === 'active' ? bought || this.clock() - k.at < PATIENCE : k.state.standing === 'nopro' && bought;
   }
   /** On every start. Silence and strange answers change nothing. */
-  async refresh() { if (this.token) try { await this.ask('GET', 'me'); } catch { /* stays as it was */ } }
+  async refresh(proof?: string) { if (this.token) try { await this.ask('GET', 'me'); if (proof && this.state?.bought === false) await this.ask('POST', 'purchase', {amazon: proof}); } catch { /* stays as it was */ } }
+  /** Extra screens that were paid for. The same ones may be shown twice; they count once. */
+  addScreens = (proof: string) => this.ask('POST', 'screens', {amazon: proof});
   async sendCode(email: string) { await this.call('POST', 'code', {email: email.trim(), v: 2}, false); }
   async signIn(email: string, code: string) {
     const m = await this.call('POST', 'signin', {email: email.trim(), code: code.trim(), device: await this.device(), name: this.name, platform: 'android', v: 2}, false);

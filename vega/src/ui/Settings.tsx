@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, ScrollView, TextInput, View} from 'react-native';
 import {EPISODES, MOVIES} from '../core/free';
 import {Entry} from '../core/models';
@@ -25,6 +25,7 @@ export function Settings({go}: {go: Go}) {
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{width: u(600), paddingVertical: u(14), paddingLeft: u(10), paddingBottom: u(40)}}>
       <Head>Sofalark Pro</Head>
       <Card title={m.pro ? 'Sofalark Pro is on' : 'Get Sofalark Pro'} text={m.signIn ? `Signed in as ${m.signIn.email}` : m.pro ? 'Thank you!' : 'Every movie and series, and the whole TV guide. Bought it already? Sign in here.'} tap={() => go.to({type: 'pro'})} />
+      {m.mayAddScreens && <View style={{marginTop: u(4)}}><Card title="Add additional screens" text={m.signIn ? `${m.signIn.used} of ${m.signIn.limit} devices in use` : 'Use Pro on more than 5 devices'} tap={() => go.to({type: 'screens'})} /></View>}
       <Head>Sources</Head>
       {m.sources.map(s => (
         <View key={s.id} style={{flexDirection: 'row'}}>
@@ -75,7 +76,7 @@ export function Pro({go, why}: {go: Go; why?: string}) {
       <T size={30} bold>{m.pro ? 'Sofalark Pro is on' : 'Sofalark Pro'}</T>
       {!!why && !m.pro && <T size={17} color={C.lark}>{why}</T>}
       {step === 'offer' && <>
-        {!m.pro && <T size={16} color={C.quiet} style={{maxWidth: u(700)}}>Pay once and keep it. No subscription.</T>}
+        {!m.pro && <T size={16} color={C.quiet} style={{maxWidth: u(700)}}>Pay once and keep it. No subscription. Use it on up to 5 devices at a time, and add more later if you need them.</T>}
         {/* made anew when things change, so that the remote always has a button to stand on */}
         <View key={`${m.pro} ${!!i} ${!!m.price}`} style={{flexDirection: 'row', flexWrap: 'wrap', gap: u(8)}}>
           {!m.pro && m.price && <Button first strong icon="star" text={`Get Pro for ${m.price}`} onPress={() => void m.buy()} />}
@@ -89,17 +90,46 @@ export function Pro({go, why}: {go: Go; why?: string}) {
         {what.map(([a, b]) => <View key={a} style={{backgroundColor: C.panel, borderRadius: u(12), padding: u(14), width: u(620)}}><T size={17} bold>{a}</T><T size={14} color={C.quiet}>{b}</T></View>)}
       </>}
       {step === 'email' && <View style={{width: u(520), gap: u(10)}}>
-        <T size={15} color={C.quiet}>Type the email you use for Sofalark Pro on your phone, or the one somebody shares Pro with. A code comes by email. This TV takes one of the 5 places.</T>
+        <T size={15} color={C.quiet}>Type the email you use for Sofalark Pro on your phone, or the one somebody shares Pro with. A code comes by email. This TV takes one of the places.</T>
         <Field first hint="Email" value={email} change={setEmail} />
-        <View style={{flexDirection: 'row', gap: u(8)}}><Button strong text={m.busy ? 'Sending…' : 'Send me a code'} onPress={() => void run(a => a.sendCode(email), () => setStep('code'))} /><Button text="Back" onPress={() => setStep('offer')} /></View>
+        <View style={{flexDirection: 'row', gap: u(8)}}><Button strong text={m.busy ? 'Sending…' : 'Send me a code'} onPress={() => void run(a => a.sendCode(email), () => setStep('code'))} style={{flex: 1}} /><Button text="Back" onPress={() => setStep('offer')} /></View>
       </View>}
       {step === 'code' && <View style={{width: u(520), gap: u(10)}}>
         <T size={15} color={C.quiet}>{`Type the code from the email to ${email.trim()}.`}</T>
         <Field first numbers hint="Code" value={code} change={setCode} />
-        <View style={{flexDirection: 'row', gap: u(8)}}><Button strong text={m.busy ? 'Checking…' : 'Sign in'} onPress={() => void run(a => a.signIn(email, code), () => { setStep('offer'); setCode(''); })} /><Button text="Another email" onPress={() => setStep('email')} /></View>
+        <View style={{flexDirection: 'row', gap: u(8)}}><Button strong text={m.busy ? 'Checking…' : 'Sign in'} onPress={() => void run(a => a.signIn(email, code), () => { setStep('offer'); setCode(''); void m.lookAtShop(); })} style={{flex: 1}} /><Button text="Another email" onPress={() => setStep('email')} /></View>
       </View>}
       {!!bad && <T color={C.beak} size={15}>{bad}</T>}
     </ScrollView>
+  );
+}
+/** More devices than the first five: choose how many, see what it costs, pay once. */
+export function Screens({go}: {go: Go}) {
+  const m = useModel(), i = m.signIn, left = i?.screens ?? 0, [count, setCount] = useState(1), [before, setBefore] = useState<number>(), [bad, setBad] = useState<string>();
+  const prices = m.screenPrices, offered = [1, 2, 3, 4, 5].filter(n => n <= left && prices?.[n]), n = offered.includes(count) ? count : 1, added = before !== undefined && i ? i.limit - before : 0;
+  useEffect(() => { void m.loadScreens(); void m.withAccount(a => a.refresh()); }, []);
+  const line = (a: string, b: string) => <View key={a} style={{flexDirection: 'row', width: u(440)}}><T size={16} style={{flex: 1}}>{a}</T><T size={16} bold>{b}</T></View>;
+  const note = (s: string) => <T size={16} style={{maxWidth: u(680)}}>{s}</T>, back = <Button first text="Back" onPress={() => go.back()} />;
+  return (
+    <View style={{flex: 1, paddingHorizontal: u(70), paddingVertical: u(34), gap: u(14), alignItems: 'flex-start'}}>
+      {added > 0 ? <><T size={30} bold>{added === 1 ? '1 screen added' : `${added} screens added`}</T>
+        {note(`Sofalark Pro now works on up to ${i!.limit} devices at a time. Sign in on the new ones with your email, or add the email of someone you share with in Sofalark on your phone.`)}
+        <Button first strong text="Done" onPress={() => go.back()} /></> : <>
+        <T size={30} bold>Add additional screens</T>
+        <T size={16} color={C.quiet} style={{maxWidth: u(680)}}>Each one lets Sofalark Pro run on one more phone, tablet or TV at a time. You pay once and keep them.</T>
+        {!i ? <>{note('Extra screens are kept with your email, so they work on every kind of device. Sign in first.')}<Button first strong text="Sign in" onPress={() => { go.back(); go.to({type: 'pro'}); }} /></>
+          : i.screens === undefined ? <>{note("To add screens here, sign out on this TV and sign in again with the buyer's email.")}{back}</>
+          : left === 0 ? <>{note(`You have ${i.limit} screens, the most one account can have.`)}{back}</>
+          : !offered.length ? <>{note(prices ? "Amazon didn't answer with a price. Check your connection, or add screens in Sofalark on your other device with the same email." : 'Asking Amazon for the price…')}{back}</>
+          : <>
+            <View style={{flexDirection: 'row', gap: u(6)}}>{offered.map(x => <Spot key={x} first={x === 1} radius={30} onPress={() => setCount(x)} label={x === 1 ? '1 screen' : `${x} screens`}><View style={{width: u(50), height: u(50), margin: u(2), borderRadius: u(25), alignItems: 'center', justifyContent: 'center', backgroundColor: x === n ? C.lark : C.velvet}}><T size={19} bold color={x === n ? C.night : C.white}>{String(x)}</T></View></Spot>)}</View>
+            <View style={{gap: u(5)}}>{line('Screens now', String(i.limit))}{line('After this', String(i.limit + n))}{line(n === 1 ? '1 screen' : `${n} screens${prices![1] ? `, ${prices![1]} each` : ''}`, prices![n])}</View>
+            <View style={{flexDirection: 'row', gap: u(8), alignItems: 'center', width: u(440)}}><Button strong text={m.busy ? 'One moment…' : `Pay ${prices![n]}`} onPress={() => { if (m.busy) return; setBad(undefined); setBefore(i.limit); void m.buyScreens(n).then(setBad); }} style={{flex: 1}} /><Button text="Back" onPress={() => go.back()} /></View>
+            <T size={13} color={C.quiet}>If the Sofalark sign-in is deleted, the extra screens go with it.</T>
+          </>}
+      </>}
+      {!!bad && <T color={C.lark} size={15} style={{maxWidth: u(680)}}>{bad}</T>}
+    </View>
   );
 }
 export function Search({go}: {go: Go}) {

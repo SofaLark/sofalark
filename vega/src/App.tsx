@@ -7,7 +7,7 @@ import {Home} from './ui/Home';
 import {Live} from './ui/Live';
 import {PlayerScreen} from './ui/Player';
 import {Posters} from './ui/Posters';
-import {AddSource, Pro, Search, Settings, Welcome} from './ui/Settings';
+import {AddSource, Pro, Screens, Search, Settings, Welcome} from './ui/Settings';
 import {Show, Title} from './ui/Title';
 import {IconName} from './ui/icons';
 
@@ -48,7 +48,7 @@ export function App() {
         </View>
       </PlaceOf.Provider>
       {stack.map(({p, place: q}, i) => <PlaceOf.Provider key={i} value={q}><View style={[{flex: 1}, hide(playing || i < stack.length - 1)]}>
-        {p.type === 'title' ? <Title entry={p.entry} /> : p.type === 'show' ? <Show {...p} /> : p.type === 'add' ? <AddSource go={go} /> : <Pro go={go} why={p.why} />}
+        {p.type === 'title' ? <Title entry={p.entry} /> : p.type === 'show' ? <Show {...p} /> : p.type === 'add' ? <AddSource go={go} /> : p.type === 'screens' ? <Screens go={go} /> : <Pro go={go} why={p.why} />}
       </View></PlaceOf.Provider>)}
       {playing && <PlayerScreen />}
     </View>

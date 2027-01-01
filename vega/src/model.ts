@@ -6,9 +6,10 @@ import {Shelves} from './core/shelves';
 import {FreeTitles} from './core/free';
 import {forgetSource, History, keyOf, noHistory, share, stopped, toggleFavourite, tunedIn, Watched} from './core/history';
 import {demo} from './demo';
-import {Account} from './core/account';
+import {Account, AccountError} from './core/account';
 import {keep} from './platform/keep';
 import {shop} from './platform/shop';
+import {Paid} from './platform/types';
 
 export const fetchText: Fetcher = async (address, patience = 45) => {
   const c = new AbortController(), t = setTimeout(() => c.abort(), patience * 1000);
@@ -19,7 +20,8 @@ export const fetchText: Fetcher = async (address, patience = 45) => {
     return await r.text();
   } catch (e) { throw e instanceof SourceError ? e : wrong.offline(); } finally { clearTimeout(t); }
 };
-const SIGN_IN = 'https://sofalark-accounts.owenhouligan.workers.dev';
+declare const __SIGN_IN__: string | undefined; // only the preview in a browser sets it
+const SIGN_IN = typeof __SIGN_IN__ === 'string' ? __SIGN_IN__ : 'https://sofalark-accounts.owenhouligan.workers.dev';
 const account = new Account(SIGN_IN, 'Fire TV', keep, async (method, address, token, body) => {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
   try { const r = await fetch(address, {method, body, signal: c.signal, headers: {...(token ? {Authorization: `Bearer ${token}`} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}}); return [await r.text(), r.status]; } finally { clearTimeout(t); }
@@ -49,11 +51,42 @@ class Model {
     const s = this.sources.find(x => x.id === id) ?? this.sources[0];
     if (s) this.choose(s);
     void account.refresh().then(() => this.tell());
-    this.price = await shop.price(); const o = await shop.owned();
-    if (o !== null) this.setPro(o); else this.tell(); // no answer from the shop changes nothing
+    this.price = await shop.price(); this.tell();
+    await this.lookAtShop();
   }
   private write = (k: string, v: unknown) => void keep.set(k, JSON.stringify(v)).catch(() => {});
   private setPro(on: boolean) { this.bought = on; this.write('pro', on); this.tell(); }
+  /** What was bought here, and what of it the server hasn't heard of. No answer from the shop changes nothing. */
+  async lookAtShop() {
+    const o = await shop.owned();
+    if (!o) return;
+    this.setPro(o.pro);
+    if (!account.state) return;
+    if (o.proof && account.state.bought === false) await account.refresh(o.proof);
+    for (const s of o.screens) await this.deliver(s);
+    this.tell();
+  }
+  /** Gives the server screens that were paid for. Until it says yes the shop keeps them open, and they come here again at the next start. */
+  private async deliver(s: Paid): Promise<string | undefined> {
+    try { await account.addScreens(s.proof); s.delivered(); return undefined; } catch (e) {
+      const c = (e as AccountError).code;
+      if (c === 'refunded' || c === 'linked') { s.delivered(); return (e as Error).message; }
+      return "You've paid, but Sofalark's sign-in can't add the screens right now. That happens by itself the next time you open Sofalark with a connection.";
+    }
+  }
+  /** For the buyer only: whoever Pro is shared with uses the buyer's screens. */
+  get mayAddScreens() { return this.pro && !account.state?.plan && (this.bought || !!account.state?.bought); }
+  screenPrices: Record<number, string> | null = null;
+  async loadScreens() { this.screenPrices = await shop.screenPrices(); this.tell(); }
+  /** Gives what went wrong, in words. */
+  async buyScreens(n: number): Promise<string | undefined> {
+    if (this.busy || !account.state) return undefined;
+    this.busy = true; this.tell();
+    const r = await shop.buyScreens(n);
+    const bad = r === 'not' ? undefined : r === 'failed' ? "Amazon couldn't finish the purchase. Check your connection and try again in a moment." : r === 'later' ? 'Your payment is on its way. The screens are added by themselves the next time you open Sofalark.' : await this.deliver(r);
+    this.busy = false; this.tell();
+    return bad;
+  }
   async buy() { if (this.busy) return; this.busy = true; this.tell(); const r = await shop.buy(); this.busy = false; if (r === 'bought') this.setPro(true); else this.tell(); return r; }
 
   /** Does something with the sign-in. Gives what went wrong, in words. */
