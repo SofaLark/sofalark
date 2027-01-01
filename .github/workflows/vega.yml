@@ -34,8 +34,13 @@ jobs:
         run: |
           source "$HOME/vega/env"
           vega project doctor || echo "::warning::vega project doctor has remarks, see the log"
-          npm run build
-          find build -name "*.vpkg" -exec ls -l {} \;
-          mkdir -p ../out; find build -name "*.vpkg" -path "*elease*" -exec cp {} ../out/ \;; ls ../out/*.vpkg
+          # Amazon wants a number above 0 that is higher every time. The version in manifest.toml has to go up too.
+          export BUILD=$(( $(date +%s) / 60 - 29000000 ))
+          npm run build -- --build-number "$BUILD"
+          # Fire TV sticks are armv7. The same check as at Amazon's upload.
+          mkdir -p ../out; cp build/armv7-release/*.vpkg ../out/Sofalark-Vega.vpkg
+          vega exec vpt info ../out/Sofalark-Vega.vpkg | tee /tmp/info; grep -q "$BUILD" /tmp/info
+          vega exec vpt validate ../out/Sofalark-Vega.vpkg
+          ls -l ../out; echo "Build number $BUILD"
       - uses: actions/upload-artifact@v4
         with: { name: sofalark-vega, path: out/*.vpkg, retention-days: 30 }
