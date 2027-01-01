@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddToQueue
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -35,6 +36,10 @@ import androidx.compose.ui.unit.sp
 import com.sofalark.core.AccountState
 import com.sofalark.core.AccountState.Standing
 import java.util.Date
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 
 @Composable private fun Big(text: String) = Text(text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
@@ -152,6 +157,43 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     }
 }
 
+/** More devices than the first five: choose how many, see what it costs, pay once. */
+@Composable fun ScreensView() {
+    val a = androidx.activity.compose.LocalActivity.current; val s = Pro.signIn; val left = s?.screens ?: 0
+    var count by remember { mutableIntStateOf(1) }; var before by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { Pro.message = null; Pro.loadScreens(); Pro.lookAtSignIn() }
+    val added = before?.let { b -> (s?.limit ?: b) - b } ?: 0
+    Page("", Go::back, cross = true) { p -> Form(p) {
+        if (added > 0) {
+            Big(if (added == 1) "1 screen added" else "$added screens added")
+            Body("Sofalark Pro now works on up to ${s?.limit} devices at a time. Sign in on the new ones with your email, or add the email of someone you share with.")
+            LarkButton("Done", onClick = Go::back)
+            return@Form
+        }
+        Big("Add additional screens")
+        Body("Each one lets Sofalark Pro run on one more phone, tablet or TV at a time. You pay once and keep them.")
+        when {
+            s == null -> { Body("Extra screens are kept with your email, so they work on every kind of device. Sign in first."); LarkButton("Sign in") { Pro.toSignIn() } }
+            s.screens == null -> { Body("First show that this is your email: it takes a code."); LarkButton("Continue") { Go.close(Spot.Screens); Go.to(Spot.Devices) } }
+            left == 0 -> Text("You have ${s.limit} screens, the most one account can have.", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Pro.screenPrices.isEmpty() -> Body(if (!Pro.pricesAsked) "Asking ${Pro.shop.name} for the price…" else "${Pro.shop.name} didn't answer with a price. Check your connection, or add screens in Sofalark on your other device with the same email.")
+            else -> {
+                val most = minOf(left, SCREENS_AT_ONCE); if (count > most) count = most
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { for (n in 1..most) if (n in Pro.screenPrices) Box(
+                    Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (n == count) Lark else Velvet).clickable(onClickLabel = "Choose") { count = n }.semantics { contentDescription = if (n == 1) "1 screen" else "$n screens"; selected = n == count },
+                    contentAlignment = Alignment.Center) { Text("$n", color = if (n == count) Night else androidx.compose.ui.graphics.Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) } }
+                Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((x, y) in listOf("Screens now" to "${s.limit}", "After this" to "${s.limit + count}", (if (count == 1) "1 screen" else "$count screens") + (Pro.screenPrices[1]?.takeIf { count > 1 }?.let { ", $it each" } ?: "") to (Pro.screenPrices[count] ?: "")))
+                        Row(Modifier.fillMaxWidth()) { Text(x, Modifier.weight(1f), fontSize = 16.sp); Text(y, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                LarkButton("Pay ${Pro.screenPrices[count] ?: ""}", busy = Pro.busy) { before = s.limit; a?.let { Pro.buyScreens(it, count) } }
+                Small("If you delete your Sofalark sign-in, the extra screens go with it.")
+            }
+        }
+        Pro.message?.let { Text(it, color = Lark, fontSize = 15.sp, lineHeight = 21.sp) }
+    } }
+}
+
 /** The devices Pro is on, a way to free a place for a new one, and the people it is shared with. */
 @Composable fun DevicesView() {
     var going by remember { mutableStateOf<AccountState.Device?>(null) }; var naming by remember { mutableStateOf<AccountState.Device?>(null) }
@@ -204,6 +246,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
                     if (!needsCode(d)) IconButton({ naming = d }, enabled = !Pro.busy) { Icon(Icons.Rounded.Edit, "Rename ${d.name}", tint = Lark) }
                     IconButton({ going = d }, enabled = !Pro.busy) { Icon(Icons.Rounded.RemoveCircle, "Remove ${d.name}", tint = Beak) }
                 }
+                if (Pro.mayAddScreens) Line("Add additional screens", Icons.Rounded.AddToQueue, arrow = true) { Go.to(Spot.Screens) }
             }
             s.members?.let { all -> Section("Shared with", "They sign in with their own email and get their own code. Only you can add and remove people.") {
                 for (m in all) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -236,7 +279,7 @@ private fun tell(c: android.content.Context, email: String) = c.startActivity(In
     if (part) Sure("Stop using the Pro of ${s.plan}?", "It turns off on all your phones.", "Stop using it", { part = false }, Pro::leave)
     if (move) Sure("Use it with this email?", "Pro turns off on the devices that are signed in with ${Pro.elsewhere}.", "Use it here", { move = false }) { Pro.moveHere() }
     if (leave) Sure("Sign out?", if (Pro.bought) null else "Pro turns off on this ${com.sofalark.app.tv.device}.", "Sign out", { leave = false }, Pro::signOut)
-    if (delete) Sure("Delete the sign-in?", "The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. The purchase stays with the buyer.", "Delete", { delete = false }) {
+    if (delete) Sure("Delete the sign-in?", "The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. Pro itself stays with the buyer." + if (s.bought && s.limit > 5) " The ${s.limit - 5} extra screens you bought are lost." else "", "Delete", { delete = false }) {
         if (s.manage) Pro.deleteSignIn() else prove = "To delete the sign-in" to Pro::deleteSignIn
     }
 }

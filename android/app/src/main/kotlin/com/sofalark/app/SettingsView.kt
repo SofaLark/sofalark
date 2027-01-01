@@ -77,6 +77,7 @@ object Links {
                     if (Pro.owned) Icons.Rounded.Favorite else Icons.Rounded.Warning, arrow = true) { Go.to(Spot.Devices) }
                 else if (Pro.canShare) Line("Pro is on", Icons.Rounded.Favorite, end = "Share", arrow = true) { Go.to(Spot.Devices) }
                 else if (Pro.owned) Line("Pro is on", Icons.Rounded.Favorite)
+                if (Pro.mayAddScreens) Line("Add additional screens", Icons.Rounded.AddToQueue, arrow = true) { Go.to(Spot.Screens) }
                 if (!Pro.owned && !Pro.askDevices) Line("Get Sofalark Pro", Icons.Rounded.AutoAwesome) { Go.to(Spot.Offer()) }
             }
             if (BuildConfig.TRIAL) Section(note = "This switch is only in the test app.") {
@@ -213,7 +214,7 @@ private val parts = listOf(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(p).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 18.dp)) {
             if (!tv) Image(painterResource(R.drawable.lark), null, Modifier.size(140.dp).align(Alignment.CenterHorizontally))
             Text("Sofalark Pro", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            Text(if (shop) "Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone." else "Have Pro on a phone, or does somebody share it with you? Sign in here with the same email. This device takes one of the 5 places.", color = Quiet, fontSize = 16.sp)
+            Text(if (shop) "Pay once and keep it. No subscription. Use it on up to 5 devices at a time, Android and iPhone, and add more later if you need them." else "Have Pro on a phone, or does somebody share it with you? Sign in here with the same email. This device takes one of the 5 places.", color = Quiet, fontSize = 16.sp)
             // On a TV everything that can be pressed comes first and in one row: what lies below a bar at the bottom can't be reached with a remote.
             if (tv) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

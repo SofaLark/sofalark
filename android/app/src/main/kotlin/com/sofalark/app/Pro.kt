@@ -64,7 +64,7 @@ object Pro {
         try { return withContext(Dispatchers.IO) { try { work(account); null } catch (e: AccountError) { e.words } } } finally { busy = false; show() }
     }
     suspend fun sendCode(email: String) = run { it.sendCode(email) }.also { if (it == null) sent = email to System.currentTimeMillis() }
-    suspend fun signIn(email: String, code: String) = run { it.signIn(email, code, proof()) }.also { if (it == null) sent = null }
+    suspend fun signIn(email: String, code: String) = run { it.signIn(email, code, proof()) }.also { if (it == null) { sent = null; refresh() } } // screens may be waiting for an account
     fun otherEmail() { sent = null }
     private fun proof() = if (pretend && bought) "good." + deviceID() else token
     fun moveHere() = proof()?.let { t -> change { it.move(t) } }
@@ -94,7 +94,7 @@ object Pro {
     // MARK: the shop
 
     val shop: Shop get() = theShop
-    init { if (!BuildConfig.TRIAL) theShop.news = { take(it, false) } }
+    init { if (!BuildConfig.TRIAL) { theShop.news = { take(it, false) }; theShop.paid = ::deliver } }
     private fun noShop() { busy = false; message = shop.silent }
 
     /** A phone keeps an app for days: looks again when Sofalark is opened, at most once an hour. */
@@ -139,6 +139,47 @@ object Pro {
             if (e.bought != null) take(e.bought, false) else if (e.owned) refresh() else if (e.failed) message = "${shop.name} couldn't finish the purchase. Check your connection and try again in a moment."
         }
     }
+    // MARK: extra screens
+
+    /** For the buyer only: whoever Pro is shared with uses the buyer's screens. */
+    val mayAddScreens get() = owned && (canShare || signIn?.bought == true) && signIn?.plan == null
+    var screenPrices by mutableStateOf<Map<Int, String>>(emptyMap()); private set
+    /** The shop was asked and has said what it has to say. */
+    var pricesAsked by mutableStateOf(false); private set
+    fun loadScreens() {
+        if (BuildConfig.TRIAL) { screenPrices = (1..SCREENS_AT_ONCE).associateWith { "CA$%d.00".format(it * 5) }; pricesAsked = true }
+        else shop.screenPrices { screenPrices = it; pricesAsked = true }
+    }
+    private val delivering = HashSet<String>()
+    /** Gives the server what was paid for. Until it says yes the shop keeps the purchase open, and it comes here again with the next look. */
+    private fun deliver(s: Shop.Screens) {
+        if (signIn == null || !delivering.add(s.proof)) return
+        busy = true // nobody pays twice while the first screens are on their way
+        scope.launch {
+            val e = withContext(Dispatchers.IO) { try { account.addScreens(s.proof); null } catch (e: AccountError) { e } }
+            delivering.remove(s.proof); busy = false
+            if (e == null || e.code == "refunded" || e.code == "linked") s.delivered()
+            message = when (e?.code) {
+                null -> null
+                "refunded" -> "These screens were refunded."
+                "linked" -> "These screens are already used with another email."
+                else -> "You've paid, but Sofalark's sign-in can't add the screens right now. That happens by itself the next time you open Sofalark with a connection."
+            }
+            show()
+        }
+    }
+    fun buyScreens(a: Activity, count: Int) {
+        if (busy || signIn == null) return
+        message = null
+        if (BuildConfig.TRIAL) { if (pretend) deliver(Shop.Screens("screens$count." + java.util.UUID.randomUUID().toString().filter { it != '-' }) {}) else message = "This is the test app, so nothing can be bought here."; return }
+        busy = true
+        shop.buyScreens(a, count) { p ->
+            if (delivering.isEmpty()) busy = false
+            if (p == Shop.Paid.LATER) message = "Your payment is on its way. The screens are added by themselves once it's there."
+            if (p == Shop.Paid.FAILED) message = "${shop.name} couldn't finish the purchase. Check your connection and try again in a moment."
+        }
+    }
+
     /** Only in the app called "Sofalark Test". */
     fun tryOut(v: Boolean) { if (BuildConfig.TRIAL) set(v) }
 }

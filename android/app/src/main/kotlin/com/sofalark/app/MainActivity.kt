@@ -42,6 +42,7 @@ sealed interface Spot {
     data class Offer(val reason: String? = null) : Spot
     data object Devices : Spot
     data object SignIn : Spot
+    data object Screens : Spot
     data object Lock : Spot
     data object Groups : Spot
     data object About : Spot
@@ -107,6 +108,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
     is Spot.Offer -> if (Pro.askDevices) DevicesView() else ProOffer(p.reason)
     Spot.Devices -> DevicesView()
     Spot.SignIn -> SignInView()
+    Spot.Screens -> ScreensView()
     Spot.Lock -> LockView()
     Spot.Groups -> GroupsView()
     Spot.About -> AboutView()

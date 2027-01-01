@@ -23,7 +23,9 @@ data class AccountState(
     /** Somebody added this email to their Pro; it waits for a yes. */
     val invite: String? = null,
     /** This email has a purchase of its own, from either store. */
-    val bought: Boolean = false
+    val bought: Boolean = false,
+    /** How many screens the buyer can still add. null: this phone may not add any. */
+    val screens: Int? = null
 ) {
     enum class Standing { ACTIVE, FULL, REMOVED, NOPRO }
     data class Device(val id: String, val name: String, val added: Long, val seen: Long, val me: Boolean,
@@ -40,7 +42,7 @@ data class AccountState(
             return AccountState(m["email"] as? String ?: return null, Json.int(m["limit"]) ?: return null, m["owner"] == true, m["manage"] == true, s, devices,
                 Json.int(m["used"]) ?: devices.size, m["admin"] == true,
                 if (m["members"] == null) null else Json.list(m["members"]).mapNotNull { x -> Member(x["id"] as? String ?: return@mapNotNull null, x["email"] as? String ?: return@mapNotNull null, x["joined"] == true, Json.int(x["devices"]) ?: 0) },
-                Json.int(m["most"]) ?: 4, m["plan"] as? String, m["invite"] as? String, m["bought"] == true)
+                Json.int(m["most"]) ?: 4, m["plan"] as? String, m["invite"] as? String, m["bought"] == true, Json.int(m["screens"]))
         }
     }
 }
@@ -74,7 +76,7 @@ interface AccountVault { var token: String?; var cache: String? }
 fun interface Wire { fun ask(method: String, address: String, token: String?, body: String?): Pair<String, Int> }
 
 /**
- * Sofalark's optional sign-in: one purchase, five places, on any phone of the buyer and of the people they add by email. The server is in the repository's `server/`.
+ * Sofalark's optional sign-in: one purchase, five places and more when extra screens are bought, on any phone of the buyer and of the people they add by email. The server is in the repository's `server/`.
  * Without a sign-in nothing here talks to it. Everything waits for the network and one call waits for the other: never on the main thread.
  */
 class Account(private val base: String, private val device: String, private val name: String, private val vault: AccountVault, private val wire: Wire, private val shop: String = "google") {
@@ -137,6 +139,8 @@ class Account(private val base: String, private val device: String, private val 
     /** Shares Pro with whoever signs in with this email. Nothing is sent to them. */
     @Synchronized fun addMember(email: String) = ask("POST", "members/add", mapOf("email" to email))
     @Synchronized fun removeMember(id: String) = ask("POST", "members/remove", mapOf("id" to id))
+    /** Extra screens: [purchase] is what the shop gave for them. The same one may be shown twice; it counts once. */
+    @Synchronized fun addScreens(purchase: String) = ask("POST", "screens", mapOf(shop to purchase))
     @Synchronized fun join() = ask("POST", "members/join", emptyMap())
     @Synchronized fun leave() = ask("POST", "members/leave", emptyMap())
     @Synchronized fun signOut() = ask("POST", "signout", emptyMap())

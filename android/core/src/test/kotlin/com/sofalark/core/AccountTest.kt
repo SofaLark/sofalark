@@ -57,6 +57,20 @@ class AccountTest {
         a.delete(); assertFalse(a.signedIn); late.refresh(); assertFalse(late.signedIn)
     }
 
+    @Test fun extraScreens() {
+        val m = mail(); get("buyer?email=$m"); val v = Memory(); val a = phone(v); signIn(a, m); assertEquals(5, a.state!!.limit); assertEquals(5, a.state!!.screens)
+        val two = "screens2." + UUID.randomUUID().toString().replace("-", "")
+        up = false; refused("offline") { a.addScreens(two) }; up = true
+        a.addScreens(two); assertEquals(7, a.state!!.limit); assertEquals(3, a.state!!.screens); assertEquals(6, a.state!!.most)
+        a.addScreens(two); assertEquals(7, a.state!!.limit); assertEquals(a.state, phone(v).state)
+        val fire = Account("http://127.0.0.1:8788", UUID.randomUUID().toString(), "Fire TV", Memory(), wire, "amazon"); signIn(fire, m)
+        fire.addScreens("buyer1234=|screens3.${UUID.randomUUID()}"); assertEquals(10, fire.state!!.limit); assertEquals(0, fire.state!!.screens)
+        refused("receipt") { a.addScreens("good." + UUID.randomUUID().toString().replace("-", "")) }
+        val friend = "f" + mail(); a.addMember(friend); val f = phone(); signIn(f, friend); assertEquals(10, f.state!!.limit); assertNull(f.state!!.screens)
+        refused("member") { f.addScreens("screens1." + UUID.randomUUID().toString().replace("-", "")) }
+        get("void?token=$two"); a.refresh(); assertEquals(8, a.state!!.limit) // money back
+    }
+
     @Test fun sharedByEmail() {
         val m = mail(); val e = mail(); get("buyer?email=$m"); val a = phone(); signIn(a, m)
         assertEquals(emptyList<Any>(), a.state!!.members); refused("self") { a.addMember(m) }; refused("email") { a.addMember("nothing") }

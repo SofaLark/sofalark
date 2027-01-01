@@ -27,4 +27,18 @@ interface Shop {
     /** The price as the shop writes it, or null. */
     fun price(done: (String?) -> Unit)
     fun buy(a: Activity, done: (End) -> Unit)
+
+    /**
+     * Extra screens that are paid for and not delivered yet. They come here after buying and with every [look], until [delivered] is called:
+     * the shop then forgets about them, so only once the server has them. Money for what is never delivered goes back by itself.
+     */
+    class Screens(val proof: String, val delivered: () -> Unit)
+    enum class Paid { YES, LATER, NO, FAILED }
+    var paid: (Screens) -> Unit
+    /** What one, two, three… screens cost, as the shop writes it. Empty: it didn't answer, or doesn't sell them. */
+    fun screenPrices(done: (Map<Int, String>) -> Unit)
+    fun buyScreens(a: Activity, count: Int, done: (Paid) -> Unit)
 }
+
+/** The most that can be bought in one go: each number is a product of its own at the shops. */
+const val SCREENS_AT_ONCE = 5
