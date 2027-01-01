@@ -1,0 +1,35 @@
+{
+  "name": "sofalark-vega",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "types": "tsc --noEmit",
+    "preview": "node preview/build.js",
+    "build": "react-native build-vega --build-type Release"
+  },
+  "dependencies": {
+    "@amazon-devices/keplerscript-appstore-iap-lib": "~2.13.0",
+    "@amazon-devices/react-native-async-storage__async-storage": "~2.1.0",
+    "@amazon-devices/react-native-kepler": "~4.0.0",
+    "@amazon-devices/react-native-w3cmedia": "~2.3.0",
+    "react": "19.2.0",
+    "react-native": "0.83.0"
+  },
+  "devDependencies": {
+    "@amazon-devices/kepler-cli-platform": "^0",
+    "@react-native/babel-preset": "0.83.0",
+    "@react-native/metro-config": "0.83.0",
+    "@react-native/typescript-config": "0.83.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "react-dom": "19.2.0",
+    "react-native-web": "^0.21.0",
+    "tsx": "^4.20.0",
+    "typescript": "5.8.3"
+  },
+  "engines": { "node": ">=22.14.0" },
+  "kepler": { "projectType": "application", "appName": "sofalark", "targets": ["tv"], "os": ["vega"], "api": 0.1 }
+}

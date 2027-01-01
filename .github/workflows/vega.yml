@@ -1,0 +1,41 @@
+name: Fire TV app for the newest sticks (Vega)
+
+# Builds the app in vega/ for Fire TVs with Vega OS: a .vpkg for Amazon's Appstore and for trying on a stick. Starts when the VEGA file changes.
+on:
+  push:
+    paths: [VEGA]
+
+concurrency: { group: vega, cancel-in-progress: false }
+permissions: { contents: read }
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { working-directory: vega } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: Room for Amazon's kit
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc; df -h / | tail -1
+      - name: Test the engine
+        run: npm ci --no-audit --no-fund && npm test && npm run types
+      - name: Amazon's Vega kit
+        env: { NONINTERACTIVE: "true", SKIP_VVD_INSTALL: "true" }
+        run: |
+          set -euo pipefail
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          bash "$RUNNER_TEMP/get_vvm.sh"
+          source "$HOME/vega/env"; vega --version
+      - name: Build
+        run: |
+          source "$HOME/vega/env"
+          vega project doctor || echo "::warning::vega project doctor has remarks, see the log"
+          npm run build
+          find build -name "*.vpkg" -exec ls -l {} \;
+          mkdir -p ../out; find build -name "*.vpkg" -path "*elease*" -exec cp {} ../out/ \;; ls ../out/*.vpkg
+      - uses: actions/upload-artifact@v4
+        with: { name: sofalark-vega, path: out/*.vpkg, retention-days: 30 }

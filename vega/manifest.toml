@@ -1,0 +1,68 @@
+schema-version = 1
+
+[package]
+id = "com.sofalark.app"          # the same as the app for the other Fire TVs: one page in the store, one purchase
+title = "Sofalark"
+version = "1.0.0"
+icon = "@image/icon.png"
+
+[os.version]
+min = "2.0"
+target = "2.0"
+
+[components]
+[[components.interactive]]
+id = "com.sofalark.app.main"
+runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
+categories = ["com.amazon.category.main", "com.amazon.category.kepler.media"]
+launch-type = "singleton"
+
+[processes]
+[[processes.group]]
+component-ids = ["com.sofalark.app.main"]
+
+[offers]
+[[offers.interaction]]
+id = "com.sofalark.app.main"
+
+# People add their own servers, and many of those have no https.
+[network-traffic-policy.cleartext]
+allowed-domains = ["*"]
+
+[wants]
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
+[[wants.service]]
+id = "com.amazon.inputd.service"
+[[wants.service]]
+id = "com.amazon.network.service"
+[[wants.service]]
+id = "com.amazon.media.server"
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+[[wants.service]]
+id = "com.amazon.media.playersession.service"
+[[wants.service]]
+id = "com.amazon.mediabuffer.service"
+[[wants.service]]
+id = "com.amazon.mediatransform.service"
+[[wants.service]]
+id = "com.amazon.audio.stream"
+[[wants.service]]
+id = "com.amazon.audio.control"
+[[wants.service]]
+id = "com.amazon.audio.system"
+[[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+[[wants.service]]
+id = "com.amazon.iap.core.service"
+[[wants.module]]
+id = "/com.amazon.iap.core@IIAPCoreUI"
+[[wants.service]]
+id = "com.amazon.iap.tester.service"
+[[wants.module]]
+id = "/com.amazonappstore.iap.tester@IIAPTesterUI"
+
+[needs]
+[[needs.module]]
+id = "/com.amazon.kepler.appstore.iap.purchase.core@IAppstoreIAPPurchaseCoreService"

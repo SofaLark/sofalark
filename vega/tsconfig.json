@@ -1,0 +1,5 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": { "types": ["node"], "resolveJsonModule": true, "noEmit": true, "lib": ["es2022", "dom"] },
+  "include": ["src", "test"]
+}

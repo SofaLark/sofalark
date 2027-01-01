@@ -1,0 +1,82 @@
+import {int, list, obj, str} from './read';
+
+/** The optional sign-in: Pro bought on a phone, or shared by somebody, used on this TV. The same server and rules as the other apps. */
+export type Standing = 'active' | 'full' | 'removed' | 'nopro';
+export interface Device { id: string; name: string; me: boolean }
+export interface AccountState { email: string; limit: number; standing: Standing; devices: Device[]; used: number; plan?: string; invite?: string }
+export class AccountError extends Error {
+  constructor(readonly code: string) { super(words[code] ?? 'Something went wrong on our side. Try again in a while.'); }
+}
+const words: Record<string, string> = {
+  offline: "Sofalark's sign-in can't be reached. Check your connection and try again.", email: "That doesn't look like an email address.",
+  code: "That's not the code. Look for the newest email from Sofalark.", expired: 'That code no longer works. Ask for a new one.', slow: 'That was a lot of tries. Wait an hour and try again.',
+  busy: 'Too many people are signing in today. Try again tomorrow; Pro stays on where it is.', mail: "The email couldn't be sent. Check the address and try again.", signedout: 'This TV is no longer signed in.',
+  nopro: 'Only the person who has Sofalark Pro can do that.', member: 'Only the person who has Sofalark Pro can do that.', gone: 'That is already off the list.', manage: "Changing the devices needs a new code from the buyer's email.",
+};
+export interface Vault { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void> }
+/** One question to the server: the answer's text and its status. Throws when nothing answers. */
+export type Wire = (method: string, address: string, token?: string, body?: string) => Promise<[string, number]>;
+const PATIENCE = 30 * 86400_000;
+
+export function stateOf(m: Record<string, unknown>): AccountState | undefined {
+  const s = str(m.state), email = str(m.email), limit = int(m.limit);
+  if (!s || !['active', 'full', 'removed', 'nopro'].includes(s) || !email || limit === undefined) return undefined;
+  const devices = list(m.devices).flatMap(x => { const d = obj(x), id = str(d?.id); return id ? [{id, name: str(d!.name) ?? 'Device', me: d!.me === true}] : []; });
+  return {email, limit, standing: s as Standing, devices, used: int(m.used) ?? devices.length, plan: str(m.plan), invite: str(m.invite)};
+}
+export class Account {
+  private token?: string; private kept?: {at: number; state: AccountState};
+  constructor(private readonly base: string, private readonly name: string, private readonly vault: Vault, private readonly wire: Wire, private readonly clock = Date.now) {}
+  get state() { return this.kept?.state; }
+  async open() {
+    try { const v = obj(JSON.parse((await this.vault.get('account')) ?? 'null')), s = v && stateOf(obj(v.state) ?? {}); this.token = v && str(v.token); if (this.token && s) this.kept = {at: int(v!.at) ?? 0, state: s}; } catch { /* as if signed out */ }
+  }
+  /** Without an answer from the server Pro stays on for a month. A purchase on this TV isn't switched off for the server's silence. */
+  allows(bought: boolean): boolean {
+    const k = this.kept;
+    if (!k) return bought;
+    return k.state.standing === 'active' ? bought || this.clock() - k.at < PATIENCE : k.state.standing === 'nopro' && bought;
+  }
+  /** On every start. Silence and strange answers change nothing. */
+  async refresh() { if (this.token) try { await this.ask('GET', 'me'); } catch { /* stays as it was */ } }
+  async sendCode(email: string) { await this.call('POST', 'code', {email: email.trim(), v: 2}, false); }
+  async signIn(email: string, code: string) {
+    const m = await this.call('POST', 'signin', {email: email.trim(), code: code.trim(), device: await this.device(), name: this.name, platform: 'android', v: 2}, false);
+    this.token = str(m.token);
+    if (!this.token) throw new AccountError('server');
+    await this.keep(m);
+  }
+  useHere = () => this.ask('POST', 'here', {});
+  join = () => this.ask('POST', 'members/join', {});
+  signOut = () => this.ask('POST', 'signout', {});
+
+  /** Made once on this TV, and of no use to anybody else. */
+  private async device(): Promise<string> {
+    const has = await this.vault.get('device');
+    if (has) return has;
+    let id = ''; while (id.length < 32) id += Math.floor(Math.random() * 16).toString(16);
+    await this.vault.set('device', id);
+    return id;
+  }
+  private async ask(method: string, path: string, body?: object) { await this.keep(await this.call(method, path, body)); }
+  private async keep(m: Record<string, unknown>) {
+    const s = stateOf(m);
+    if (!s) { if (m.state === 'signedout') await this.forget(); return; }
+    const {token: _, ...state} = m;
+    this.kept = {at: this.clock(), state: s};
+    await this.vault.set('account', JSON.stringify({token: this.token, at: this.kept.at, state}));
+  }
+  private async forget() { this.token = undefined; this.kept = undefined; await this.vault.set('account', 'null'); }
+  private async call(method: string, path: string, body?: object, signed = true): Promise<Record<string, unknown>> {
+    if (signed && !this.token) throw new AccountError('signedout');
+    let m: Record<string, unknown> | undefined, status = 0;
+    // Only the server's own words count: a Wi-Fi's login page must not sign anybody out.
+    try { const [text, n] = await this.wire(method, `${this.base}/v1/${path}`, signed ? this.token : undefined, body && JSON.stringify(body)); status = n; m = obj(JSON.parse(text)); } catch { throw new AccountError('offline'); }
+    if (!m) throw new AccountError('offline');
+    if (status >= 200 && status < 300) return m;
+    const e = str(m.error);
+    if (!e) throw new AccountError('offline');
+    if (e === 'signedout' && signed) await this.forget();
+    throw new AccountError(e);
+  }
+}
