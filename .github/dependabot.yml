@@ -1,0 +1,25 @@
+# Opens pull requests to update dependencies that have known vulnerabilities or are out of date.
+# This file only controls update PRs. Dependabot *alerts* (the real always-on CVE watch) are turned
+# on separately in the repository's Settings -> Advanced Security, and work even while the repo is private.
+# Dependabot reads this file from the repository's default branch.
+version: 2
+updates:
+  # The sign-in server (Cloudflare Worker). Security updates are opened as soon as an advisory lands.
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # One combined PR for routine version bumps, so the inbox stays quiet.
+      server-deps:
+        patterns: ["*"]
+
+  # The GitHub Actions used by the workflows (checkout, setup-node, and so on).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5

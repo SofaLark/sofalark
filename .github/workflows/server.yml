@@ -20,6 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci --no-fund --no-audit && npm test
+      # Stop the deploy if a dependency the live server actually ships has a known vulnerability.
+      # Dev-only tools (wrangler, miniflare) are left out: they never run in production.
+      - name: Check shipped dependencies for known vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
       - name: Put it on Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
