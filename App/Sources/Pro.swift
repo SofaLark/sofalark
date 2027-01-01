@@ -19,6 +19,8 @@ enum SignIn {
 @MainActor
 final class Pro: ObservableObject {
     static let id = "com.sofalark.app.pro"
+    /// One more device on the account. Can be bought again and again, so it is kept by our server and not by the App Store.
+    static let screenID = "com.sofalark.app.screen"
     /// Pro is on: bought (or signed in with the buyer's email), and this device has one of the five places.
     @Published private(set) var owned = UserDefaults.standard.bool(forKey: "pro")
     @Published private(set) var bought = false
@@ -32,6 +34,7 @@ final class Pro: ObservableObject {
     @Published private(set) var elsewhere: String?
     private var receipt: String?
     @Published private(set) var product: Product?
+    @Published private(set) var screen: Product?
     @Published private(set) var busy = false
     @Published var message: String?
     private var updates: Task<Void, Never>?
@@ -56,8 +59,8 @@ final class Pro: ObservableObject {
         }
         updates = Task { [weak self] in
             for await r in Transaction.updates {
-                if case .verified(let t) = r { await t.finish() }
-                await self?.refresh()
+                if case .verified(let t) = r, t.productID != Self.screenID { await t.finish() }
+                await self?.refresh() // delivers screens too
             }
         }
         Task { await refresh(); await load() }
@@ -66,6 +69,7 @@ final class Pro: ObservableObject {
 
     func load() async {
         if product == nil { product = try? await Product.products(for: [Self.id]).first }
+        if screen == nil, account != nil { screen = try? await Product.products(for: [Self.screenID]).first }
     }
 
     /// iOS keeps an app for days: a phone that was taken off the list notices when Sofalark is opened again.
@@ -93,6 +97,7 @@ final class Pro: ObservableObject {
         receipt = proof
         showSeats() // what is known already, before anybody is asked
         await account?.refresh(receipt: proof)
+        if ask { await deliverScreens() }
         if has, account?.signedIn != true { seats.checkIn() }
         showSeats()
     }
@@ -139,6 +144,8 @@ final class Pro: ObservableObject {
     var canSignIn: Bool { account != nil }
     /// Places in use, by everybody.
     var used: Int { shared ? signIn?.used ?? devices.count : devices.count }
+    /// Places there are: five, and the screens that were added.
+    var limit: Int { shared ? signIn?.limit ?? Seats.limit : Seats.limit }
     /// Who shares their Pro with this phone, partly hidden.
     var sharedBy: String? { signIn?.plan }
     func person(_ d: Seats.Device) -> String? { signIn?.devices.first { $0.id == d.id }?.who }
@@ -207,6 +214,52 @@ final class Pro: ObservableObject {
             @unknown default: break
             }
         } catch { message = error.localizedDescription }
+    }
+
+    // MARK: extra screens
+
+    /// For the buyer only: whoever Pro is shared with uses the buyer's screens.
+    var mayAddScreens: Bool { account != nil && owned && sharedBy == nil }
+    /// What this many screens cost, in the App Store's own words.
+    func price(of n: Int) -> String? { screen.map { ($0.price * Decimal(n)).formatted($0.priceFormatStyle) } }
+
+    /// True when they are on the account.
+    func buyScreens(_ n: Int) async -> Bool {
+        guard !busy, let a = account, a.signedIn else { return false }
+        busy = true; message = nil
+        defer { busy = false }
+        await load()
+        guard let p = screen else { message = "The App Store didn't answer. Check your connection and try again."; return false }
+        do {
+            switch try await p.purchase(options: [.quantity(n)]) {
+            case .success(let r):
+                guard case .verified = r else { message = "The App Store couldn't confirm this purchase. You haven't been given the screens yet; write to support@sofalark.com if you were charged."; return false }
+                let done = await deliver(r)
+                if !done { message = message ?? "You've paid, but Sofalark's sign-in can't be reached right now. The screens are added by themselves the next time you open Sofalark with a connection." }
+                return done
+            case .pending: message = "Your purchase is waiting for approval. The screens are added by themselves once it's approved."
+            case .userCancelled: break
+            @unknown default: break
+            }
+        } catch { message = error.localizedDescription }
+        return false
+    }
+    /// Screens that were paid for and aren't on the account yet: bought without a connection, or approved by a parent later.
+    private func deliverScreens() async {
+        guard account?.signedIn == true else { return }
+        for await r in Transaction.unfinished { if case .verified(let t) = r, t.productID == Self.screenID { _ = await deliver(r) } }
+    }
+    /// The App Store counts them as delivered only after our server has them. Until then it keeps showing them to us.
+    private func deliver(_ r: VerificationResult<Transaction>) async -> Bool {
+        guard case .verified(let t) = r, let a = account else { return false }
+        do { try await a.addScreens(r.jwsRepresentation) } catch AccountError.said(let why) where why == "refunded" || why.hasPrefix("linked") {
+            await t.finish() // used already, or the money went back
+            message = why == "refunded" ? "The App Store refunded these screens." : "These screens are already used with another email."
+            return false
+        } catch { return false }
+        await t.finish()
+        showSeats()
+        return true
     }
 
     func restore() async {

@@ -1,18 +1,44 @@
 {
-  "identifier" : "5E1A7C40",
-  "nonRenewingSubscriptions" : [],
-  "products" : [
+  "identifier": "5E1A7C40",
+  "nonRenewingSubscriptions": [],
+  "products": [
     {
-      "displayPrice" : "29.99",
-      "familyShareable" : false,
-      "internalID" : "6C0A11E1",
-      "localizations" : [ { "description" : "More sources, the whole guide, small window, locked groups.", "displayName" : "Sofalark Pro", "locale" : "en_US" } ],
-      "productID" : "com.sofalark.app.pro",
-      "referenceName" : "Pro",
-      "type" : "NonConsumable"
+      "displayPrice": "29.99",
+      "familyShareable": false,
+      "internalID": "6C0A11E1",
+      "localizations": [
+        {
+          "description": "More sources, the whole guide, small window, locked groups.",
+          "displayName": "Sofalark Pro",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.sofalark.app.pro",
+      "referenceName": "Pro",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "5.00",
+      "familyShareable": false,
+      "internalID": "6C0A11E2",
+      "localizations": [
+        {
+          "description": "One more device for Sofalark Pro.",
+          "displayName": "Extra screen",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.sofalark.app.screen",
+      "referenceName": "Extra screen",
+      "type": "Consumable"
     }
   ],
-  "settings" : { "_storefront" : "CAN" },
-  "subscriptionGroups" : [],
-  "version" : { "major" : 3, "minor" : 0 }
+  "settings": {
+    "_storefront": "CAN"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
 }

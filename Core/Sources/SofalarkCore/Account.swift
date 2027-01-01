@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Sofalark's optional sign-in: one purchase, five places, on any phone of the buyer and of the people they add by email. The server side is in `server/`.
+/// Sofalark's optional sign-in: one purchase, five places and more when extra screens are bought, on any phone of the buyer and of the people they add by email. The server side is in `server/`.
 /// Nobody needs it to use or buy the app. Without it nothing here talks to a server.
 public struct AccountState: Codable, Equatable, Sendable {
     public struct Device: Codable, Equatable, Identifiable, Sendable {
@@ -37,6 +37,8 @@ public struct AccountState: Codable, Equatable, Sendable {
     public var plan: String?
     /// Somebody added this email to their Pro; it waits for a yes.
     public var invite: String?
+    /// How many screens the buyer can still add, on a phone that may do so.
+    public var screens: Int?
 }
 
 public enum AccountError: Error, Equatable, LocalizedError {
@@ -155,6 +157,8 @@ public enum AccountError: Error, Equatable, LocalizedError {
     /// Shares Pro with whoever signs in with this email. Nothing is sent to them.
     public func add(member email: String) async throws { try await ask("POST", "members/add", ["email": email]) }
     public func remove(member id: String) async throws { try await ask("POST", "members/remove", ["id": id]) }
+    /// Extra screens: `proof` is the App Store's signed text for them. The same one may be shown twice; it counts once.
+    public func addScreens(_ proof: String) async throws { try await ask("POST", "screens", ["receipt": proof]) }
     public func join() async throws { try await ask("POST", "members/join", [:]) }
     public func leave() async throws { try await ask("POST", "members/leave", [:]) }
     public func signOut() async throws { try await ask("POST", "signout", [:]) }

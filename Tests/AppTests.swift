@@ -362,6 +362,9 @@ final class AppTests: XCTestCase {
         pro.devices.forEach(pro.remove); UserDefaults.standard.set(false, forKey: "seat.removed")
         await pro.refresh(); step("look for a purchase"); XCTAssertFalse(pro.bought); XCTAssertFalse(pro.owned)
         await pro.load(); step("load the price"); print("DEMO price \(pro.product?.displayPrice ?? "no product")")
+        print("DEMO screens \(pro.price(of: 1) ?? "no product"), three \(pro.price(of: 3) ?? "")"); XCTAssertNotNil(pro.price(of: 3))
+        if case .success(.verified(let t)) = try await XCTUnwrap(pro.screen).purchase(options: [.quantity(3)]) { XCTAssertEqual(t.purchasedQuantity, 3); XCTAssertEqual(t.productType, .consumable); await t.finish() } else { XCTFail("screens") }
+        step("three screens")
         await pro.buy(); step("buy")
         try await wait(15, "buying") { pro.owned }
         print("DEMO devices \(pro.devices.map(\.name))")

@@ -153,7 +153,12 @@ final class ScreenTests: XCTestCase {
         digits.tap(); digits.typeText(try get("code?email=" + email))
         // The buyer's own code: this phone may add people and remove phones.
         let row = app.buttons["Pro, on 3 of 5 devices"], friend = "f" + email
-        XCTAssertTrue(row.waitForExistence(timeout: 60)); shot("34 on"); row.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 60)); shot("34 on")
+        app.buttons["Add additional screens"].tap()
+        let plus = app.buttons["Increment"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 60)); plus.tap(); plus.tap(); XCTAssertTrue(app.staticTexts["3 screens"].waitForExistence(timeout: 20)); sleep(2); shot("34b screens")
+        for _ in 0..<5 { if plus.isEnabled { plus.tap() } }; XCTAssertTrue(app.staticTexts["5 screens"].exists, "no more than ten in all"); app.buttons["Close"].firstMatch.tap(); sleep(1)
+        row.tap()
         XCTAssertTrue(app.buttons["Remove Living room"].waitForExistence(timeout: 60)); shot("35 devices")
         let add = app.buttons["Add someone"]; if !add.isHittable { app.swipeUp() }; add.tap()
         let their = app.textFields["Their email"]

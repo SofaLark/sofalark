@@ -14,6 +14,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var add = false
     @State private var offer = false
+    @State private var screens = false
     @State private var lock = false
     @AppStorage(Buffer.key) private var buffer = Buffer.normal.rawValue
     @AppStorage(Sound.key) private var sound = Sound.english.rawValue
@@ -33,9 +34,10 @@ struct SettingsView: View {
                 Section {
                     if pro.bought || pro.signIn != nil {
                         NavigationLink { DevicesView() } label: {
-                            Label(pro.owned ? pro.sharedBy != nil ? "Pro, shared with you" : "Pro, on \(pro.used) of \(Seats.limit) devices" : "Pro isn't on for this device", systemImage: pro.owned ? "heart.fill" : "exclamationmark.triangle.fill")
+                            Label(pro.owned ? pro.sharedBy != nil ? "Pro, shared with you" : "Pro, on \(pro.used) of \(pro.limit) devices" : "Pro isn't on for this device", systemImage: pro.owned ? "heart.fill" : "exclamationmark.triangle.fill")
                         }
                     }
+                    if pro.mayAddScreens { Button { screens = true } label: { Label("Add additional screens", systemImage: "rectangle.stack.badge.plus") } }
                     if !pro.bought, !pro.owned, pro.signIn == nil || pro.signIn?.state == .nopro {
                         Button { offer = true } label: { Label("Get Sofalark Pro", systemImage: "sparkles") }
                     }
@@ -65,6 +67,7 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $add) { AddSource() }
             .sheet(isPresented: $offer) { ProView() }
+            .sheet(isPresented: $screens) { ScreensView() }
             .sheet(isPresented: $lock) { LockView() }
         }
     }
@@ -240,7 +243,7 @@ struct ProOffer: View {
                     Image("Lark").resizable().scaledToFit().frame(width: 150).frame(maxWidth: .infinity).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Sofalark Pro").font(.largeTitle.weight(.heavy))
-                        Text("Pay once and keep it. No subscription. Use it on up to \(Seats.limit) devices at a time.").foregroundStyle(Color.quiet)
+                        Text("Pay once and keep it. No subscription. Use it on up to \(Seats.limit) devices at a time, and add more later if you need them.").foregroundStyle(Color.quiet)
                     }
                     if let r = reason { Text(r).font(.headline).foregroundStyle(Color.lark).fixedSize(horizontal: false, vertical: true) }
                     ForEach(parts, id: \.1) { p in
@@ -304,6 +307,7 @@ struct DevicesView: View {
     @State private var prove: Seats.Device?
     @State private var add = false
     @State private var out: AccountState.Member?
+    @State private var screens = false
 
     var body: some View {
         List {
@@ -318,7 +322,7 @@ struct DevicesView: View {
                         Section {
                             Button { signIn = true } label: { Label("Share with family", systemImage: "person.2.fill") }
                         } footer: {
-                            Text("Sign in with your email first. Then add the emails of the people you share Pro with, or sign in with your own on another phone. All phones together share your \(Seats.limit) devices.")
+                            Text("Sign in with your email first. Then add the emails of the people you share Pro with, or sign in with your own on another phone. All phones together share your \(pro.limit) devices.")
                         }
                     }
                 }
@@ -338,6 +342,7 @@ struct DevicesView: View {
         .sheet(isPresented: $signIn) { SignInView() }
         .sheet(item: $prove) { d in ProveView(what: "To remove \(d.name)") { pro.remove(d) } }
         .sheet(isPresented: $add) { AddPerson() }
+        .sheet(isPresented: $screens) { ScreensView() }
         .confirmationDialog(out.map { "Stop sharing Pro with \($0.email)?" } ?? "", isPresented: Binding(get: { out != nil }, set: { if !$0 { out = nil } }), titleVisibility: .visible, presenting: out) { m in
             Button("Stop sharing", role: .destructive) { Task { pro.message = await pro.remove(member: m.id) } }
         } message: { _ in Text("Pro turns off on all their phones.") }
@@ -350,11 +355,11 @@ struct DevicesView: View {
         } else if pro.signIn?.state == .nopro, !pro.bought {
             if let i = pro.signIn?.invite { Invited(by: i) }
             else { Text("There is no Pro with this email yet. Ask the person who has it to add this email: in Sofalark, under Settings, then the Pro line. If you bought it on another phone, sign in there with this same email.") }
-        } else if pro.used >= Seats.limit, pro.sharedBy != nil {
-            Text(pro.devices.isEmpty ? "All \(Seats.limit) devices are in use. Ask the person who shares Pro with you to make room, and Pro turns on here."
-                                     : "All \(Seats.limit) devices are in use. Remove a phone of yours you don't use anymore, or ask the person who shares Pro with you to make room.")
-        } else if pro.used >= Seats.limit {
-            Text("Pro is already on \(Seats.limit) devices. Remove one you don't use anymore and Pro turns on here.")
+        } else if pro.used >= pro.limit, pro.sharedBy != nil {
+            Text(pro.devices.isEmpty ? "All \(pro.limit) devices are in use. Ask the person who shares Pro with you to make room, and Pro turns on here."
+                                     : "All \(pro.limit) devices are in use. Remove a phone of yours you don't use anymore, or ask the person who shares Pro with you to make room.")
+        } else if pro.used >= pro.limit {
+            Text("Pro is already on \(pro.limit) devices. Remove one you don't use anymore and Pro turns on here.")
         } else {
             Text("Pro is off on this device. There is room for it.")
             Button("Turn Pro on here") { pro.useHere() }.disabled(pro.busy)
@@ -380,7 +385,8 @@ struct DevicesView: View {
                 }
                 .buttonStyle(.borderless)
             }
-        } header: { Text("\(pro.used) of \(Seats.limit) devices") } footer: {
+            if pro.mayAddScreens { Button { screens = true } label: { Label("Add additional screens", systemImage: "rectangle.stack.badge.plus") } }
+        } header: { Text("\(pro.used) of \(pro.limit) devices") } footer: {
             Text(pro.sharedBy != nil ? "Your own phones are listed here. The rest are used by the person who shares Pro with you and others they added."
                 : pro.signIn?.members?.isEmpty == false ? "Removing a device turns Pro off there and makes room for another. Someone you share with can sign in again on it: to stop that, stop sharing with them below."
                 : pro.shared ? "Removing a device turns Pro off there and makes room for another. It can take until Sofalark is opened there again."
@@ -412,6 +418,62 @@ extension DevicesView {
     }
 }
 
+/// More devices than the first five: choose how many, see what it costs, pay once.
+struct ScreensView: View {
+    @EnvironmentObject var pro: Pro
+    @Environment(\.dismiss) private var dismiss
+    @State private var count = 1
+    @State private var signIn = false
+    @State private var added: Int?
+    private var left: Int { pro.signIn?.screens ?? 0 }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let n = added {
+                        Text(n == 1 ? "1 screen added" : "\(n) screens added").font(.title.weight(.heavy))
+                        Text("Sofalark Pro now works on up to \(pro.limit) devices at a time. Sign in on the new ones with your email, or add the email of someone you share with.").foregroundStyle(Color.quiet)
+                        Button("Done") { dismiss() }.buttonStyle(LarkButton())
+                    } else {
+                        Text("Add additional screens").font(.title.weight(.heavy))
+                        Text("Each one lets Sofalark Pro run on one more phone, tablet or TV at a time. You pay once and keep them.").foregroundStyle(Color.quiet)
+                        if pro.signIn == nil {
+                            Text("Extra screens are kept with your email, so they work on every kind of device. Sign in first.")
+                            Button("Sign in") { signIn = true }.buttonStyle(LarkButton())
+                        } else if pro.signIn?.screens == nil {
+                            Text("To add screens, sign out on this phone and sign in again with your email. It is under Settings, then the Pro line.")
+                        } else if left == 0 {
+                            Text("You have \(pro.limit) screens, the most one account can have.").font(.headline)
+                        } else { choose }
+                    }
+                    if let m = pro.message { Text(m).font(.subheadline).foregroundStyle(Color.lark) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+            }
+            .nightBackground()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .sheet(isPresented: $signIn) { SignInView() }
+            .task { pro.message = nil; await pro.load(); await pro.refresh() }
+            .onChange(of: left) { if count > $0 { count = max(1, $0) } }
+        }
+    }
+    @ViewBuilder private var choose: some View {
+        Stepper(value: $count, in: 1...max(1, min(left, 10))) { Text(count == 1 ? "1 screen" : "\(count) screens").font(.title3.weight(.bold)) }
+            .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12))
+        VStack(spacing: 10) {
+            row("Screens now", "\(pro.limit)")
+            row("After this", "\(pro.limit + count)")
+            if let one = pro.price(of: 1), let all = pro.price(of: count) { row("\(count) × \(one)", all).font(.headline) }
+        }
+        Button { let n = count; Task { if await pro.buyScreens(n) { added = n } } } label: {
+            if pro.busy { ProgressView().tint(Color.night) } else { Text(pro.price(of: count).map { "Pay \($0)" } ?? "Continue") }
+        }
+        .buttonStyle(LarkButton()).disabled(pro.busy)
+        Text("If you delete your Sofalark sign-in, the extra screens go with it.").font(.footnote).foregroundStyle(Color.quiet)
+    }
+    private func row(_ a: String, _ b: String) -> some View { HStack { Text(a); Spacer(); Text(b) }.accessibilityElement(children: .combine) }
+}
+
 /// An email that may use this Pro, then a message for that person: we send none ourselves.
 private struct AddPerson: View {
     @EnvironmentObject var pro: Pro
@@ -434,7 +496,7 @@ private struct AddPerson: View {
                         Button("Done") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
                     } else {
                         Text("Add someone").font(.title.weight(.heavy))
-                        Text("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your \(Seats.limit) devices.").foregroundStyle(Color.quiet)
+                        Text("Type the email of a person you share Pro with. They sign in with it and get their own code. Each of their phones takes one of your \(pro.limit) devices.").foregroundStyle(Color.quiet)
                         TextField("Their email", text: $email)
                             .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).onSubmit(go).onChange(of: email) { _ in wrong = nil }
@@ -503,7 +565,7 @@ private struct SignedIn: View {
         .confirmationDialog("Sign out? Pro turns off on this phone.", isPresented: $leave, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { pro.message = await pro.signOut() } }
         }
-        .confirmationDialog("Delete the sign-in? The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. The purchase stays with the buyer's Apple Account.", isPresented: $delete, titleVisibility: .visible) {
+        .confirmationDialog("Delete the sign-in? The email address and the list of devices are deleted, and Pro turns off for people you share with and on phones that didn't buy it. Pro itself stays with the buyer's Apple Account.\(state.limit > Seats.limit && state.bought == true ? " The \(state.limit - Seats.limit) extra screens you bought are lost." : "")", isPresented: $delete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if state.manage { erase() } else { prove = true } }
         }
         .sheet(isPresented: $prove) { ProveView(what: "To delete the sign-in") { erase() } }

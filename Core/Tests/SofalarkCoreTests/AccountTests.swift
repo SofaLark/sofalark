@@ -67,6 +67,20 @@ import FoundationNetworking
         try await f.join(); XCTAssertTrue(f.allows(bought: false)); try await f.leave(); XCTAssertFalse(f.allows(bought: false))
     }
 
+    func testExtraScreens() async throws {
+        let n = Int.random(in: 1...1_000_000_000), v = Memory(), a = phone(v), friend = "pal\(n)@example.com", f = phone(Memory())
+        try await signIn(a, "more\(n)@example.com", receipt: try await buy(n))
+        XCTAssertEqual(a.state?.limit, 5); XCTAssertEqual(a.state?.screens, 5)
+        let two = try await fetch("http://127.0.0.1:8789/screens?n=\(n + 1)&count=2")
+        up = false; do { try await a.addScreens(two); XCTFail() } catch { XCTAssertEqual(error as? AccountError, .offline) }; up = true
+        try await a.addScreens(two); XCTAssertEqual(a.state?.limit, 7); XCTAssertEqual(a.state?.screens, 3); XCTAssertEqual(a.state?.most, 6)
+        try await a.addScreens(two); XCTAssertEqual(a.state?.limit, 7)
+        try await a.add(member: friend); try await signIn(f, friend); XCTAssertEqual(f.state?.limit, 7); XCTAssertNil(f.state?.screens)
+        do { try await f.addScreens(try await fetch("http://127.0.0.1:8789/screens?n=\(n + 2)&count=1")); XCTFail() } catch { XCTAssertEqual(error as? AccountError, .said("member")) }
+        do { try await a.addScreens(try await buy(n + 3)); XCTFail() } catch { XCTAssertEqual(error as? AccountError, .said("receipt")) }
+        XCTAssertEqual(phone(v).state?.limit, 7) // remembered
+    }
+
     func testBuyersOtherPhonesNeedNoTyping() async throws {
         let n = Int.random(in: 1...1_000_000_000), r = try await buy(n), v = Memory(), a = phone(v)
         try await signIn(a, "b\(n)@example.com", receipt: r)
