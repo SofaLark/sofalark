@@ -1,0 +1,1 @@
+Synchronous URL loading of http://127.0.0.1:8789/buyer?email=hbuyer914217@example.com&adds=gbuyer914217@example.com should not occur on this application's main thread as it may lead to UI unresponsiveness. Please switch to an asynchronous networking API such as URLSession.

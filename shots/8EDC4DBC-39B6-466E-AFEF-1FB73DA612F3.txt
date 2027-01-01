@@ -1,0 +1,4 @@
+Query chain:
+ →Find: Target Application 'com.sofalark.app'
+  ↪︎Find: Descendants matching type Button
+    ↪︎Find: Elements matching predicate '"Send it" IN identifiers'
