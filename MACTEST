@@ -1,7 +1,4 @@
-1798755160
-SofalarkTests/AppTests/testPlayerComesAfterASheet
-SofalarkTests/AppTests/testLiveThroughThePhone
-SofalarkTests/AppTests/testFilmsPlayAndResume
-SofalarkTests/AppTests/testOtherServer
-SofalarkUITests/ScreenTests/testGuide
-SofalarkUITests/ScreenTests/testCast
+1798803597
+SofalarkTests/AppTests/testBuyAndDevices
+SofalarkUITests/ScreenTests/testSignIn
+SofalarkUITests/ScreenTests/testWalk
