@@ -40,19 +40,20 @@ async function get(k, ask, now, path) {
 /** What we remember of a purchase: enough to know it again, and of no use to anybody else. */
 export const mark = async (token) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-/** The purchase behind the token Google Play gave the phone, or an error when it isn't a paid Sofalark Pro. */
-export async function purchase(token, { key, ask, now, app, product }) {
+/** The purchase behind the token Google Play gave the phone, or an error when it isn't a paid Sofalark Pro. With [screens], a pattern: extra screens, and how many. */
+export async function purchase(token, { key, ask, now, app, product, screens }) {
   if (typeof token !== "string" || !/^[A-Za-z0-9._-]{20,2000}$/.test(token)) throw new Error("not a purchase token");
   const r = await get(key, ask, now, `${app}/purchases/productsv2/tokens/${token}`);
   if ([400, 404, 410].includes(r.status)) throw new Error(`Google doesn't know it: ${r.status}`);
   if (!r.ok) throw new NoAnswer(`Google said ${r.status}`);
-  const p = await r.json(), line = (p.productLineItem || []).find((l) => l.productId === product);
+  const p = await r.json(), line = (p.productLineItem || []).find((l) => screens ? screens.test(l.productId) : l.productId === product);
   if (!line) throw new Error("other product");
   if (line.productOfferDetails?.consumptionState === "CONSUMPTION_STATE_CONSUMED") throw new Error("used up");
   const state = p.purchaseStateContext?.purchaseState;
   if (state !== "PURCHASED" && state !== "CANCELLED") throw new Error(`state ${state}`);
   // Test purchases can only be made by the people on the list of license testers in the Play Console.
-  return { id: await mark(token), test: Boolean(p.testPurchaseContext), revoked: state === "CANCELLED" };
+  const count = screens ? Number(screens.exec(line.productId)[1]) * (line.productOfferDetails?.quantity || 1) : 1;
+  return { id: await mark(token), count, test: Boolean(p.testPurchaseContext), revoked: state === "CANCELLED" };
 }
 
 /** Purchases whose money went back in the last month. */

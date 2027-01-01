@@ -63,13 +63,14 @@ export async function verify(jws, root = APPLE_ROOT, now = Date.now()) {
   return body;
 }
 
-/** The purchase inside a transaction, or an error when it isn't somebody's own Sofalark Pro. */
+/** The purchase inside a transaction, or an error when it isn't somebody's own Sofalark Pro. With [screens], the product's name: extra screens, and how many. */
 export async function purchase(jws, opts) {
-  const t = await verify(jws, opts.root, opts.now);
-  if (t.bundleId !== opts.bundle || t.productId !== opts.product || t.type !== "Non-Consumable") throw new Error("other product");
+  const t = await verify(jws, opts.root, opts.now), count = opts.screens ? t.quantity : 1;
+  if (t.bundleId !== opts.bundle || t.productId !== (opts.screens || opts.product) || t.type !== (opts.screens ? "Consumable" : "Non-Consumable")) throw new Error("other product");
+  if (!Number.isInteger(count) || count < 1 || count > 10) throw new Error("quantity");
   if (t.inAppOwnershipType !== "PURCHASED") throw new Error("not the buyer");
   if (t.environment !== "Production" && t.environment !== "Sandbox") throw new Error("environment");
   if (!/^\d{1,30}$/.test(String(t.originalTransactionId))) throw new Error("number");
   // Sandbox is Apple's own testing: TestFlight and the people who review the app. Customers can't make such purchases.
-  return { id: String(t.originalTransactionId), test: t.environment === "Sandbox", revoked: Boolean(t.revocationDate) };
+  return { id: String(t.originalTransactionId), count, test: t.environment === "Sandbox", revoked: Boolean(t.revocationDate) };
 }

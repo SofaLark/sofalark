@@ -530,3 +530,65 @@ test("Amazon doesn't answer, or isn't set up: told apart from a bad purchase", a
   const v = await startServer(apple, { amazon: false }), s = await v.signin("a@example.com", v.phone(), 2);
   assert.equal((await v.post("/v1/purchase", { amazon: amazon() }, s.token)).error, "store"); await v.stop();
 });
+
+// Extra screens
+const limitOf = async (t) => (await w.raw("/v1/me", { token: t })).limit;
+const more = (t, body) => w.post("/v1/screens", body, t);
+async function fill(b, n) { const all = []; for (let i = 0; i < n; i++) { await w.skip(HOUR); all.push(await w.signin(b.email, w.phone(`Phone ${i}`), 2)); } return all; }
+
+test("extra screens from all three stores add up to ten, each purchase once", async () => {
+  const b = await buyer(); let r = await w.raw("/v1/me", { token: b.token }); assert.equal(r.limit, 5); assert.equal(r.screens, 5); assert.equal(r.most, 4);
+  const n = next(); r = await more(b.token, { receipt: apple.screens(n, 2) }); assert.equal(r.limit, 7, JSON.stringify(r)); assert.equal(r.screens, 3); assert.equal(r.most, 6);
+  assert.equal((await more(b.token, { receipt: apple.screens(n, 2) })).limit, 7, "the same one again");
+  const g = play("screens1"); assert.equal((await more(b.token, { google: g })).limit, 8);
+  await w.raw(`/test/use?token=${g}`); assert.equal((await more(b.token, { google: g })).limit, 8, "delivered and shown again: still fine");
+  r = await more(b.token, { amazon: amazon("screens2") }); assert.equal(r.limit, 10); assert.equal(r.screens, 0);
+  r = await more(b.token, { receipt: apple.screens(next(), 1) }); assert.equal(r.limit, 11, "paid is paid"); assert.equal(r.screens, 0);
+});
+test("with extra screens the sixth phone gets in, for the people it is shared with too, and no more than were paid for", async () => {
+  const b = await buyer(); await fill(b, 4); const six = await w.signin(b.email, w.phone("Six"), 2); assert.equal(six.state, "full"); assert.equal(six.limit, 5);
+  await more(b.token, { receipt: apple.screens(next(), 2) });
+  assert.equal((await w.raw("/v1/me", { token: six.token })).state, "active", "it gets its place by itself");
+  const e = someone(), a = await w.signin(b.email, b.d, 2); assert.equal((await w.post("/v1/members/add", { email: e }, a.token)).status, 200);
+  const f = await w.signin(e, w.phone("Sam"), 2); assert.equal(f.state, "active"); assert.equal(f.used, 7); assert.equal(f.limit, 7); assert.equal(f.screens, undefined, "only the buyer can buy more");
+  assert.equal((await w.signin(e, w.phone("Sam 2"), 2)).state, "full");
+  assert.equal((await more(f.token, { receipt: apple.screens(next(), 1) })).error, "member");
+});
+test("more people can be added when there are more screens", async () => {
+  const b = await buyer(), a = await w.signin(b.email, b.d, 2), add = () => w.post("/v1/members/add", { email: someone() }, a.token);
+  for (let i = 0; i < 4; i++) assert.equal((await add()).status, 200); assert.equal((await add()).error, "members");
+  await more(a.token, { google: play("screens1") }); assert.equal((await add()).members.length, 5); assert.equal((await add()).error, "members");
+});
+test("screens need Pro, a real receipt, and belong to one email", async () => {
+  const s = await w.signin(someone(), w.phone(), 2); assert.equal((await more(s.token, { receipt: apple.screens(next(), 1) })).error, "nopro");
+  const b = await buyer(), c = await buyer(), n = next(), g = play("screens3");
+  for (const x of [{ receipt: apple.buy(next()) }, { receipt: apple.screens(next(), 0) }, { receipt: apple.screens(next(), 11) }, { receipt: apple.screens(next(), 1.5) }, { receipt: apple.screens(next(), 1, { bundleId: "x" }) }, { google: play() }, { google: play("other") }, { google: play("pending") }, { amazon: amazon() }, { amazon: amazon("other") }, {}])
+    assert.equal((await more(b.token, x)).error, "receipt", JSON.stringify(x).slice(0, 60));
+  assert.equal((await w.post("/v1/purchase", { receipt: apple.screens(next(), 1) }, s.token)).error, "receipt", "a screen is not Pro"); assert.equal((await w.post("/v1/purchase", { google: play("screens1") }, s.token)).error, "receipt");
+  await more(b.token, { receipt: apple.screens(n, 1) }); await more(b.token, { google: g }); assert.equal(await limitOf(b.token), 9);
+  assert.equal((await more(c.token, { receipt: apple.screens(n, 1) })).error, "linked"); assert.equal((await more(c.token, { google: g })).error, "linked"); assert.equal(await limitOf(c.token), 5);
+});
+test("money back for screens: they go, and the phones that came last; Pro stays", async () => {
+  const b = await buyer(), n = next(), g = play("screens1"); await more(b.token, { receipt: apple.screens(n, 1) }); await more(b.token, { google: g });
+  const all = await fill(b, 6), state = async (i) => (await w.raw("/v1/me", { token: all[i].token })).state; assert.equal(await state(5), "active");
+  await w.raw("/v1/apple", { body: { signedPayload: apple.noticeOfScreens("REFUND", n, 1) } });
+  assert.equal(await limitOf(b.token), 6); assert.equal(await state(5), "full"); assert.equal(await state(4), "active");
+  await w.raw(`/test/void?token=${g}`); await w.night(); assert.equal(await limitOf(b.token), 5); assert.equal(await state(4), "full"); assert.equal(await state(3), "active");
+  assert.equal((await more(b.token, { receipt: apple.screens(n, 1) })).error, "refunded"); assert.equal((await more(b.token, { google: g })).error, "refunded");
+  await w.raw("/v1/apple", { body: { signedPayload: apple.noticeOfScreens("REFUND_REVERSED", n, 1) } }); assert.equal(await limitOf(b.token), 6);
+  const early = next(); await w.raw("/v1/apple", { body: { signedPayload: apple.noticeOfScreens("REFUND", early, 1) } }); assert.equal((await more(b.token, { receipt: apple.screens(early, 1) })).error, "refunded", "the refund came first");
+});
+test("screens go along when Pro moves to another email, and can't be used twice after deleting", async () => {
+  const b = await buyer(), n = next(); await more(b.token, { receipt: apple.screens(n, 3) });
+  const c = await w.signin(someone(), w.phone(), 2); assert.equal((await w.post("/v1/purchase", { receipt: b.receipt, move: true }, c.token)).limit, 8);
+  assert.equal((await w.post("/v1/delete", {}, c.token)).state, "signedout");
+  const d = await buyer(); assert.equal((await more(d.token, { receipt: apple.screens(n, 3) })).error, "refunded"); assert.equal(await limitOf(d.token), 5);
+});
+test("the store doesn't answer: nothing is lost, it can be shown again", async () => {
+  const b = await buyer(), g = play("screens2"); await w.raw("/test/google?up=0"); assert.equal((await more(b.token, { google: g })).error, "store"); await w.raw("/test/google?up=1");
+  assert.equal((await more(b.token, { google: g })).limit, 7);
+});
+test("reviewers can try buying screens every time", async () => {
+  const v = await startServer(apple, { review: "246810" }), go = (i) => v.post("/v1/signin", { email: "review@sofalark.com", code: "246810", v: 2, ...v.phone() }, undefined, `10.31.0.${i}`);
+  const s = await go(1); assert.equal((await v.post("/v1/screens", { receipt: apple.screens(next(), 5, { environment: "Sandbox" }) }, s.token)).limit, 10); assert.equal((await go(2)).screens, 5); await v.stop();
+});

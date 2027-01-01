@@ -3,18 +3,18 @@ import * as google from "./google.js";
 import * as amazon from "./amazon.js";
 
 /**
- * Sofalark's sign-in: who has Pro, and on which five devices. Runs on Cloudflare Workers with a D1 database.
+ * Sofalark's sign-in: who has Pro, and on which devices: five, and more when somebody buys extra screens. Runs on Cloudflare Workers with a D1 database.
  * It knows an email address, the number of a purchase and a list of device names. It never learns what anybody watches.
  */
 export const LIMIT = 5;
-/** People a buyer can share with, besides themselves. The places are counted by phone, so more would never fit. */
-export const MEMBERS = LIMIT - 1;
+/** The most one account can have, with the extra screens it bought. Apps offer no more than this; raising it here is enough. */
+export const MOST = 10;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" };
+const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" }, SCREEN = "com.sofalark.app.screen";
 /** At Google Play. */
-const PLAY = { app: "com.sofalark.app", product: "pro" };
+const PLAY = { app: "com.sofalark.app", product: "pro" }, PLAY_SCREENS = /^screens_([1-9]\d?)$/;
 /** In Amazon's Appstore, for Fire TV. */
-const AMAZON = { product: "sofalark_pro" };
+const AMAZON = { product: "sofalark_pro" }, AMAZON_SCREENS = /^sofalark_screens_([1-9]\d?)$/;
 
 /**
  * The people who check apps for Google and Apple can't read our emails or buy anything. This address signs in with a code that never
@@ -72,7 +72,7 @@ const mails = {
   }),
   signin: (c) => ({
     subject: `${c} is your Sofalark code`,
-    text: `Your Sofalark code is ${c}. It works for 10 minutes.\n\nType it on the phone you want to sign in. That phone then uses one of your ${LIMIT} places.\n\nOnly read it out to someone you want to share Sofalark Pro with. If you didn't ask for it, you can ignore this email.`,
+    text: `Your Sofalark code is ${c}. It works for 10 minutes.\n\nType it on the phone you want to sign in. That phone then uses one of your places.\n\nOnly read it out to someone you want to share Sofalark Pro with. If you didn't ask for it, you can ignore this email.`,
   }),
   manage: (c) => ({
     subject: `${c} lets you change your Sofalark devices`,
@@ -186,6 +186,15 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     env.DB.prepare("DELETE FROM seats WHERE account = ?1 AND device = ?2 AND coalesce(who, account) <> ?3").bind(s.plan, s.device, s.account),
   ]);
 
+  /** How many devices an account has room for: the first five, and every screen it bought. In SQL, so that it can be part of one statement. */
+  const ROOM = `(${LIMIT} + (SELECT coalesce(sum(count), 0) FROM screens WHERE account = ?1 AND revoked = 0))`;
+  const room = async (env, account) => (await env.DB.prepare(`SELECT ${ROOM} AS n`).bind(account).first()).n;
+  /** The money for screens went back: they go, and with them the phones that came last. */
+  async function takeBack(env, store, id) {
+    const r = await env.DB.prepare("UPDATE screens SET revoked = 1 WHERE store = ?1 AND id = ?2 AND revoked = 0 RETURNING account").bind(store, id).first();
+    if (r?.account) await env.DB.prepare(`DELETE FROM seats WHERE account = ?1 AND device NOT IN (SELECT device FROM seats WHERE account = ?1 ORDER BY added, id LIMIT ${ROOM})`).bind(r.account).run();
+  }
+
   /** Takes a place if there is one. One statement, so two phones can't both get the last. */
   async function claim(env, s, now) {
     // iOS calls every phone just "iPhone": the second one becomes "iPhone (2)".
@@ -193,7 +202,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     const taken = new Set(results.map((r) => r.name)), base = s.name;
     for (let i = 2; taken.has(s.name) && i < 99; i++) s.name = `${base} (${i})`;
     await env.DB.prepare(`INSERT INTO seats (account, device, id, name, platform, added, seen, who)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7 WHERE (SELECT count(*) FROM seats WHERE account = ?1) < ${LIMIT}
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7 WHERE (SELECT count(*) FROM seats WHERE account = ?1) < ${ROOM}
       ON CONFLICT (account, device) DO UPDATE SET seen = CASE WHEN excluded.seen - seen > ${DAY / 2} THEN excluded.seen ELSE seen END`)
       .bind(s.plan, s.device, random(8), s.name, s.platform, now, s.account).run();
   }
@@ -205,33 +214,36 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     const mine = results.some((d) => d.device === s.device && d.who === s.account), admin = own(s, now) && s.plan === s.account;
     // Whoever is shared with sees their own phones, and only how many places the others use.
     const seen = s.plan === s.account ? results : results.filter((d) => d.who === s.account);
-    const more = {};
+    const more = {}, limit = await room(env, s.plan);
     if (admin && pro) {
       const m = await env.DB.prepare("SELECT id, email, joined FROM members WHERE account = ?1 ORDER BY added, id").bind(s.account).all();
       more.members = m.results.map((x) => ({ id: x.id, email: x.email, joined: Boolean(x.joined), devices: results.filter((d) => d.who !== s.account && d.email === x.email).length }));
-      more.most = MEMBERS;
+      more.most = limit - 1; // the places are counted by phone, so more people would never fit
+      more.screens = Math.max(0, MOST - limit); // how many more can be bought
     }
     if (s.host) more.plan = mask(s.host);
     if (!pro) { const i = await shared(env, s.email, now, 0); if (i) more.invite = mask(i.host); }
     return {
-      email: mask(s.email), limit: LIMIT, used: results.length, owner: Boolean(s.owner) && s.plan === s.account, admin, bought: s.bought, manage: own(s, now),
+      email: mask(s.email), limit, used: results.length, owner: Boolean(s.owner) && s.plan === s.account, admin, bought: s.bought, manage: own(s, now),
       state: !pro ? "nopro" : s.removed ? "removed" : mine ? "active" : "full", ...more,
       devices: seen.map((d) => ({ id: d.id, name: d.name, platform: d.platform, added: d.added, seen: d.seen, me: d.device === s.device && d.who === s.account, ...(admin && d.who !== s.account ? { who: d.email } : {}) })),
     };
   }
   const receipt = async (jws, now) => { try { return await purchase(jws, { root, now, ...APP }); } catch (e) { console.warn("receipt refused:", e.message); throw new Stop(400, "receipt"); } };
 
+  const receiptOfScreens = async (jws, now) => { try { return await purchase(jws, { root, now, bundle: APP.bundle, screens: SCREEN }); } catch (e) { console.warn("receipt refused:", e.message); throw new Stop(400, "receipt"); } };
+
   /** What a phone shows for a purchase: the App Store's signed text (receipt), or Google Play's token or Amazon's receipt, which only they can explain. */
-  async function proof(env, body, now) {
-    if (body.google === undefined && body.amazon === undefined) return { store: "apple", ...await receipt(body.receipt, now) };
+  async function proof(env, body, now, screens = false) {
+    if (body.google === undefined && body.amazon === undefined) return { store: "apple", ...await (screens ? receiptOfScreens : receipt)(body.receipt, now) };
     try {
       if (body.amazon !== undefined) {
         if (!env.AMAZON_KEY) throw new google.NoAnswer("AMAZON_KEY is missing");
-        return { store: "amazon", ...await amazon.purchase(body.amazon, { key: env.AMAZON_KEY, ask, ...AMAZON }) };
+        return { store: "amazon", ...await amazon.purchase(body.amazon, { key: env.AMAZON_KEY, ask, ...AMAZON, ...(screens ? { screens: AMAZON_SCREENS } : {}) }) };
       }
       const key = google.account(env);
       if (!key) throw new google.NoAnswer("GOOGLE_KEY is missing");
-      return { store: "google", ...await google.purchase(body.google, { key, ask, now, ...PLAY }) };
+      return { store: "google", ...await google.purchase(body.google, { key, ask, now, ...PLAY, ...(screens ? { screens: PLAY_SCREENS } : {}) }) };
     } catch (e) {
       if (e instanceof google.NoAnswer) { console.error("The store:", e.message); throw new Stop(503, "store"); }
       console.warn("Purchase refused:", e.message); throw new Stop(400, "receipt");
@@ -256,6 +268,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         env.DB.prepare("DELETE FROM seats WHERE account = ?1").bind(row.account),
         env.DB.prepare("UPDATE OR IGNORE members SET account = ?1 WHERE account = ?2 AND email <> ?3").bind(s.account, row.account, s.email),
         env.DB.prepare("DELETE FROM members WHERE account = ?1").bind(row.account),
+        env.DB.prepare("UPDATE screens SET account = ?1 WHERE account = ?2").bind(s.account, row.account),
         env.DB.prepare("UPDATE purchases SET account = ?1 WHERE store = ?3 AND id = ?2").bind(s.account, p.id, p.store),
       ]);
     }
@@ -301,6 +314,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
         // Every check is done on new phones and nobody signs out: the ones longest unused make room.
         env.DB.prepare(`DELETE FROM seats WHERE account = ?1 AND device <> ?2 AND device NOT IN (SELECT device FROM seats WHERE account = ?1 AND device <> ?2 ORDER BY seen DESC, added DESC LIMIT ${LIMIT - 1})`).bind(id, d.device),
         env.DB.prepare("DELETE FROM members WHERE account = ?1").bind(id),
+        env.DB.prepare("DELETE FROM screens WHERE account = ?1").bind(id), // or there would soon be none left to try buying
       ]);
       if (tester) await env.DB.prepare("INSERT INTO purchases (store, id, account, test, added) VALUES ('tester', ?1, ?1, 1, ?2) ON CONFLICT DO NOTHING").bind(id, now).run();
       // Up to version 1.3 the buyer read their code out to friends: there, knowing it doesn't make anybody the owner.
@@ -322,6 +336,28 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     },
     async "GET /v1/me"({ env, s, now }) { return state(env, s, now); },
     async "POST /v1/purchase"({ env, s, body, now }) { await slow(env, `buy:${s.account}`, 60, DAY, now); await attach(env, s, body, now); return state(env, s, now); },
+    /**
+     * Screens on top of the first five. The app shows what the store gave it, and lets the store count the purchase as delivered only
+     * after this said yes; until then it asks again. So the same purchase may come twice, and counts once.
+     */
+    async "POST /v1/screens"({ env, s, body, now }) {
+      await slow(env, `buy:${s.account}`, 60, DAY, now);
+      const find = (store, id) => env.DB.prepare("SELECT p.account, p.revoked, a.email FROM screens p LEFT JOIN accounts a ON a.id = p.account WHERE p.store = ?1 AND p.id = ?2").bind(store, id).first();
+      // Once delivered, a store may no longer explain it.
+      const shown = typeof body.google === "string" ? ["google", body.google] : typeof body.amazon === "string" ? ["amazon", body.amazon.split("|")[1] || ""] : null;
+      const old = shown && await find(shown[0], await google.mark(shown[1]));
+      if (old && !old.revoked && old.account === s.account) return state(env, s, now);
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      if (s.plan !== s.account) throw new Stop(403, "member");
+      const p = await proof(env, body, now, true);
+      if (p.revoked) { await takeBack(env, p.store, p.id); throw new Stop(409, "refunded"); }
+      // Paid is paid: even when two phones buy at the same moment and it becomes more than the most.
+      await env.DB.prepare("INSERT INTO screens (store, id, account, count, test, added) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING").bind(p.store, p.id, s.account, p.count, p.test ? 1 : 0, now).run();
+      const row = await find(p.store, p.id);
+      if (row.revoked) throw new Stop(409, "refunded");
+      if (row.account !== s.account) throw new Stop(409, "linked", row.email ? { email: mask(row.email) } : {});
+      return state(env, s, now);
+    },
     /** "Turn Pro on here", on a phone that lost its place. */
     async "POST /v1/here"({ env, s, now }) {
       await env.DB.prepare("UPDATE sessions SET removed = 0 WHERE token = ?1").bind(s.token).run();
@@ -343,8 +379,8 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       if (who === s.email) throw new Stop(400, "self");
       if (who === REVIEW || TESTERS.test(who)) throw new Stop(400, "email");
       await slow(env, `add:${s.account}`, 20, DAY, now);
-      await env.DB.prepare(`INSERT INTO members (id, account, email, added) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM members WHERE account = ?2) < ${MEMBERS} ON CONFLICT (account, email) DO NOTHING`)
-        .bind(random(8), s.account, who, now).run();
+      await env.DB.prepare(`INSERT INTO members (id, account, email, added) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM members WHERE account = ?2) < ?5 ON CONFLICT (account, email) DO NOTHING`)
+        .bind(random(8), s.account, who, now, await room(env, s.account) - 1).run();
       if (!await env.DB.prepare("SELECT 1 FROM members WHERE account = ?1 AND email = ?2").bind(s.account, who).first()) throw new Stop(409, "members");
       return state(env, s, now);
     },
@@ -413,16 +449,23 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
     async "POST /v1/delete"({ env, s, now }) { right(s, now); await erase(env, [s.account]); return { state: "signedout" }; },
     /** The App Store tells about refunds here. */
     async "POST /v1/apple"({ env, body, now }) {
-      let kind, id, test;
+      let kind, id, test, screens;
       try {
         const n = await verify(body.signedPayload, root, now);
         kind = n.notificationType;
         if (!["REFUND", "REVOKE", "REFUND_REVERSED"].includes(kind)) return {};
         const t = await verify(n.data.signedTransactionInfo, root, now);
-        if (t.bundleId !== APP.bundle || t.productId !== APP.product) return {};
+        screens = t.productId === SCREEN;
+        if (t.bundleId !== APP.bundle || t.productId !== APP.product && !screens) return {};
         id = String(t.originalTransactionId); test = t.environment === "Sandbox" ? 1 : 0;
       } catch (e) { console.warn("notice refused:", e.message); throw new Stop(400, "receipt"); }
       const off = kind === "REFUND_REVERSED" ? 0 : 1;
+      if (screens) { // one we never saw is remembered as worth nothing
+        await env.DB.prepare("INSERT INTO screens (store, id, account, count, test, revoked, added) VALUES ('apple', ?1, NULL, 0, ?2, ?3, ?4) ON CONFLICT DO NOTHING").bind(id, test, off, now).run();
+        if (off) await takeBack(env, "apple", id);
+        else await env.DB.prepare("UPDATE screens SET revoked = 0 WHERE store = 'apple' AND id = ?1").bind(id).run();
+        return {};
+      }
       await env.DB.prepare("INSERT INTO purchases (store, id, account, test, revoked, added) VALUES ('apple', ?1, NULL, ?2, ?3, ?4) ON CONFLICT (store, id) DO UPDATE SET revoked = excluded.revoked").bind(id, test, off, now).run();
       return {};
     },
@@ -443,6 +486,8 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       env.DB.prepare("DELETE FROM codes WHERE email = (SELECT email FROM accounts WHERE id = ?1)").bind(a),
       env.DB.prepare("DELETE FROM members WHERE account = ?1 OR email = (SELECT email FROM accounts WHERE id = ?1)").bind(a),
       env.DB.prepare("DELETE FROM purchases WHERE account = ?1 AND revoked = 0").bind(a),
+      // Unlike Pro, a store can't show these again. Their number stays, without an owner and as used, so that nobody can bring them to another email.
+      env.DB.prepare("UPDATE screens SET account = NULL, revoked = 1 WHERE account = ?1").bind(a),
       env.DB.prepare("UPDATE purchases SET account = NULL WHERE account = ?1").bind(a),
       env.DB.prepare("DELETE FROM seats WHERE account = ?1 OR who = ?1").bind(a),
       env.DB.prepare("DELETE FROM sessions WHERE account = ?1").bind(a),
@@ -482,9 +527,9 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       if (!testing(env, now)) await env.DB.prepare("DELETE FROM purchases WHERE store = 'tester'").run();
       try {
         const key = google.account(env);
-        if (key) for (const id of await google.voided({ key, ask, now, ...PLAY })) await env.DB.prepare("INSERT INTO purchases (store, id, account, revoked, added) VALUES ('google', ?1, NULL, 1, ?2) ON CONFLICT (store, id) DO UPDATE SET revoked = 1 WHERE revoked = 0").bind(id, now).run();
+        if (key) for (const id of await google.voided({ key, ask, now, ...PLAY })) { await takeBack(env, "google", id); await env.DB.prepare("INSERT INTO purchases (store, id, account, revoked, added) VALUES ('google', ?1, NULL, 1, ?2) ON CONFLICT (store, id) DO UPDATE SET revoked = 1 WHERE revoked = 0").bind(id, now).run(); }
       } catch (e) { console.error("Google's refunds:", e.message); }
-      const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) AND NOT EXISTS (SELECT 1 FROM members m WHERE m.email = accounts.email) LIMIT 100").bind(now - 30 * DAY).all();
+      const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.account = accounts.id AND p.revoked = 0) AND NOT EXISTS (SELECT 1 FROM screens c WHERE c.account = accounts.id AND c.revoked = 0) AND NOT EXISTS (SELECT 1 FROM members m WHERE m.email = accounts.email) LIMIT 100").bind(now - 30 * DAY).all();
       await erase(env, results.map((r) => r.id));
     },
   };

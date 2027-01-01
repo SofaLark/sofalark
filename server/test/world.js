@@ -30,8 +30,10 @@ export function fakeApple({ leafOid = "1.2.840.113635.100.6.11.1", middleOid = "
     return `${t}.${sign("sha256", Buffer.from(t), { key: k, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
   };
   const buy = (n, more = {}) => seal({ bundleId: "com.sofalark.app", productId: "com.sofalark.app.pro", type: "Non-Consumable", inAppOwnershipType: "PURCHASED", environment: "Production", transactionId: String(n), originalTransactionId: String(n), ...more });
+  const screens = (n, quantity, more = {}) => buy(n, { productId: "com.sofalark.app.screen", type: "Consumable", quantity, ...more });
+  const noticeOfScreens = (kind, n, quantity) => seal({ notificationType: kind, data: { signedTransactionInfo: screens(n, quantity, { revocationDate: Date.now() }) } });
   const notice = (kind, n) => seal({ notificationType: kind, data: { signedTransactionInfo: buy(n, { revocationDate: Date.now() }) } });
-  return { root, middle, leaf, seal, buy, notice };
+  return { root, middle, leaf, seal, buy, notice, screens, noticeOfScreens };
 }
 
 /** The real server code; only the mailbox, the clock and the root certificate are replaced. */
@@ -39,7 +41,7 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const entry = `import { createApp } from "${here}src/app.js";
     import { verify } from "node:crypto";
-    let skip = 0, down = false; const box = [], back = [];
+    let skip = 0, down = false; const box = [], back = [], used = [];
     // A pretend Google: checks the signature like the real one, and reads what a purchase is from its token.
     const says = (o, status = 200) => new Response(JSON.stringify(o), { status });
     const ask = async (u, o = {}) => {
@@ -50,7 +52,7 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
         if (r.startsWith("unknown")) return says({}, 400);
         if (who.startsWith("stranger")) return says({}, 497);
         if (r.startsWith("over")) return says({}, 410);
-        return says({ productId: r.startsWith("other") ? "coins" : "sofalark_pro", productType: "ENTITLED", receiptId: r, cancelDate: r.startsWith("gone") || back.includes(r) ? 1 : null, testTransaction: r.startsWith("test") });
+        return says({ productId: r.startsWith("other") ? "coins" : r.startsWith("screens") ? "sofalark_screens_" + r[7] : "sofalark_pro", productType: r.startsWith("screens") ? "CONSUMABLE" : "ENTITLED", receiptId: r, cancelDate: r.startsWith("gone") || back.includes(r) ? 1 : null, testTransaction: r.startsWith("test") });
       }
       if (u === "https://oauth2.googleapis.com/token") {
         const [h, b, g] = new URLSearchParams(o.body).get("assertion").split("."), c = JSON.parse(Buffer.from(b, "base64url"));
@@ -61,7 +63,7 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
       const p = new URL(u).pathname.replace("/androidpublisher/v3/applications/com.sofalark.app/purchases/", "");
       if (p === "voidedpurchases") { const i = Number(new URL(u).searchParams.get("token") || 0); return says({ ...(back[i] ? { voidedPurchases: [{ purchaseToken: back[i] }] } : {}), ...(back[i + 1] ? { tokenPagination: { nextPageToken: String(i + 1) } } : {}) }); }
       const t = p.replace("productsv2/tokens/", ""); if (t.startsWith("unknown")) return says({}, 404);
-      return says({ productLineItem: [{ productId: t.startsWith("other") ? "coins" : "pro", productOfferDetails: { quantity: 1, consumptionState: "CONSUMPTION_STATE_YET_TO_BE_CONSUMED" } }],
+      return says({ productLineItem: [{ productId: t.startsWith("other") ? "coins" : t.startsWith("screens") ? "screens_" + t[7] : "pro", productOfferDetails: { quantity: 1, consumptionState: used.includes(t) ? "CONSUMPTION_STATE_CONSUMED" : "CONSUMPTION_STATE_YET_TO_BE_CONSUMED" } }],
         purchaseStateContext: { purchaseState: t.startsWith("pending") ? "PENDING" : t.startsWith("gone") ? "CANCELLED" : "PURCHASED" }, ...(t.startsWith("test") ? { testPurchaseContext: { fopType: "TEST" } } : {}) });
     };
     const app = createApp({ ask, root: ${JSON.stringify(apple.root)}, clock: () => Date.now() + skip,
@@ -72,6 +74,7 @@ export async function startServer(apple, { port, mails = "95", review, testers, 
       if (u.pathname === "/test/skip") { skip += Number(u.searchParams.get("ms")); return Response.json(skip); }
       if (u.pathname === "/test/night") { await app.scheduled({}, env); return Response.json(1); }
       if (u.pathname === "/test/void") { back.push(u.searchParams.get("token")); return Response.json(1); }
+      if (u.pathname === "/test/use") { used.push(u.searchParams.get("token")); return Response.json(1); }
       if (u.pathname === "/test/google") { down = u.searchParams.get("up") !== "1"; return Response.json(1); }
       return app.fetch(req, env, ctx); } };`;
   const out = await build({ stdin: { contents: entry, resolveDir: here }, bundle: true, format: "esm", write: false, external: ["node:*"], logLevel: "error" });
