@@ -24,13 +24,13 @@ import kotlinx.coroutines.launch
 
 /** Who's watching: the household's profiles, each with its own favourites and place in what's playing, synced across a
  *  person's devices. Picking one here is the "Who's watching?" choice; a new device starts with none chosen. */
-@Composable fun ProfilesView() {
+@Composable fun ProfilesView(launch: Boolean = false, onSkip: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Account.Profile?>(null) }
     var name by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { Pro.loadProfiles() }
-    Page("Profiles", Go::back) { p ->
+    Page(if (launch) "Who's watching?" else "Profiles", if (launch) onSkip else Go::back, cross = launch) { p ->
         LazyColumn(Modifier.fillMaxSize().padding(p), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(Pro.profiles, { it.id }) { pr ->
                 val on = pr.id == Pro.profile

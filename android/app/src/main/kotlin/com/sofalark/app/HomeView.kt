@@ -76,7 +76,7 @@ import kotlinx.coroutines.delay
     val favourites = m.favourites(Kind.MOVIE, Kind.SERIES)
     val now = minute()
     Column {
-        Header(m.current?.name ?: "Sofalark") { if (m.sources.size > 1 && !onTV) SourcePick() }
+        Header(Pro.activeProfileName?.let { "Welcome, $it" } ?: m.current?.name ?: "Sofalark") { if (m.sources.size > 1 && !onTV) SourcePick() }
         Refreshable {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
                 m.problem?.let { item { Problem(it) } }

@@ -68,6 +68,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
     if (com.sofalark.app.tv.onTV) { com.sofalark.app.tv.TvRoot { Over(it) }; return }
     val kept = rememberSaveableStateHolder()
     var tab by remember { mutableStateOf(Tab.HOME) }
+    var skipWho by remember { mutableStateOf(false) } // dismissed the launch "Who's watching?" until next launch
     AppModel.offer?.let { r -> LaunchedEffect(r) { Go.to(Spot.Offer(r)); AppModel.offer = null } }
     BackHandler(Go.stack.isEmpty() && tab != Tab.HOME && AppModel.sources.isNotEmpty()) { tab = Tab.HOME }
     BackHandler(Go.stack.isNotEmpty()) { Go.back() }
@@ -80,6 +81,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
         return
     }
     if (AppModel.sources.isEmpty()) { Welcome(); return }
+    if (Pro.canSync && Pro.profile == null && !skipWho) { ProfilesView(launch = true, onSkip = { skipWho = true }); return }
     com.sofalark.app.cast.Cast.note?.takeIf { com.sofalark.app.cast.Cast.tv == null }?.let { AlertDialog(com.sofalark.app.cast.Cast::read, { TextButton(com.sofalark.app.cast.Cast::read) { Text("OK") } }, containerColor = Panel, text = { Text(it, color = androidx.compose.ui.graphics.Color.White) }) }
     Scaffold(containerColor = Night, contentWindowInsets = WindowInsets.safeDrawing, bottomBar = {
         Column { com.sofalark.app.cast.OnTV(); NavigationBar(containerColor = Panel) {

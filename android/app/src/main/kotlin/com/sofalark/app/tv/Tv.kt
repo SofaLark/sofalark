@@ -150,6 +150,7 @@ object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester()
 /** The menu at the left and the chosen part beside it; pages lie over both. */
 @Composable fun TvRoot(over: @Composable (Spot) -> Unit) = WithRing {
     val kept = rememberSaveableStateHolder(); val go = TvGo
+    var skipWho by remember { mutableStateOf(false) } // dismissed the launch "Who's watching?" until next launch
     AppModel.offer?.let { r -> LaunchedEffect(r) { Go.to(Spot.Offer(r)); AppModel.offer = null } }
     val top = Go.stack.lastOrNull()
     BackHandler(top == null && AppModel.sources.isNotEmpty() && !(go.menuOn && go.tab == TvTab.HOME)) { if (go.menuOn) { go.tab = TvTab.HOME } else try { go.menu.requestFocus() } catch (e: IllegalStateException) { } }
@@ -161,6 +162,7 @@ object TvGo { var tab by mutableStateOf(TvTab.HOME); val menu = FocusRequester()
         Choosing(); return@WithRing
     }
     if (AppModel.sources.isEmpty()) { Entered(null, Modifier.fillMaxSize()) { Welcome() }; return@WithRing }
+    if (Pro.canSync && Pro.profile == null && !skipWho) { Entered(null, Modifier.fillMaxSize()) { ProfilesView(launch = true, onSkip = { skipWho = true }) }; return@WithRing }
     Row(Modifier.fillMaxSize()) {
         Menu()
         Box(Modifier.weight(1f).fillMaxHeight().padding(top = 14.dp)) {

@@ -54,6 +54,8 @@ object Pro {
     var profile by mutableStateOf(prefs.getString("sync.profile", null)); private set
     /** A profile can be picked/synced: Pro is on and this device is signed in. */
     val canSync get() = owned && account.signedIn
+    /** The chosen profile's name, once the list is loaded. Used for the "Welcome, …" line on Home. */
+    val activeProfileName get() = profile?.let { id -> profiles.firstOrNull { it.id == id }?.name }
     private var allowed by mutableStateOf(account.allows(bought))
     /** The purchase on this phone is used with this other email. */
     var elsewhere by mutableStateOf<String?>(null); private set
