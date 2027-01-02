@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(TRANSPARENT), SystemBarStyle.dark(TRANSPARENT))
         setContent { SofalarkTheme { Root() } }
     }
-    override fun onResume() { super.onResume(); Pro.lookAgain(); AppModel.lookAgain(); AppModel.renewPlatforms() }
+    override fun onResume() { super.onResume(); Pro.lookAgain(); AppModel.lookAgain(); AppModel.renewPlatforms(); Updater.check() }
 }
 
 /** What can lie over the tabs. */
@@ -63,6 +63,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
 }
 
 @Composable fun Root() {
+    if (Updater.need == Updater.Need.REQUIRED) { UpdateRequired(); return } // covers phone and TV
     if (com.sofalark.app.tv.onTV) { com.sofalark.app.tv.TvRoot { Over(it) }; return }
     val kept = rememberSaveableStateHolder()
     var tab by remember { mutableStateOf(Tab.HOME) }
@@ -86,13 +87,18 @@ private enum class Tab(val word: String, val icon: ImageVector) {
         } }
     }) { p ->
         Box(Modifier.padding(p).consumeWindowInsets(p)) {
-            kept.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    Tab.HOME -> HomeView()
-                    Tab.LIVE -> LiveView()
-                    Tab.MOVIES -> PosterView(Kind.MOVIE)
-                    Tab.SERIES -> PosterView(Kind.SERIES)
-                    Tab.SEARCH -> SearchView()
+            Column(Modifier.fillMaxSize()) {
+                if (Updater.need == Updater.Need.SUGGESTED) UpdateBanner()
+                Box(Modifier.weight(1f)) {
+                    kept.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            Tab.HOME -> HomeView()
+                            Tab.LIVE -> LiveView()
+                            Tab.MOVIES -> PosterView(Kind.MOVIE)
+                            Tab.SERIES -> PosterView(Kind.SERIES)
+                            Tab.SEARCH -> SearchView()
+                        }
+                    }
                 }
             }
         }
