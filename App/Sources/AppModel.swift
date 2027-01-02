@@ -145,6 +145,8 @@ final class AppModel: ObservableObject {
     @Published var offer: Offer?
 
     private var catalogue = Catalogue()
+    /// episode id → its series id, for the current catalogue. Lets continue-watching place a synced resume on the right series.
+    private var episodeOwner: [String: String] = [:]
     private var work: Task<Void, Never>?
     /// The server that answered last, by source, for those that have two. Until the app is closed: then the first one gets another chance.
     private var turned: [UUID: String] = [:]
@@ -352,8 +354,13 @@ final class AppModel: ObservableObject {
         let c = catalogue, id = current?.id
         let hidden = unlocked || id == nil ? [] : Set(c.groups.map(\.id).filter { history.isLocked(id!, group: $0) })
         let gone = id == nil ? [] : Set(c.groups.map(\.id).filter { history.isHidden(id!, $0) })
-        let s = await Task.detached(priority: .userInitiated) { Shelves(c, locked: hidden, hidden: gone) }.value
-        if current?.id == id { shelves = s }
+        let built = await Task.detached(priority: .userInitiated) { () -> (Shelves, [String: String]) in
+            let shelves = Shelves(c, locked: hidden, hidden: gone)
+            var owner: [String: String] = [:]
+            for (series, eps) in c.episodes { for e in eps where owner[e.id] == nil { owner[e.id] = series } }
+            return (shelves, owner)
+        }.value
+        if current?.id == id { shelves = built.0; episodeOwner = built.1 }
     }
 
     private func loadGuide(_ s: Source) async {
@@ -593,7 +600,25 @@ final class AppModel: ObservableObject {
         let p = s.id.uuidString + "/"
         return history.channels.compactMap { $0.hasPrefix(p) ? shelves.byID[String($0.dropFirst(p.count))] : nil }
     }
-    var watching: [History.Watched] { history.watched.filter { $0.source == current?.id && shelves.byID[$0.entry.id] != nil } }
+    /// Continue watching: what this device recorded locally, plus resume positions synced from another device that
+    /// aren't represented yet (a movie, or an episode mapped back to its series), newest first.
+    var watching: [History.Watched] {
+        guard let s = current else { return [] }
+        var out = history.watched.filter { $0.source == s.id && shelves.byID[$0.entry.id] != nil }
+        var have = Set(out.map(\.entry.id))
+        let p = s.id.uuidString + "/"
+        for (key, secs) in history.places where key.hasPrefix(p) {
+            let id = String(key.dropFirst(p.count))
+            let when = Date(timeIntervalSince1970: (history.stamps?[key] ?? 0) / 1000)
+            if let m = shelves.byID[id], m.kind == .movie, !have.contains(id) {
+                out.append(.init(source: s.id, entry: m, seconds: secs, length: 0, when: when)); have.insert(id)
+            } else if let sid = episodeOwner[id], !have.contains(sid), let series = shelves.byID[sid],
+                      let ep = catalogue.episodes[sid]?.first(where: { $0.id == id }) {
+                out.append(.init(source: s.id, entry: series, episode: ep, seconds: secs, length: ep.seconds ?? 0, when: when)); have.insert(sid)
+            }
+        }
+        return out.sorted { $0.when > $1.when }
+    }
     func forget(_ w: History.Watched) { history.forget(w) }
 
     func isPinned(_ g: SofalarkCore.Group) -> Bool { current.map { history.isPinned($0.id, g.id) } ?? false }

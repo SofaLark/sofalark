@@ -11,6 +11,9 @@ public struct History: Codable, Sendable, Equatable {
         public var when: Date
         public var id: String { History.key(source, entry.id) }
         public var share: Double { length > 0 ? min(1, seconds / length) : 0 }
+        public init(source: UUID, entry: Entry, episode: Episode? = nil, seconds: Double, length: Double, when: Date) {
+            self.source = source; self.entry = entry; self.episode = episode; self.seconds = seconds; self.length = length; self.when = when
+        }
     }
     public private(set) var favourites: [String] = []
     /// Newest first. One per film or series: a series stands at its last episode.
