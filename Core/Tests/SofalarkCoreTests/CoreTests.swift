@@ -432,6 +432,25 @@ final class SyncTests: XCTestCase {
         // trailing whitespace and slashes don't change the fingerprint
         XCTAssertEqual(Sync.fingerprint(server: "  example.com:8080///  ", user: " alice "), Sync.fingerprint(server: "example.com:8080", user: "alice"))
     }
+    func testExportAndMerge() {
+        let s = UUID(), film = Entry(id: "m:1", kind: .movie, title: "Film", group: "g")
+        var a = History()
+        a.toggleFavourite(s, film, at: 100)
+        a.stopped(s, film, nil, at: 900, of: 5000, when: Date(timeIntervalSince1970: 2)) // resume at 900; stamp = 2000ms
+        a.tunedIn(s, Entry(id: "l:9", kind: .live, title: "Ch", group: "g"), at: 300)
+        let items = a.items(for: s)
+        let mi = items.first { $0.item == "m:1" }!
+        XCTAssertTrue(mi.fav); XCTAssertEqual(mi.place, 900); XCTAssertFalse(mi.done); XCTAssertEqual(mi.at, 2000)
+        let ch = items.first { $0.item == "l:9" }!
+        XCTAssertEqual(ch.kind, "live"); XCTAssertEqual(ch.at, 300)
+
+        var b = History()
+        XCTAssertTrue(b.merge(items, source: s))
+        XCTAssertTrue(b.isFavourite(s, film)); XCTAssertEqual(b.place(s, "m:1"), 900); XCTAssertTrue(b.channels.contains(History.key(s, "l:9")))
+        XCTAssertFalse(b.merge(items, source: s)) // same stamps → no change
+        XCTAssertFalse(b.merge([SyncItem(item: "m:1", fav: false, at: 50)], source: s)); XCTAssertTrue(b.isFavourite(s, film)) // older loses
+        XCTAssertTrue(b.merge([SyncItem(item: "m:1", fav: false, at: 9999)], source: s)); XCTAssertFalse(b.isFavourite(s, film)) // newer wins
+    }
 }
 
 final class PlatformsTests: XCTestCase {

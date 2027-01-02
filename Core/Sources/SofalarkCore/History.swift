@@ -114,6 +114,64 @@ public struct History: Codable, Sendable, Equatable {
     }
 }
 
+/// One title or channel's watch state on the wire. Keyed by the entry id (the source is given separately, as a
+/// fingerprint). `at` is the last-change time in ms — the key the server and every device merge on.
+public struct SyncItem: Codable, Sendable, Equatable {
+    public var item: String
+    public var fav: Bool
+    public var place: Double
+    public var done: Bool
+    public var kind: String   // "live" marks a recent channel; titles are ""
+    public var seen: Double    // when last played, ms (0 if never)
+    public var at: Double      // last change, ms — last-writer-wins key
+    public init(item: String, fav: Bool = false, place: Double = 0, done: Bool = false, kind: String = "", seen: Double = 0, at: Double) {
+        self.item = item; self.fav = fav; self.place = place; self.done = done; self.kind = kind; self.seen = seen; self.at = at
+    }
+}
+
+extension History {
+    /// Everything worth syncing for one source, keyed by entry id (the source prefix stripped). Only items that carry
+    /// a change stamp are sent. The continue-watching list itself is rebuilt from places by the app, not synced here.
+    public func items(for source: UUID) -> [SyncItem] {
+        let prefix = source.uuidString + "/"
+        let favSet = Set(favourites), chanSet = Set(channels)
+        var seenOf: [String: Double] = [:]
+        for w in watched where w.source == source {
+            let ms = w.when.timeIntervalSince1970 * 1000
+            seenOf[Self.key(source, w.entry.id)] = ms
+            if let e = w.episode { seenOf[Self.key(source, e.id)] = ms }
+        }
+        var keys = Set<String>()
+        for k in favourites where k.hasPrefix(prefix) { keys.insert(k) }
+        for k in places.keys where k.hasPrefix(prefix) { keys.insert(k) }
+        for k in done where k.hasPrefix(prefix) { keys.insert(k) }
+        for k in chanSet where k.hasPrefix(prefix) { keys.insert(k) }
+        return keys.compactMap { k in
+            guard let at = stamps?[k], at > 0 else { return nil }
+            let live = chanSet.contains(k)
+            return SyncItem(item: String(k.dropFirst(prefix.count)), fav: favSet.contains(k), place: places[k] ?? 0,
+                            done: done.contains(k), kind: live ? "live" : "", seen: seenOf[k] ?? (live ? at : 0), at: at)
+        }
+    }
+
+    /// Fold the server's items (each already the newest for its id there) into this history, last-writer-wins by `at`.
+    /// Returns true if anything changed, so the app knows to rebuild continue-watching and save.
+    @discardableResult public mutating func merge(_ items: [SyncItem], source: UUID) -> Bool {
+        var changed = false
+        for it in items {
+            let k = Self.key(source, it.item)
+            guard it.at > (stamps?[k] ?? 0) else { continue }   // ours is newer or the same — keep it
+            if it.fav { if !favourites.contains(k) { favourites.append(k) } } else { favourites.removeAll { $0 == k } }
+            if it.done { done.insert(k); places[k] = nil }
+            else { done.remove(k); places[k] = it.place > 0 ? it.place : nil }
+            if it.kind == "live", !channels.contains(k) { channels.insert(k, at: 0); if channels.count > 20 { channels.removeLast(channels.count - 20) } }
+            stamp(k, it.at)
+            changed = true
+        }
+        return changed
+    }
+}
+
 /// Finds titles by any of their words, whatever the accents.
 public struct Search: Sendable {
     private let rows: [(text: String, entry: Entry)]
