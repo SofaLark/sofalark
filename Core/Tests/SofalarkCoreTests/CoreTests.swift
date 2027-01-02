@@ -451,6 +451,12 @@ final class SyncTests: XCTestCase {
         XCTAssertFalse(b.merge([SyncItem(item: "m:1", fav: false, at: 50)], source: s)); XCTAssertTrue(b.isFavourite(s, film)) // older loses
         XCTAssertTrue(b.merge([SyncItem(item: "m:1", fav: false, at: 9999)], source: s)); XCTAssertFalse(b.isFavourite(s, film)) // newer wins
     }
+    func testSourceFingerprint() {
+        XCTAssertEqual(Source(name: "S", place: .login(server: "example.com:8080", user: "alice")).fingerprint, Sync.fingerprint(server: "example.com:8080", user: "alice"))
+        XCTAssertEqual(Source(name: "P", place: .playlist(address: "http://host/get.php")).fingerprint, Sync.fingerprint(server: "http://host/get.php", user: ""))
+        XCTAssertNil(Source(name: "D", place: .demo).fingerprint)
+        XCTAssertNil(Source(name: "F", place: .file(name: "x.m3u")).fingerprint)
+    }
 }
 
 final class PlatformsTests: XCTestCase {

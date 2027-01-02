@@ -13,3 +13,14 @@ public enum Sync {
         return String(hex.prefix(32))
     }
 }
+
+public extension Source {
+    /// The sync key for this source, or nil for the demo and picked files, which have nothing to sync.
+    var fingerprint: String? {
+        switch place {
+        case .login(let server, let user): return Sync.fingerprint(server: server, user: user)
+        case .playlist(let address): return Sync.fingerprint(server: address, user: "")
+        case .file, .demo: return nil
+        }
+    }
+}
