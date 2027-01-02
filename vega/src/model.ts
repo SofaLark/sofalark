@@ -22,6 +22,8 @@ export const fetchText: Fetcher = async (address, patience = 45) => {
 };
 declare const __SIGN_IN__: string | undefined; // only the preview in a browser sets it
 const SIGN_IN = typeof __SIGN_IN__ === 'string' ? __SIGN_IN__ : 'https://sofalark-accounts.owenhouligan.workers.dev';
+/** This build's number. Bump it with every Vega release so it matches vega.latest on the server. */
+const BUILD = 980062;
 const account = new Account(SIGN_IN, 'Fire TV', keep, async (method, address, token, body) => {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
   try { const r = await fetch(address, {method, body, signal: c.signal, headers: {...(token ? {Authorization: `Bearer ${token}`} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}}); return [await r.text(), r.status]; } finally { clearTimeout(t); }
@@ -36,6 +38,7 @@ class Model {
   ready = false; sources: Source[] = []; current?: Source; catalogue: Catalogue = nothing; shelves = Shelves.none;
   loading = false; problem?: string; history: History = noHistory; free = new FreeTitles(); private bought = false; price: string | null = null; busy = false;
   playing?: Playing; /** Why Pro is offered right now. */ offer?: string;
+  /** Whether this build is too old: below the server's minimum ('required') or below its newest ('suggested'). */ update: 'none' | 'suggested' | 'required' = 'none'; updateUrl?: string; private updateSeen = 0;
   /** Bought here, or used here with a sign-in. */
   get pro() { return account.allows(this.bought); }
   get signIn() { return account.state; }
@@ -48,6 +51,7 @@ class Model {
     this.sources = await read('sources', []); this.history = {...noHistory, ...(await read('history', noHistory))}; this.free = new FreeTitles(await read('free', [])); this.bought = await read('pro', false); await account.open();
     const id = await read<string | null>('current', null);
     this.ready = true; this.tell();
+    void this.checkVersion();
     const s = this.sources.find(x => x.id === id) ?? this.sources[0];
     if (s) this.choose(s);
     void account.refresh().then(() => this.tell());
@@ -88,6 +92,26 @@ class Model {
     return bad;
   }
   async buy() { if (this.busy) return; this.busy = true; this.tell(); const r = await shop.buy(); this.busy = false; if (r === 'bought') this.setPro(true); else this.tell(); return r; }
+
+  /** Asks the server whether this build is still allowed. Always fails open: on any error nothing changes, so a hiccup never locks the TV. */
+  async checkVersion() {
+    try {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
+      let txt = '';
+      try { const r = await fetch(`${SIGN_IN}/v1/version?platform=vega`, {signal: c.signal}); if (!r.ok) return; txt = await r.text(); } finally { clearTimeout(t); }
+      const o = JSON.parse(txt) as {min?: number; latest?: number; url?: string};
+      if (typeof o.min !== 'number' || typeof o.latest !== 'number') return;
+      this.updateUrl = o.url; this.updateSeen = o.latest;
+      if (BUILD < o.min) this.update = 'required';
+      else if (this.update !== 'required') {
+        const dismissed = Number(await keep.get('update.dismissed')) || 0;
+        this.update = BUILD < o.latest && dismissed < o.latest ? 'suggested' : 'none';
+      }
+      this.tell();
+    } catch { /* fail open */ }
+  }
+  /** A nudge waved away: don't raise it again until a newer build ships. (The hard block can't be waved away.) */
+  dismissUpdate() { if (this.updateSeen > 0) void keep.set('update.dismissed', String(this.updateSeen)).catch(() => {}); if (this.update === 'suggested') { this.update = 'none'; this.tell(); } }
 
   /** Does something with the sign-in. Gives what went wrong, in words. */
   async withAccount(f: (a: Account) => Promise<void>): Promise<string | undefined> {

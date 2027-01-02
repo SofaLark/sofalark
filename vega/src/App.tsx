@@ -9,6 +9,7 @@ import {PlayerScreen} from './ui/Player';
 import {Posters} from './ui/Posters';
 import {AddSource, Pro, Screens, Search, Settings, Welcome} from './ui/Settings';
 import {Show, Title} from './ui/Title';
+import {UpdateRequired} from './ui/Update';
 import {IconName} from './ui/icons';
 
 const tabs: [Tab, string, IconName][] = [['home', 'Home', 'home'], ['live', 'Live', 'live'], ['movie', 'Movies', 'movie'], ['series', 'Series', 'series'], ['search', 'Search', 'search'], ['settings', 'Settings', 'settings']];
@@ -28,6 +29,7 @@ export function App() {
     return () => s.remove();
   }, [playing, top, tab, m.sources.length]);
   if (!m.ready) return <View style={{flex: 1, backgroundColor: C.night}} />;
+  if (m.update === 'required') return <UpdateRequired />;
   const hide = (on: boolean) => ({display: on ? ('none' as const) : ('flex' as const)});
   return (
     <View style={{flex: 1, backgroundColor: C.night}}>
