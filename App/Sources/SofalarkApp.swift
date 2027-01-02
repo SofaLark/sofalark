@@ -5,6 +5,7 @@ struct SofalarkApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var pro = Pro()
     @StateObject private var playback = Playback.shared
+    @StateObject private var updater = Updater()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -13,11 +14,19 @@ struct SofalarkApp: App {
                 .environmentObject(model)
                 .environmentObject(pro)
                 .environmentObject(playback)
+                .environmentObject(updater)
                 .preferredColorScheme(.dark)
                 .tint(.lark)
                 .onChange(of: pro.owned) { playback.smallWindow = $0; model.hasPro = $0 }
                 .onAppear { playback.smallWindow = pro.owned; model.hasPro = pro.owned }
-                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); model.lookAgain(); Task { await Shelves.renewList() } } }
+                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); model.lookAgain(); Task { await Shelves.renewList() }; Task { await updater.check() } } }
+                .task { await updater.check() }
+                // A build below the minimum can't get past this; one below the latest sees a banner it can dismiss.
+                .overlay(alignment: .top) { if updater.need == .suggested { UpdateBanner().environmentObject(updater).transition(.move(edge: .top).combined(with: .opacity)) } }
+                .animation(.default, value: updater.need)
+                .fullScreenCover(isPresented: Binding(get: { updater.need == .required }, set: { _ in })) {
+                    UpdateRequiredView().environmentObject(updater)
+                }
         }
     }
 }

@@ -17,6 +17,25 @@ const PLAY = { app: "com.sofalark.app", product: "pro" }, PLAY_SCREENS = /^scree
 const AMAZON = { product: "sofalark_pro" }, AMAZON_SCREENS = /^sofalark_screens_([1-9]\d?)$/;
 
 /**
+ * The update policy each app fetches on launch (GET /v1/version). An app compares its own build number against its platform's:
+ *   below `min`    -> a blocking "you must update" screen (reserve this for crucial updates: a security fix or a server change old apps can't handle)
+ *   below `latest` -> a dismissible "update available" nudge
+ *   at or above    -> nothing
+ * `url` is the store page the update button opens. Build numbers are compared only within one platform, so their scales need not match across platforms.
+ *
+ * SAFETY, whenever you raise `min`:
+ *  - Never set `min` above the newest build a store has actually approved and released. For Apple, never above the build App Review is currently testing, or the reviewer gets blocked and rejects the app.
+ *  - `latest` is just the newest build you've shipped; keep it current so the gentle nudge works.
+ * Changing these numbers needs only a redeploy of this server (touch SERVER, push) — never a new app release.
+ */
+export const VERSIONS = {
+  ios:     { min: 0, latest: 19,     url: "https://apps.apple.com/app/id6850829099" },
+  android: { min: 0, latest: 980061, url: "https://play.google.com/store/apps/details?id=com.sofalark.app" },
+  amazon:  { min: 0, latest: 980061, url: "https://www.amazon.com/dp/B0HYL2W84D" },
+  vega:    { min: 0, latest: 980062, url: "https://www.amazon.com/dp/B0HYL2W84D" },
+};
+
+/**
  * The people who check apps for Google and Apple can't read our emails or buy anything. This address signs in with a code that never
  * changes (the secret REVIEW_CODE), and has Pro. No email is sent to it. Without the secret it is an address like any other.
  */
@@ -334,6 +353,11 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       await plan(env, s, now); await settle(env, s);
       return { token, ...await state(env, s, now) };
     },
+    /** The update policy. Open, no sign-in: every app asks on launch, signed in or not. One platform with ?platform=ios, or all of them. */
+    "GET /v1/version"({ url }) {
+      const p = url?.searchParams.get("platform");
+      return p && Object.hasOwn(VERSIONS, p) ? { platform: p, ...VERSIONS[p] } : VERSIONS;
+    },
     async "GET /v1/me"({ env, s, now }) { return state(env, s, now); },
     async "POST /v1/purchase"({ env, s, body, now }) { await slow(env, `buy:${s.account}`, 60, DAY, now); await attach(env, s, body, now); return state(env, s, now); },
     /**
@@ -470,7 +494,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       return {};
     },
   };
-  const open = new Set(["POST /v1/code", "POST /v1/signin", "POST /v1/join", "POST /v1/apple"]);
+  const open = new Set(["GET /v1/version", "POST /v1/code", "POST /v1/signin", "POST /v1/join", "POST /v1/apple"]);
 
   const fresh = async (env, token) => env.DB.prepare("SELECT s.*, a.email FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?1").bind(await sha(token)).first();
   /** A device this phone may change: itself; with the right to it, all the buyer sees, or one's own on somebody else's plan. */
@@ -497,7 +521,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
 
   return {
     async fetch(req, env) {
-      const path = new URL(req.url).pathname, name = `${req.method} ${path}`, now = clock(req);
+      const url = new URL(req.url), path = url.pathname, name = `${req.method} ${path}`, now = clock(req);
       if (name === "GET /") return new Response("Sofalark sign-in. Nothing to see here; the app talks to this.\n");
       try {
         const run = Object.hasOwn(routes, name) && routes[name];
@@ -510,7 +534,7 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
           if (body === null || typeof body !== "object" || Array.isArray(body)) throw new Stop(400, "json");
         }
         const s = open.has(name) ? null : await session(req, env);
-        return answer(await run({ env, body, s, ip: from(req), now }));
+        return answer(await run({ env, body, s, url, ip: from(req), now }));
       } catch (e) {
         if (e instanceof Stop) return answer({ error: e.message, ...e.more }, e.status);
         console.error(name, e.message);
