@@ -45,6 +45,8 @@ class Model {
   /** Bought here, or used here with a sign-in. */
   get pro() { return account.allows(this.bought); }
   get canSync() { return this.pro && !!account.state; }
+  /** The chosen profile's name, once the list is loaded. Used for the "Welcome, …" line on Home. */
+  get activeProfileName() { return this.profile ? this.profiles.find(p => p.id === this.profile)?.name : undefined; }
   get signIn() { return account.state; }
   listen = (f: () => void) => { this.ears.add(f); return () => void this.ears.delete(f); };
   stamp = () => this.n;

@@ -30,6 +30,7 @@ export function Home({go}: {go: Go}) {
   if (!rows.some(r => r[1].length) && !w.length) rows.push(['Movies', s.all('movie').slice(0, 20)], ['Series', s.all('series').slice(0, 20)], ['Channels', s.all('live').slice(0, 20)]);
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingTop: u(14), paddingBottom: u(30)}}>
+      {!!m.activeProfileName && <T size={22} bold style={{marginLeft: u(6), marginBottom: u(10)}}>{`Welcome, ${m.activeProfileName}`}</T>}
       <Problem />
       <Row title="Continue watching" go={go} entries={w.map(x => x.entry)} part={e => { const x = w.find(y => y.entry.id === e.id); return x && share(x); }} tap={e => { const x = w.find(y => y.entry.id === e.id); if (x) void m.resume(x); }} />
       {rows.map(([t, l]) => <Row key={t} title={t} entries={l} go={go} />)}

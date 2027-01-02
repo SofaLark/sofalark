@@ -42,13 +42,14 @@ export function Settings({go}: {go: Go}) {
     </ScrollView>
   );
 }
-export function Profiles(_: {go: Go}) {
+export function Profiles({onSkip}: {go: Go; onSkip?: () => void}) {
   const m = useModel(), [name, setName] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { void m.loadProfiles(); }, []);
   const add = async () => { const n = name.trim(); if (!n || busy) return; setBusy(true); await m.createProfile(n); setName(''); setBusy(false); };
   return (
     <ScrollView contentContainerStyle={{width: u(600), alignSelf: 'center', paddingVertical: u(24), gap: u(9)}} showsVerticalScrollIndicator={false}>
       <T size={26} bold>Who's watching</T>
+      {!!onSkip && <Button text="Not now" onPress={onSkip} style={{alignSelf: 'flex-start'}} />}
       <T size={14} color={C.quiet} style={{marginBottom: u(8)}}>Each profile keeps its own favourites and place in what you're watching, synced across your devices. Pick yours, so no one writes over anyone else.</T>
       {m.profiles.map((p, i) => (
         <View key={p.id} style={{flexDirection: 'row'}}>

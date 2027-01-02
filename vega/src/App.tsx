@@ -16,6 +16,7 @@ const tabs: [Tab, string, IconName][] = [['home', 'Home', 'home'], ['live', 'Liv
 
 export function App() {
   const m = useModel(), [tab, setTab] = useState<Tab>('home'), [stack, setStack] = useState<{p: Page; place: Place}[]>([]), base = useRef(new Place()).current;
+  const [skipWho, setSkipWho] = useState(false); // dismissed the launch "Who's watching?" until next launch
   const go: Go = useMemo(() => ({to: p => setStack(s => [...s, {p, place: new Place()}]), back: () => setStack(s => s.slice(0, -1))}), []);
   useEffect(() => { void model.start(); }, []);
   useEffect(() => { if (m.offer) { go.to({type: 'pro', why: m.offer}); m.offer = undefined; } });
@@ -35,7 +36,7 @@ export function App() {
     <View style={{flex: 1, backgroundColor: C.night}}>
       <PlaceOf.Provider value={base}>
         <View style={[{flex: 1}, hide(playing || !!top)]}>
-          {!m.sources.length ? <Welcome go={go} /> : (
+          {!m.sources.length ? <Welcome go={go} /> : m.canSync && !m.profile && !skipWho ? <Profiles go={go} onSkip={() => setSkipWho(true)} /> : (
             <View style={{flex: 1, flexDirection: 'row'}}>
               <View style={{width: u(88), backgroundColor: C.menu, alignItems: 'center', paddingVertical: u(14), gap: u(4)}}>
                 <Icon name="lark" size={54} />
