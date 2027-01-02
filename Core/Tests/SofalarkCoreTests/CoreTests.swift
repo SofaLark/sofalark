@@ -413,6 +413,18 @@ final class GenresTests: XCTestCase {
     }
 }
 
+final class SyncTests: XCTestCase {
+    /// Pinned to the shared reference vectors (computed once, checked against the TypeScript build that runs under Node crypto).
+    func testFingerprint() {
+        XCTAssertEqual(Sync.fingerprint(server: "http://Example.com:8080/", user: "Bob"), "1a00f0f9f9d800016fe6f140b802a7ac")
+        XCTAssertEqual(Sync.fingerprint(server: "example.com:8080", user: "alice"), "02dc83635a51600c253835397b65fc17")
+        XCTAssertEqual(Sync.fingerprint(server: "HTTP://Host.TV:80", user: "User Name"), "02e07bf7262226b06ff054e0f520861e")
+        XCTAssertEqual(Sync.fingerprint(server: "", user: ""), "01ba4719c80b6fe911b091a7c05124b6")
+        // trailing whitespace and slashes don't change the fingerprint
+        XCTAssertEqual(Sync.fingerprint(server: "  example.com:8080///  ", user: " alice "), Sync.fingerprint(server: "example.com:8080", user: "alice"))
+    }
+}
+
 final class PlatformsTests: XCTestCase {
     func testNames() {
         for (g, n) in ["EN | NETFLIX KIDS 4K": "Netflix", "NF - Drama": "Netflix", "Disney Plus": "Disney+", "|EN| DISNEY+ MOVIES": "Disney+", "D+ Kids 4K": "Disney+", "EN - Amazon Prime": "Prime Video",
