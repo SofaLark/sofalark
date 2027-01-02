@@ -17,10 +17,11 @@ struct SofalarkApp: App {
                 .environmentObject(updater)
                 .preferredColorScheme(.dark)
                 .tint(.lark)
-                .onChange(of: pro.owned) { playback.smallWindow = $0; model.hasPro = $0 }
+                .onChange(of: pro.owned) { playback.smallWindow = $0; model.hasPro = $0; if $0 { model.startSync() } }
                 .onAppear { playback.smallWindow = pro.owned; model.hasPro = pro.owned }
-                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); model.lookAgain(); Task { await Shelves.renewList() }; Task { await updater.check() } } }
+                .onChange(of: phase) { if $0 == .active { pro.lookAgain(); model.lookAgain(); model.startSync(); Task { await Shelves.renewList() }; Task { await updater.check() } } }
                 .task { await updater.check() }
+                .task { model.startSync() }
                 // A build below the minimum can't get past this; one below the latest sees a banner it can dismiss.
                 .overlay(alignment: .top) { if updater.need == .suggested { UpdateBanner().environmentObject(updater).transition(.move(edge: .top).combined(with: .opacity)) } }
                 .animation(.default, value: updater.need)

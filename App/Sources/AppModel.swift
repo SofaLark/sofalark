@@ -124,6 +124,17 @@ final class AppModel: ObservableObject {
 
     /// Kept up to date from Pro by SofalarkApp.
     @Published var hasPro = UserDefaults.standard.bool(forKey: "pro")
+
+    /// A lightweight view of the account just for watch profiles and history sync. It shares the Keychain token the main
+    /// Pro sign-in manages (same Vault), so it needs no sign-in of its own and only ever makes signed calls.
+    private let account: Account? = SignIn.url.map { Account(base: $0, device: "sync", name: "sync", vault: Vault()) { r in
+        let (d, a) = try await WebFetcher.session.data(for: r)
+        return (d, (a as? HTTPURLResponse)?.statusCode ?? 0)
+    } }
+    /// The household's watch profiles, and the one chosen on this device (persisted). nil profile → the picker asks.
+    @Published private(set) var profiles: [Account.Profile] = []
+    @Published var profile: String? = UserDefaults.standard.string(forKey: "sync.profile") { didSet { UserDefaults.standard.set(profile, forKey: "sync.profile") } }
+    private var syncTask: Task<Void, Never>?
     @Published private(set) var free = FreeTitles(Keychain.get("titles", in: AppModel.freeService)) {
         didSet { if free != oldValue { Keychain.set("titles", free.text, in: Self.freeService) } }
     }
@@ -158,6 +169,7 @@ final class AppModel: ObservableObject {
                 guard let self = self else { return }
                 self.history.stopped(p.source, p.entry, p.episode, at: at, of: length)
                 if !self.hasPro, !self.isDemo(p.source) { self.free.watched(p.entry, p.episode, at: at, of: length) }
+                self.syncSoon()
             }
         }
         Playback.shared.onWorks = { [weak self] p in
@@ -521,10 +533,56 @@ final class AppModel: ObservableObject {
         if w.share >= 0.95 { if let next = d.after(here).first { play(w.entry, next, d) } } else { play(w.entry, here, d) }
     }
 
+    // MARK: profiles & sync
+
+    /// Whether a profile can be picked/synced at all: Pro is on and this device is signed in to the account.
+    var canSync: Bool { hasPro && account?.signedIn == true }
+
+    /// Load the household's profiles. Drops a chosen profile that no longer exists (so the picker asks again).
+    func loadProfiles() async {
+        guard canSync, let a = account else { profiles = []; return }
+        guard let list = try? await a.profiles() else { return }
+        profiles = list
+        if let p = profile, !list.contains(where: { $0.id == p }) { profile = nil }
+    }
+    func createProfile(_ name: String) async {
+        guard let a = account, let list = try? await a.addProfile(name: name) else { return }
+        profiles = list
+        if profile == nil { profile = list.last?.id; await sync() }
+    }
+    func renameProfile(_ id: String, _ name: String) async { if let a = account, let list = try? await a.renameProfile(id, to: name) { profiles = list } }
+    func removeProfile(_ id: String) async {
+        guard let a = account, let list = try? await a.removeProfile(id) else { return }
+        profiles = list
+        if profile == id { profile = nil }
+    }
+    func choose(profile id: String) { profile = id; Task { await sync() } }
+
+    /// Load profiles then sync: called on launch and when the app comes back to the front.
+    func startSync() { Task { await loadProfiles(); await sync() } }
+    /// A little after a change, sync in the background (debounced so a burst of changes is one round-trip).
+    func syncSoon() {
+        syncTask?.cancel()
+        syncTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.sync()
+        }
+    }
+    /// Push this device's changes for every signed-in source and merge back what the profile holds. Watch data only.
+    func sync() async {
+        guard canSync, let a = account, let p = profile else { return }
+        for s in sources {
+            guard let fp = s.fingerprint else { continue }
+            guard let reply = try? await a.sync(profile: p, source: fp, items: history.items(for: s.id)) else { continue }
+            history.merge(reply.items, source: s.id) // the history setter saves and refreshes the UI
+        }
+    }
+
     // MARK: favourites, lock
 
     func isFavourite(_ e: Entry) -> Bool { current.map { history.isFavourite($0.id, e) } ?? false }
-    func toggleFavourite(_ e: Entry) { if let s = current { history.toggleFavourite(s.id, e) } }
+    func toggleFavourite(_ e: Entry) { if let s = current { history.toggleFavourite(s.id, e); syncSoon() } }
     func favourites(_ kinds: Set<Kind>) -> [Entry] {
         guard let s = current else { return [] }
         let p = s.id.uuidString + "/"
