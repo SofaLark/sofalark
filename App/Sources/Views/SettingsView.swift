@@ -48,6 +48,11 @@ struct SettingsView: View {
                 Section {
                     Picker(selection: $sound) { ForEach(Sound.allCases) { Text($0.word).tag($0.rawValue) } } label: { Label("Sound", systemImage: "waveform") }.pickerStyle(.menu)
                 } footer: { Text("The sound that plays first when a video has more than one.") }
+                if model.canSync {
+                    Section {
+                        NavigationLink { ProfilesView() } label: { Label(model.profile == nil ? "Choose who's watching" : "Profiles", systemImage: "person.2.fill") }
+                    } footer: { Text("Each profile keeps its own favourites and continue-watching, synced across your devices.") }
+                }
                 Section { NavigationLink { GroupsView() } label: { Label("Show or hide groups", systemImage: "checklist") } }
                 Section {
                     Button { if pro.owned || model.hasLocks { lock = true } else { offer = true } } label: { Label("Lock groups with a code", systemImage: "lock.fill") }
