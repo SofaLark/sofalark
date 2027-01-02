@@ -1,6 +1,7 @@
 // A small, self-contained SHA-256 (no dependency on Web or Node crypto, which Kepler doesn't give us at runtime),
 // used only to fingerprint a source. The source fingerprint is a hash of the provider's address + username, so the
 // same provider lines up across a person's devices without the address or credentials ever leaving the device.
+import {Source} from './models';
 
 function sha256hex(msg: string): string {
   const bytes: number[] = [];
@@ -55,4 +56,12 @@ function sha256hex(msg: string): string {
 /** A stable id for a source, the same on every device and platform: hash(normalized address + "\n" + username). */
 export function fingerprint(server: string, user: string): string {
   return sha256hex(server.trim().toLowerCase().replace(/\/+$/, "") + "\n" + user.trim()).slice(0, 32);
+}
+
+/** The sync key for a source, or undefined for the demo, which has nothing to sync. */
+export function sourceFingerprint(s: Source): string | undefined {
+  const p = s.place;
+  if (p.type === 'service') return fingerprint(p.server, p.user);
+  if (p.type === 'web') return fingerprint(p.address, '');
+  return undefined;
 }

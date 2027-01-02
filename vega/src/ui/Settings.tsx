@@ -26,6 +26,7 @@ export function Settings({go}: {go: Go}) {
       <Head>Sofalark Pro</Head>
       <Card title={m.pro ? 'Sofalark Pro is on' : 'Get Sofalark Pro'} text={m.signIn ? `Signed in as ${m.signIn.email}` : m.pro ? 'Thank you!' : 'Every movie and series, and the whole TV guide. Bought it already? Sign in here.'} tap={() => go.to({type: 'pro'})} />
       {m.mayAddScreens && <View style={{marginTop: u(4)}}><Card title="Add additional screens" text={m.signIn ? `${m.signIn.used} of ${m.signIn.limit} devices in use` : 'Use Pro on more than 5 devices'} tap={() => go.to({type: 'screens'})} /></View>}
+      {m.canSync && <><Head>Who's watching</Head><Card title={m.profile ? (m.profiles.find(p => p.id === m.profile)?.name ?? 'Profiles') : "Choose who's watching"} text="A profile keeps each person's favourites and place, synced across devices" tap={() => go.to({type: 'profiles'})} /></>}
       <Head>Sources</Head>
       {m.sources.map(s => (
         <View key={s.id} style={{flexDirection: 'row'}}>
@@ -38,6 +39,30 @@ export function Settings({go}: {go: Go}) {
       <Head>About</Head>
       <T size={13} color={C.quiet} style={{marginHorizontal: u(6), marginBottom: u(8)}}>{`Sofalark ${version} plays channels and videos from sources you add yourself. It comes with no channels, playlists or subscriptions. Help: support@sofalark.com. Privacy: sofalark.com/privacy`}</T>
       <T size={12} color={C.quiet} style={{marginHorizontal: u(6)}}>Which platform a title was made for comes from Wikidata. Sofalark isn't connected to these platforms. Big Buck Bunny, Sintel, Tears of Steel and Elephants Dream are open films by the Blender Foundation, under the Creative Commons Attribution licence.</T>
+    </ScrollView>
+  );
+}
+export function Profiles(_: {go: Go}) {
+  const m = useModel(), [name, setName] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { void m.loadProfiles(); }, []);
+  const add = async () => { const n = name.trim(); if (!n || busy) return; setBusy(true); await m.createProfile(n); setName(''); setBusy(false); };
+  return (
+    <ScrollView contentContainerStyle={{width: u(600), alignSelf: 'center', paddingVertical: u(24), gap: u(9)}} showsVerticalScrollIndicator={false}>
+      <T size={26} bold>Who's watching</T>
+      <T size={14} color={C.quiet} style={{marginBottom: u(8)}}>Each profile keeps its own favourites and place in what you're watching, synced across your devices. Pick yours, so no one writes over anyone else.</T>
+      {m.profiles.map((p, i) => (
+        <View key={p.id} style={{flexDirection: 'row'}}>
+          <View style={{flex: 1}}><Card first={i === 0} title={p.name} text={p.id === m.profile ? 'Chosen' : 'Use this profile'} on={p.id === m.profile} tap={() => m.chooseProfile(p.id)} /></View>
+          <Button icon="trash" text="Remove" onPress={() => void m.removeProfile(p.id)} style={{alignSelf: 'center', marginLeft: u(6)}} />
+        </View>
+      ))}
+      {m.profiles.length === 0 && <T size={14} color={C.quiet}>No profiles yet.</T>}
+      {m.profiles.length < 8 && (
+        <View style={{flexDirection: 'row', gap: u(8), marginTop: u(8)}}>
+          <View style={{flex: 1}}><Field hint="New profile name" value={name} change={setName} first={m.profiles.length === 0} /></View>
+          <Button icon="add" text="Add" onPress={add} />
+        </View>
+      )}
     </ScrollView>
   );
 }

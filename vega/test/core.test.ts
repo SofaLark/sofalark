@@ -6,7 +6,7 @@ import {cells, nextOn, nowOn} from '../src/core/guide';
 import {platformOf} from '../src/core/platforms';
 import {Shelves} from '../src/core/shelves';
 import {code, FreeTitles} from '../src/core/free';
-import {noHistory, stopped, toggleFavourite} from '../src/core/history';
+import {itemsFor, merge, noHistory, stopped, toggleFavourite, tunedIn} from '../src/core/history';
 import {unpacked} from '../src/core/read';
 import {Entry, SourceError, wrong} from '../src/core/models';
 
@@ -82,4 +82,25 @@ test('free titles and places', () => {
   h = stopped(h, 's', a, undefined, 300, 6000, 1); assert.equal(h.places['s/' + a.id], 300); assert.equal(h.watched.length, 1);
   h = stopped(h, 's', a, undefined, 5900, 6000, 2); assert.equal(h.watched.length, 0); assert.equal(h.places['s/' + a.id], undefined);
   assert.deepEqual(toggleFavourite(toggleFavourite(h, 's', a), 's', a).favourites, []);
+});
+
+test('sync stamps, export and merge', () => {
+  const s = 'src1', f = film('1');
+  let a = toggleFavourite(noHistory, s, f, 100);
+  assert.equal(a.stamps['src1/m:1'], 100);
+  a = stopped(a, s, f, undefined, 900, 5000, 2); // now seconds = 2 → stamp 2000 ms
+  assert.equal(a.stamps['src1/m:1'], 2000);
+  a = tunedIn(a, s, {id: 'l:9', kind: 'live', title: 'Ch', group: 'g'}, 300);
+  assert.equal(a.stamps['src1/l:9'], 300);
+
+  const items = itemsFor(a, s), mi = items.find(i => i.item === 'm:1')!;
+  assert.equal(mi.place, 900); assert.equal(mi.fav, true); assert.equal(mi.at, 2000);
+  assert.equal(items.find(i => i.item === 'l:9')!.kind, 'live');
+
+  let b = merge(noHistory, items, s);
+  assert.ok(b.favourites.includes('src1/m:1')); assert.equal(b.places['src1/m:1'], 900); assert.ok(b.channels.includes('src1/l:9'));
+  b = merge(b, [{item: 'm:1', fav: false, place: 0, done: false, kind: '', seen: 0, at: 50}], s);
+  assert.ok(b.favourites.includes('src1/m:1')); // older loses
+  b = merge(b, [{item: 'm:1', fav: false, place: 0, done: false, kind: '', seen: 0, at: 9999}], s);
+  assert.ok(!b.favourites.includes('src1/m:1')); // newer wins
 });

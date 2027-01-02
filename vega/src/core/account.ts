@@ -1,9 +1,11 @@
-import {int, list, obj, str} from './read';
+import {int, list, num, obj, str} from './read';
+import {SyncItem} from './history';
 
 /** The optional sign-in: Pro bought on a phone, or shared by somebody, used on this TV. The same server and rules as the other apps. */
 export type Standing = 'active' | 'full' | 'removed' | 'nopro';
 export interface Device { id: string; name: string; me: boolean }
 export interface AccountState { email: string; limit: number; standing: Standing; devices: Device[]; used: number; plan?: string; invite?: string; /** This email has a purchase of its own. */ bought?: boolean; /** How many screens can still be added here. undefined: this TV may not add any. */ screens?: number }
+export interface Profile { id: string; name: string; created: number }
 export class AccountError extends Error {
   constructor(readonly code: string) { super(words[code] ?? 'Something went wrong on our side. Try again in a while.'); }
 }
@@ -25,6 +27,10 @@ export function stateOf(m: Record<string, unknown>): AccountState | undefined {
   const devices = list(m.devices).flatMap(x => { const d = obj(x), id = str(d?.id); return id ? [{id, name: str(d!.name) ?? 'Device', me: d!.me === true}] : []; });
   return {email, limit, standing: s as Standing, devices, used: int(m.used) ?? devices.length, plan: str(m.plan), invite: str(m.invite), bought: m.bought === true, screens: int(m.screens)};
 }
+function readProfiles(m: Record<string, unknown>): Profile[] {
+  return list(m.profiles).flatMap(x => { const id = str(x.id), name = str(x.name); return id && name ? [{id, name, created: num(x.created) ?? 0}] : []; });
+}
+
 export class Account {
   private token?: string; private kept?: {at: number; state: AccountState};
   constructor(private readonly base: string, private readonly name: string, private readonly vault: Vault, private readonly wire: Wire, private readonly clock = Date.now) {}
@@ -52,6 +58,17 @@ export class Account {
   useHere = () => this.ask('POST', 'here', {});
   join = () => this.ask('POST', 'members/join', {});
   signOut = () => this.ask('POST', 'signout', {});
+
+  // profiles & sync
+  profiles = async (): Promise<Profile[]> => readProfiles(await this.call('GET', 'profiles'));
+  addProfile = async (name: string): Promise<Profile[]> => readProfiles(await this.call('POST', 'profiles', {name}));
+  renameProfile = async (id: string, name: string): Promise<Profile[]> => readProfiles(await this.call('POST', 'profiles/rename', {id, name}));
+  removeProfile = async (id: string): Promise<Profile[]> => readProfiles(await this.call('POST', 'profiles/remove', {id}));
+  /** Push this TV's changed items for one profile and source (the source as its fingerprint) and get the recent items back. */
+  async sync(profile: string, source: string, items: SyncItem[]): Promise<{items: SyncItem[]; more: boolean}> {
+    const m = await this.call('POST', 'sync', {profile, source, items});
+    return {items: list(m.items).flatMap(x => { const item = str(x.item); return item ? [{item, fav: x.fav === true, place: num(x.place) ?? 0, done: x.done === true, kind: str(x.kind) ?? '', seen: num(x.seen) ?? 0, at: num(x.at) ?? 0}] : []; }), more: m.more === true};
+  }
 
   /** Made once on this TV, and of no use to anybody else. */
   private async device(): Promise<string> {

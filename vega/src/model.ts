@@ -4,9 +4,10 @@ import {baseOf, Fetcher, Login, loginIn} from './core/login';
 import {readPlaylist} from './core/playlist';
 import {Shelves} from './core/shelves';
 import {FreeTitles} from './core/free';
-import {forgetSource, History, keyOf, noHistory, share, stopped, toggleFavourite, tunedIn, Watched} from './core/history';
+import {forgetSource, History, itemsFor, keyOf, merge, noHistory, share, stopped, toggleFavourite, tunedIn, Watched} from './core/history';
 import {demo} from './demo';
-import {Account, AccountError} from './core/account';
+import {Account, AccountError, Profile} from './core/account';
+import {sourceFingerprint} from './core/hash';
 import {keep} from './platform/keep';
 import {shop} from './platform/shop';
 import {Paid} from './platform/types';
@@ -39,8 +40,11 @@ class Model {
   loading = false; problem?: string; history: History = noHistory; free = new FreeTitles(); private bought = false; price: string | null = null; busy = false;
   playing?: Playing; /** Why Pro is offered right now. */ offer?: string;
   /** Whether this build is too old: below the server's minimum ('required') or below its newest ('suggested'). */ update: 'none' | 'suggested' | 'required' = 'none'; updateUrl?: string; private updateSeen = 0;
+  /** The household's watch profiles, and the one chosen on this TV. */ profiles: Profile[] = []; profile?: string;
+  private syncTimer?: ReturnType<typeof setTimeout>; private episodeOwner: Record<string, string> = {};
   /** Bought here, or used here with a sign-in. */
   get pro() { return account.allows(this.bought); }
+  get canSync() { return this.pro && !!account.state; }
   get signIn() { return account.state; }
   listen = (f: () => void) => { this.ears.add(f); return () => void this.ears.delete(f); };
   stamp = () => this.n;
@@ -48,13 +52,13 @@ class Model {
 
   async start() {
     const read = async <T,>(k: string, or: T): Promise<T> => { try { const s = await keep.get(k); return s ? JSON.parse(s) : or; } catch { return or; } };
-    this.sources = await read('sources', []); this.history = {...noHistory, ...(await read('history', noHistory))}; this.free = new FreeTitles(await read('free', [])); this.bought = await read('pro', false); await account.open();
+    this.sources = await read('sources', []); this.history = {...noHistory, ...(await read('history', noHistory))}; this.free = new FreeTitles(await read('free', [])); this.bought = await read('pro', false); this.profile = (await read<string | null>('profile', null)) ?? undefined; await account.open();
     const id = await read<string | null>('current', null);
     this.ready = true; this.tell();
     void this.checkVersion();
     const s = this.sources.find(x => x.id === id) ?? this.sources[0];
     if (s) this.choose(s);
-    void account.refresh().then(() => this.tell());
+    void account.refresh().then(() => { this.tell(); this.startSync(); });
     this.price = await shop.price(); this.tell();
     await this.lookAtShop();
   }
@@ -143,7 +147,7 @@ class Model {
     const s = this.current;
     if (!s) return;
     this.loading = true; this.problem = undefined; this.tell();
-    const mine = () => this.current?.id === s.id, show = (c: Catalogue) => { if (mine()) { this.catalogue = c; this.shelves = new Shelves(c); this.tell(); } };
+    const mine = () => this.current?.id === s.id, show = (c: Catalogue) => { if (mine()) { this.catalogue = c; this.shelves = new Shelves(c); this.episodeOwner = {}; for (const [sid, eps] of Object.entries(c.episodes)) for (const e of eps) if (!(e.id in this.episodeOwner)) this.episodeOwner[e.id] = sid; this.tell(); } };
     try {
       if (s.place.type === 'demo') show(readPlaylist(demo));
       else if (s.place.type === 'web') show(readPlaylist(await fetchText(s.place.address, 90)));
@@ -209,7 +213,7 @@ class Model {
     const s = this.current;
     if (!s) return;
     if (!this.mayWatch(e, ep)) { this.offer = e.kind === 'movie' ? "You've watched your 2 free movies." : "You've watched your 3 free episodes."; this.tell(); return; }
-    if (e.kind === 'live') this.history = tunedIn(this.history, s.id, e);
+    if (e.kind === 'live') { this.history = tunedIn(this.history, s.id, e); this.syncSoon(); }
     this.playing = {entry: e, episode: ep, urls: this.urls(e, ep), from: o.fromStart || e.kind === 'live' ? 0 : this.history.places[keyOf(s.id, ep?.id ?? e.id)] ?? 0, queue: d && ep ? after(d, ep) : [], channels: o.channels ?? this.playing?.channels ?? []};
     this.write('history', this.history); this.tell();
   }
@@ -228,18 +232,63 @@ class Model {
     const s = this.current;
     if (!s || length <= 0) return;
     const h = stopped(this.history, s.id, p.entry, p.episode, at, length, now());
-    if (h !== this.history) { this.history = h; this.write('history', h); }
+    if (h !== this.history) { this.history = h; this.write('history', h); this.syncSoon(); }
     if (s.id !== 'demo') { const f = this.free.watched(p.entry, p.episode, at, length); if (f !== this.free) { this.free = f; this.write('free', f.used); } }
   }
   stop() { this.playing = undefined; this.tell(); }
 
   // MARK: favourites
   isFavourite = (e: Entry) => !!this.current && this.history.favourites.includes(keyOf(this.current.id, e.id));
-  favourite(e: Entry) { if (this.current) this.keepHistory(toggleFavourite(this.history, this.current.id, e)); }
+  favourite(e: Entry) { if (this.current) { this.keepHistory(toggleFavourite(this.history, this.current.id, e)); this.syncSoon(); } }
   private mine(keys: string[]): Entry[] { const s = this.current?.id + '/'; return keys.filter(k => k.startsWith(s)).map(k => this.shelves.byId.get(k.slice(s.length))).filter((e): e is Entry => !!e); }
   favourites = (k?: Kind) => this.mine(this.history.favourites).filter(e => !k || e.kind === k);
   recent = () => this.mine(this.history.channels);
-  watching = () => this.history.watched.filter(w => w.source === this.current?.id && this.shelves.byId.has(w.entry.id));
+  watching = (): Watched[] => {
+    const s = this.current; if (!s) return [];
+    const out = this.history.watched.filter(w => w.source === s.id && this.shelves.byId.has(w.entry.id));
+    const have = new Set(out.map(w => w.entry.id)), prefix = s.id + '/';
+    for (const [key, secs] of Object.entries(this.history.places)) {
+      if (!key.startsWith(prefix)) continue;
+      const id = key.slice(prefix.length), at = Math.floor((this.history.stamps[key] ?? 0) / 1000), m = this.shelves.byId.get(id);
+      if (m && m.kind === 'movie') { if (!have.has(id)) { out.push({source: s.id, entry: m, seconds: secs, length: 0, at}); have.add(id); } }
+      else {
+        const sid = this.episodeOwner[id]; if (!sid || have.has(sid)) continue;
+        const series = this.shelves.byId.get(sid), ep = this.catalogue.episodes[sid]?.find(e => e.id === id);
+        if (series && ep) { out.push({source: s.id, entry: series, episode: ep, seconds: secs, length: ep.seconds ?? 0, at}); have.add(sid); }
+      }
+    }
+    return out.sort((a, b) => b.at - a.at);
+  };
+
+  // MARK: profiles & sync
+  async loadProfiles() {
+    if (!this.canSync) { this.profiles = []; return; }
+    try { this.profiles = await account.profiles(); } catch { return; }
+    if (this.profile && !this.profiles.some(p => p.id === this.profile)) this.setProfile(undefined);
+    this.tell();
+  }
+  async createProfile(name: string) {
+    let ps: Profile[]; try { ps = await account.addProfile(name); } catch { return; }
+    this.profiles = ps;
+    if (!this.profile) { this.setProfile(ps[ps.length - 1]?.id); void this.sync(); }
+    this.tell();
+  }
+  async renameProfile(id: string, name: string) { try { this.profiles = await account.renameProfile(id, name); this.tell(); } catch { /* ignore */ } }
+  async removeProfile(id: string) { let ps: Profile[]; try { ps = await account.removeProfile(id); } catch { return; } this.profiles = ps; if (this.profile === id) this.setProfile(undefined); this.tell(); }
+  chooseProfile(id: string) { this.setProfile(id); void this.sync(); this.tell(); }
+  private setProfile(id?: string) { this.profile = id; this.write('profile', id ?? null); }
+  startSync() { void this.loadProfiles().then(() => this.sync()); }
+  syncSoon() { if (this.syncTimer) clearTimeout(this.syncTimer); this.syncTimer = setTimeout(() => void this.sync(), 3000); }
+  async sync() {
+    if (!this.canSync || !this.profile) return;
+    for (const s of this.sources) {
+      const fp = sourceFingerprint(s); if (!fp) continue;
+      try {
+        const reply = await account.sync(this.profile, fp, itemsFor(this.history, s.id)), h = merge(this.history, reply.items, s.id);
+        if (h !== this.history) { this.history = h; this.write('history', h); this.tell(); }
+      } catch { /* offline etc.: next time */ }
+    }
+  }
 }
 export const model = new Model();
 export const useModel = () => { useSyncExternalStore(model.listen, model.stamp); return model; };
