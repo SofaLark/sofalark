@@ -246,6 +246,15 @@ final class HistoryTests: XCTestCase {
         h.toggleLock(s, Group(id: "g", name: "", kind: .live)); XCTAssertTrue(h.isLocked(s, group: "g"))
         h.forget(source: s); XCTAssertEqual(h, History())
     }
+    func testStamps() {
+        var h = History()
+        h.toggleFavourite(s, film, at: 100); XCTAssertEqual(h.stamps?[History.key(s, "m:1")], 100)
+        h.toggleFavourite(s, film, at: 200); XCTAssertFalse(h.isFavourite(s, film)); XCTAssertEqual(h.stamps?[History.key(s, "m:1")], 200)
+        h.tunedIn(s, Entry(id: "l:9", kind: .live, title: "Ch", group: "g"), at: 300); XCTAssertEqual(h.stamps?[History.key(s, "l:9")], 300)
+        h.stopped(s, film, nil, at: 900, of: 5000, when: Date(timeIntervalSince1970: 5)); XCTAssertEqual(h.stamps?[History.key(s, "m:1")], 5000)
+        XCTAssertEqual(try JSONDecoder().decode(History.self, from: JSONEncoder().encode(h)), h) // stamps survive a round-trip
+        h.forget(source: s); XCTAssertNil(h.stamps)
+    }
     func testSearch() {
         let t = ["The Night Train", "Night Moves", "Knight Rider", "Amélie", "Train to Nowhere"].enumerated().map { Entry(id: "m:\($0)", kind: .movie, title: $1, group: "") }
         let f = Search(t)

@@ -25,14 +25,21 @@ public struct History: Codable, Sendable, Equatable {
     public private(set) var pinned: [String]?
     /// Groups the viewer doesn't want to see. No code needed, unlike `locked`. Optional like `pinned`.
     public private(set) var hidden: Set<String>?
+    /// When each watch key (favourite, place/done, channel) last changed, in ms. The last-writer-wins key for syncing
+    /// across a profile's devices. Optional so files written before sync still read.
+    public private(set) var stamps: [String: Double]?
     public init() {}
 
     public static func key(_ source: UUID, _ id: String) -> String { source.uuidString + "/" + id }
+    /// Milliseconds since 1970 — the unit the sync stamps use on every platform.
+    public static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+    private mutating func stamp(_ k: String, _ at: Double) { var s = stamps ?? [:]; s[k] = at; stamps = s }
 
     public func isFavourite(_ s: UUID, _ e: Entry) -> Bool { favourites.contains(Self.key(s, e.id)) }
-    public mutating func toggleFavourite(_ s: UUID, _ e: Entry) {
+    public mutating func toggleFavourite(_ s: UUID, _ e: Entry, at: Double = History.now()) {
         let k = Self.key(s, e.id)
         if let i = favourites.firstIndex(of: k) { favourites.remove(at: i) } else { favourites.append(k) }
+        stamp(k, at)
     }
 
     public mutating func toggleLock(_ s: UUID, _ g: Group) {
@@ -55,11 +62,12 @@ public struct History: Codable, Sendable, Equatable {
     }
     public func isPinned(_ s: UUID, _ group: String) -> Bool { pinned?.contains(Self.key(s, group)) ?? false }
 
-    public mutating func tunedIn(_ s: UUID, _ e: Entry) {
+    public mutating func tunedIn(_ s: UUID, _ e: Entry, at: Double = History.now()) {
         let k = Self.key(s, e.id)
         channels.removeAll { $0 == k }
         channels.insert(k, at: 0)
         if channels.count > 20 { channels.removeLast(channels.count - 20) }
+        stamp(k, at)
     }
 
     /// Where playback stood when it stopped. The first minute does not count as begun, the last five per cent count as finished.
@@ -71,6 +79,7 @@ public struct History: Codable, Sendable, Equatable {
         else if seconds >= 60 { places[k] = seconds; done.remove(k) }
         else if places[k] == nil { return }
         else { places[k] = nil } // went back to the start
+        stamp(k, when.timeIntervalSince1970 * 1000)
         watched.removeAll { $0.source == s && $0.entry.id == e.id }
         if places[k] != nil || (finished && ep != nil) {
             // A finished episode keeps the series in the list: the next one is offered from there.
@@ -82,7 +91,9 @@ public struct History: Codable, Sendable, Equatable {
     public func isDone(_ s: UUID, _ id: String) -> Bool { done.contains(Self.key(s, id)) }
     public mutating func forget(_ w: Watched) {
         watched.removeAll { $0.id == w.id }
-        places[Self.key(w.source, w.episode?.id ?? w.entry.id)] = nil
+        let k = Self.key(w.source, w.episode?.id ?? w.entry.id)
+        places[k] = nil
+        stamp(k, History.now())
     }
 
     /// A source was removed: nothing of it stays behind.
@@ -98,6 +109,8 @@ public struct History: Codable, Sendable, Equatable {
         if pinned?.isEmpty == true { pinned = nil }
         hidden = hidden?.filter { !$0.hasPrefix(p) }
         if hidden?.isEmpty == true { hidden = nil }
+        stamps = stamps?.filter { !$0.key.hasPrefix(p) }
+        if stamps?.isEmpty == true { stamps = nil }
     }
 }
 
