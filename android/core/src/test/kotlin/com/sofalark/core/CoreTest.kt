@@ -128,6 +128,14 @@ class CoreTest {
         val g = listOf("USA | News", "Canada - Sports", "Local", "usa | Kids", "CANADA | French", "MX | One").mapIndexed { i, n -> Group("live:$i", n, Kind.LIVE) }
         assertEquals(listOf("USA" to 2, "Canada" to 2, "Other" to 2), Regions.of(g).map { it.name to it.groups.size }); assertTrue(Regions.of(g.subList(2, 3)).isEmpty())
     }
+    @Test fun fingerprint() {
+        // Pinned to the shared reference vectors (same values the Swift and TypeScript builds pin to).
+        assertEquals("a", "1a00f0f9f9d800016fe6f140b802a7ac", Sync.fingerprint("http://Example.com:8080/", "Bob"))
+        assertEquals("b", "02dc83635a51600c253835397b65fc17", Sync.fingerprint("example.com:8080", "alice"))
+        assertEquals("c", "02e07bf7262226b06ff054e0f520861e", Sync.fingerprint("HTTP://Host.TV:80", "User Name"))
+        assertEquals("empty", "01ba4719c80b6fe911b091a7c05124b6", Sync.fingerprint("", ""))
+        assertEquals("trim", Sync.fingerprint("example.com:8080", "alice"), Sync.fingerprint("  example.com:8080///  ", " alice "))
+    }
     @Test fun genres() {
         for ((g, n) in mapOf("Horror" to "Horror", "Western Movies" to "Western", "HD Action" to "Action", "Action 4K" to "Action", "Comedies" to "Comedy",
             "EN - Horror" to "Horror", "Documentaries" to "Documentary", "Sci-Fi" to "Sci-Fi", "Science Fiction" to "Sci-Fi", "Sport" to "Sport",
