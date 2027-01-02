@@ -81,20 +81,20 @@ object Pro {
         if (!canSync) { profiles = emptyList(); return }
         val list = withContext(Dispatchers.IO) { try { account.profiles() } catch (e: Exception) { null } } ?: return
         profiles = list
-        if (profile != null && list.none { it.id == profile }) setProfile(null)
+        if (profile != null && list.none { it.id == profile }) storeProfile(null)
     }
     suspend fun createProfile(name: String) {
         val list = withContext(Dispatchers.IO) { try { account.addProfile(name) } catch (e: Exception) { null } } ?: return
         profiles = list
-        if (profile == null) { setProfile(list.lastOrNull()?.id); AppModel.syncSoon() }
+        if (profile == null) { storeProfile(list.lastOrNull()?.id); AppModel.syncSoon() }
     }
     suspend fun renameProfile(id: String, name: String) { withContext(Dispatchers.IO) { try { account.renameProfile(id, name) } catch (e: Exception) { null } }?.let { profiles = it } }
     suspend fun removeProfile(id: String) {
         val list = withContext(Dispatchers.IO) { try { account.removeProfile(id) } catch (e: Exception) { null } } ?: return
-        profiles = list; if (profile == id) setProfile(null)
+        profiles = list; if (profile == id) storeProfile(null)
     }
-    fun choose(id: String) { setProfile(id); AppModel.syncSoon() }
-    private fun setProfile(id: String?) { profile = id; prefs.edit().apply { if (id == null) remove("sync.profile") else putString("sync.profile", id) }.apply() }
+    fun choose(id: String) { storeProfile(id); AppModel.syncSoon() }
+    private fun storeProfile(id: String?) { profile = id; prefs.edit().apply { if (id == null) remove("sync.profile") else putString("sync.profile", id) }.apply() }
     /** Push one source's changed items and get the profile's recent items back. Watch data only; off the main thread. */
     suspend fun syncSource(fingerprint: String, items: List<History.SyncItem>): Account.SyncReply? {
         val p = profile ?: return null
