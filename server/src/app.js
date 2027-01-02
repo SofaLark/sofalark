@@ -395,6 +395,42 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       const { results } = await env.DB.prepare("SELECT id, name, created FROM profiles WHERE account = ?1 ORDER BY created, id").bind(s.plan).all();
       return { profiles: results };
     },
+
+    /**
+     * Two-way watch-history sync for one profile and one source (given as its fingerprint, never an address).
+     * The device sends the items it changed, each stamped with `at`; the server keeps the newer of each by `at`
+     * (last-writer-wins), then hands back the profile's recent items for this source so the device can merge.
+     * Large libraries: send changes in batches of at most 500; the reply carries up to 1000 recent items, `more`
+     * flags when older ones were left out (the device keeps its own local copies of those).
+     */
+    async "POST /v1/sync"({ env, s, body, now }) {
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      const profile = String(body.profile ?? ""), source = String(body.source ?? "");
+      if (!profile || !source || source.length > 64) throw new Stop(400, "bad");
+      if (!await env.DB.prepare("SELECT 1 FROM profiles WHERE id = ?1 AND account = ?2").bind(profile, s.plan).first()) throw new Stop(404, "nothing");
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length > 500) throw new Stop(413, "large");
+      const stmts = [];
+      for (const it of items) {
+        const item = String(it.item ?? ""), at = Number(it.at) || 0;
+        if (!item || item.length > 128 || !at) continue;
+        stmts.push(env.DB.prepare(
+          `INSERT INTO history (profile, source, item, fav, place, done, length, kind, episode, seen, at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+           ON CONFLICT (profile, source, item) DO UPDATE SET
+             fav=excluded.fav, place=excluded.place, done=excluded.done, length=excluded.length,
+             kind=excluded.kind, episode=excluded.episode, seen=excluded.seen, at=excluded.at
+           WHERE excluded.at > history.at`)
+          .bind(profile, source, item, it.fav ? 1 : 0, Number(it.place) || 0, it.done ? 1 : 0, Number(it.length) || 0,
+                String(it.kind ?? "").slice(0, 8), it.episode != null ? String(it.episode).slice(0, 400) : null, Number(it.seen) || 0, at));
+      }
+      if (stmts.length) await env.DB.batch(stmts);
+      const { results } = await env.DB.prepare(
+        `SELECT item, fav, place, done, length, kind, episode, seen, at FROM history
+         WHERE profile = ?1 AND source = ?2 ORDER BY at DESC LIMIT 1001`).bind(profile, source).all();
+      const more = results.length > 1000, rows = more ? results.slice(0, 1000) : results;
+      return { items: rows.map((r) => ({ item: r.item, fav: Boolean(r.fav), place: r.place, done: Boolean(r.done), length: r.length, kind: r.kind, ...(r.episode != null ? { episode: r.episode } : {}), seen: r.seen, at: r.at })), more };
+    },
     async "POST /v1/purchase"({ env, s, body, now }) { await slow(env, `buy:${s.account}`, 60, DAY, now); await attach(env, s, body, now); return state(env, s, now); },
     /**
      * Screens on top of the first five. The app shows what the store gave it, and lets the store count the purchase as delivered only
