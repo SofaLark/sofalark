@@ -36,6 +36,8 @@ struct Root: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var playback: Playback
     @ObservedObject private var tvs = TVs.shared
+    /// Set when the person dismisses the launch "Who's watching?" prompt, so it doesn't reopen until the next launch.
+    @State private var skipWho = false
 
     var body: some View {
         if model.sources.isEmpty { Welcome() } else {
@@ -47,6 +49,9 @@ struct Root: View {
                 tab(SearchView(), "Search", "magnifyingglass")
             }
             .sheet(item: $model.offer) { ProView(reason: $0.reason) }
+            .fullScreenCover(isPresented: Binding(get: { model.canSync && model.profile == nil && !skipWho }, set: { if !$0 { skipWho = true } })) {
+                NavigationStack { ProfilesView(launch: true, onSkip: { skipWho = true }) }
+            }
             .alert(tvs.note ?? "", isPresented: Binding(get: { tvs.note != nil && tvs.tv == nil }, set: { if !$0 { tvs.note = nil } })) { Button("OK") { tvs.note = nil } }
         }
     }

@@ -32,7 +32,7 @@ struct HomeView: View {
             }
             .padding(.vertical, 12)
         }
-        .navigationTitle(model.current?.name ?? "Sofalark")
+        .navigationTitle(model.activeProfileName.map { "Welcome, \($0)" } ?? model.current?.name ?? "Sofalark")
         .refreshable { model.refresh() }
         .navigationDestination(for: Entry.self) { DetailView(entry: $0) }
         .toolbar {

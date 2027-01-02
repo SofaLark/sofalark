@@ -4,6 +4,9 @@ import SwiftUI
 /// Who's watching: the household's profiles, each with its own favourites and place in what's playing, synced across a
 /// person's devices. Picking one here is the "Who's watching?" choice; a new device starts with none chosen.
 struct ProfilesView: View {
+    /// When shown as the launch "Who's watching?" prompt: titled accordingly and offers a "Not now" escape.
+    var launch = false
+    var onSkip: (() -> Void)? = nil
     @EnvironmentObject var model: AppModel
     @State private var adding = false
     @State private var name = ""
@@ -36,7 +39,8 @@ struct ProfilesView: View {
             .listRowBackground(Color.panel)
         }
         .scrollContentBackground(.hidden).nightBackground()
-        .navigationTitle("Profiles").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(launch ? "Who's watching?" : "Profiles").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if launch, let onSkip { ToolbarItem(placement: .cancellationAction) { Button("Not now") { onSkip() } } } }
         .task { await model.loadProfiles() }
         .alert("New profile", isPresented: $adding) {
             TextField("Name", text: $name)

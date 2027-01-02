@@ -134,6 +134,8 @@ final class AppModel: ObservableObject {
     /// The household's watch profiles, and the one chosen on this device (persisted). nil profile → the picker asks.
     @Published private(set) var profiles: [Account.Profile] = []
     @Published var profile: String? = UserDefaults.standard.string(forKey: "sync.profile") { didSet { UserDefaults.standard.set(profile, forKey: "sync.profile") } }
+    /// The chosen profile's name, once the list is loaded. Used for the "Welcome, …" line on Home.
+    var activeProfileName: String? { profile.flatMap { id in profiles.first { $0.id == id }?.name } }
     private var syncTask: Task<Void, Never>?
     @Published private(set) var free = FreeTitles(Keychain.get("titles", in: AppModel.freeService)) {
         didSet { if free != oldValue { Keychain.set("titles", free.text, in: Self.freeService) } }
