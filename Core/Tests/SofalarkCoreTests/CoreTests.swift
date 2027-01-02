@@ -404,6 +404,15 @@ final class StreamsTests: XCTestCase {
     }
 }
 
+final class GenresTests: XCTestCase {
+    func testNames() {
+        for (g, n) in ["Horror": "Horror", "Western Movies": "Western", "HD Action": "Action", "Action 4K": "Action", "Comedies": "Comedy",
+                       "EN - Horror": "Horror", "Documentaries": "Documentary", "Sci-Fi": "Sci-Fi", "Science Fiction": "Sci-Fi", "Sport": "Sport",
+                       "Kids Movies": "Kids", "Animation": "Animation"] { XCTAssertEqual(Genres.name(g), n, g) }
+        for g in ["Prime Time Crime", "Action & Adventure", "Mad Max Collection", "Turkish Drama", "New", "Movies", "", "Disney Classics", "IMAX"] { XCTAssertNil(Genres.name(g), g) }
+    }
+}
+
 final class PlatformsTests: XCTestCase {
     func testNames() {
         for (g, n) in ["EN | NETFLIX KIDS 4K": "Netflix", "NF - Drama": "Netflix", "Disney Plus": "Disney+", "|EN| DISNEY+ MOVIES": "Disney+", "D+ Kids 4K": "Disney+", "EN - Amazon Prime": "Prime Video",

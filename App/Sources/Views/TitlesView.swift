@@ -6,6 +6,7 @@ struct PosterView: View {
     let kind: Kind
     @AppStorage private var group: String
     @AppStorage private var order: String
+    @State private var year: Int?
 
     init(kind: Kind) {
         self.kind = kind
@@ -14,8 +15,19 @@ struct PosterView: View {
     }
 
     private var groups: [SofalarkCore.Group] { model.shelves.groups[kind] ?? [] }
+    private var baseList: [Entry] { model.shelves.titles(group) ?? groups.flatMap { model.shelves.byGroup[$0.id] ?? [] } }
+    private func yearOf(_ e: Entry) -> Int? { Int(e.year?.prefix(4) ?? "") }
+    /// A platform is chosen (not a plain group): release-year buckets make sense there.
+    private var onPlatform: Bool { (model.shelves.platforms[kind] ?? []).contains { $0.id == Shelves.parts(group).group } }
+    /// The recent-year buckets that actually have titles in what is shown.
+    private var years: [Int] {
+        guard onPlatform else { return [] }
+        let have = Set(baseList.compactMap(yearOf))
+        return RecentYears.list().filter(have.contains)
+    }
     private var titles: [Entry] {
-        let list = model.shelves.titles(group) ?? groups.flatMap { model.shelves.byGroup[$0.id] ?? [] }
+        var list = baseList
+        if let year { list = list.filter { yearOf($0) == year } }
         switch order {
         case "name": return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case "new": return list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
@@ -43,12 +55,45 @@ struct PosterView: View {
                 .padding(.horizontal, 16)
                 QuickGroups(kind: kind, chosen: $group)
                 InsidePlatform(chosen: $group)
+                if onPlatform, !years.isEmpty { YearPick(year: $year, years: years) }
                 Titles(entries: titles)
             }
         }
         .navigationTitle(kind == .movie ? "Movies" : "Series")
         .refreshable { model.refresh() }
         .navigationDestination(for: Entry.self) { DetailView(entry: $0) }
+        .onChange(of: group) { _ in year = nil }
+    }
+}
+
+/// The release-year buckets offered when browsing a platform. Raise `floor` over time to drop old years;
+/// new years appear on their own as the clock moves forward.
+enum RecentYears {
+    static let floor = 2020
+    static func list(now: Int = Calendar.current.component(.year, from: Date())) -> [Int] {
+        guard now >= floor else { return [] }
+        return Array((floor...now).reversed())
+    }
+}
+
+/// A row of release years (newest first) with an "All" reset, shown while a platform is chosen.
+struct YearPick: View {
+    @Binding var year: Int?
+    let years: [Int]
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 20) {
+                word("All", year == nil) { year = nil }
+                ForEach(years, id: \.self) { y in word(String(y), year == y) { year = (year == y ? nil : y) } }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+    private func word(_ name: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(name).font(.subheadline.weight(on ? .bold : .regular)).lineLimit(1).foregroundStyle(on ? Color.lark : Color.quiet).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

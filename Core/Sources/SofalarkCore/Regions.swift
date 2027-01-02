@@ -23,6 +23,17 @@ public struct Region: Identifiable, Equatable, Sendable {
         guard !together.isEmpty else { return [] }
         let out = together.map { Region(name: $0.count <= 4 ? $0.uppercased() : $0.prefix(1).uppercased() + $0.dropFirst(), groups: by[$0]!) }
         let known = Set(together), rest = groups.filter { !known.contains(prefix($0.name).lowercased()) }
-        return rest.isEmpty ? out : out + [Region(name: "Other", groups: rest)]
+        guard !rest.isEmpty else { return out }
+        // A name that is only a genre ("Horror", "Western Movies") has no country or language to group it, so it would
+        // otherwise land in "Other". Gather those into one "Genres" section; true leftovers stay in "Other".
+        let genres = rest.filter { Genres.name($0.name) != nil }
+        let leftover = rest.filter { Genres.name($0.name) == nil }
+        var extra: [Region] = []
+        if !genres.isEmpty {
+            let sorted = genres.sorted { (Genres.name($0.name) ?? "", $0.name) < (Genres.name($1.name) ?? "", $1.name) }
+            extra.append(Region(name: "Genres", groups: sorted))
+        }
+        if !leftover.isEmpty { extra.append(Region(name: "Other", groups: leftover)) }
+        return out + extra
     }
 }
