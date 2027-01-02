@@ -31,7 +31,7 @@ const AMAZON = { product: "sofalark_pro" }, AMAZON_SCREENS = /^sofalark_screens_
  * Changing these numbers needs only a redeploy of this server (touch SERVER, push) — never a new app release.
  */
 export const VERSIONS = {
-  ios:     { min: 0, latest: 19,     url: "https://apps.apple.com/app/id6850829099" },
+  ios:     { min: 0, latest: 18,     url: "https://apps.apple.com/app/id6850829099" }, // 18 = 1.4.4 (live); bump to the sync build once it clears review
   android: { min: 0, latest: 980061, url: "https://play.google.com/store/apps/details?id=com.sofalark.app" },
   amazon:  { min: 0, latest: 980061, url: "https://www.amazon.com/dp/B0HYL2W84D" },
   vega:    { min: 0, latest: 980062, url: "https://www.amazon.com/dp/B0HYL2W84D" },
