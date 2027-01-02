@@ -130,4 +130,28 @@ import FoundationNetworking
             XCTAssertTrue(a.signedIn, body); XCTAssertTrue(a.allows(bought: false), body)
         }
     }
+
+    func testProfilesAndSync() async throws {
+        let n = Int.random(in: 1...1_000_000_000), mail = "sync\(n)@example.com", r = try await buy(n)
+        let v = Memory(), a = phone(v)
+        try await signIn(a, mail, receipt: r)
+        XCTAssertEqual(a.state?.state, .active)
+        XCTAssertEqual(try await a.profiles().count, 0)
+        let ps = try await a.addProfile(name: "Owen"); XCTAssertEqual(ps.map(\.name), ["Owen"])
+        let owen = ps[0].id
+        let items = [SyncItem(item: "m1", fav: true, place: 120, seen: 10, at: 10),
+                     SyncItem(item: "c9", fav: true, kind: "live", seen: 5, at: 5)]
+        let back = try await a.sync(profile: owen, source: "fp1", items: items)
+        XCTAssertEqual(Set(back.items.map(\.item)), ["m1", "c9"])
+        XCTAssertEqual(back.items.first { $0.item == "m1" }?.place, 120)
+
+        // a second device on the same account sees the same profile and pulls the same items
+        let b = phone(Memory(), "iPad")
+        try await signIn(b, mail)
+        XCTAssertEqual(try await b.profiles().map(\.name), ["Owen"])
+        XCTAssertEqual(Set(try await b.sync(profile: owen, source: "fp1", items: []).items.map(\.item)), ["m1", "c9"])
+
+        XCTAssertEqual(try await a.renameProfile(owen, to: "Owen H").first?.name, "Owen H")
+        XCTAssertEqual(try await a.removeProfile(owen).count, 0)
+    }
 }

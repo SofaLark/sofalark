@@ -165,6 +165,30 @@ public enum AccountError: Error, Equatable, LocalizedError {
     /// The email address, the list and every sign-in are deleted on the server.
     public func delete() async throws { try await ask("POST", "delete", [:]); vault.linked = false }
 
+    // MARK: profiles & sync
+
+    public struct Profile: Codable, Equatable, Identifiable, Sendable { public var id: String; public var name: String; public var created: Double }
+    private struct Profiles: Decodable { var profiles: [Profile] }
+    public struct SyncReply: Decodable, Sendable { public var items: [SyncItem]; public var more: Bool }
+
+    public func profiles() async throws -> [Profile] { try decodeProfiles(await call("GET", "profiles")) }
+    public func addProfile(name: String) async throws -> [Profile] { try decodeProfiles(await call("POST", "profiles", ["name": name])) }
+    public func renameProfile(_ id: String, to name: String) async throws -> [Profile] { try decodeProfiles(await call("POST", "profiles/rename", ["id": id, "name": name])) }
+    public func removeProfile(_ id: String) async throws -> [Profile] { try decodeProfiles(await call("POST", "profiles/remove", ["id": id])) }
+    private func decodeProfiles(_ d: Data) throws -> [Profile] {
+        guard let p = try? JSONDecoder().decode(Profiles.self, from: d) else { throw AccountError.said("server") }
+        return p.profiles
+    }
+
+    /// Sends this device's changed items for one profile and source (the source as its fingerprint), and returns the
+    /// profile's recent items to merge back. Watch data only — no address or credentials ever go up.
+    public func sync(profile: String, source: String, items: [SyncItem]) async throws -> SyncReply {
+        let wire = items.map { ["item": $0.item, "fav": $0.fav, "place": $0.place, "done": $0.done, "kind": $0.kind, "seen": $0.seen, "at": $0.at] as [String: Any] }
+        let d = try await call("POST", "sync", ["profile": profile, "source": source, "items": wire])
+        guard let r = try? JSONDecoder().decode(SyncReply.self, from: d) else { throw AccountError.said("server") }
+        return r
+    }
+
     // MARK: wire
 
     private func enter(_ path: String, _ body: [String: Any]) async throws {
