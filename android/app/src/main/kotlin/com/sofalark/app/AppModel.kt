@@ -61,7 +61,10 @@ object AppModel {
     var filled by mutableIntStateOf(0); private set
     private val few = Semaphore(2)
     private var catalogue = Catalogue()
+    /** episode id → its series id, for the current catalogue. Lets continue-watching place a synced resume on the right series. */
+    private var episodeOwner: Map<String, String> = emptyMap()
     private var work: Job? = null
+    private var syncJob: Job? = null
     /** The server that answered last, by source, for those that have two. Until the app is closed: then the first one gets another chance. */
     private val turned = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** When a group's channels were asked for alone. */
@@ -73,6 +76,7 @@ object AppModel {
         Playback.onStopped = { p, at, length ->
             keep(history.stopped(p.source, p.entry, p.episode, at, length))
             if (!Pro.owned && !isDemo(p.source)) free.watched(p.entry, p.episode, at, length).let { if (it != free) { free = it; freeFile.edit().putString("titles", it.text).apply() } }
+            syncSoon()
         }
         Playback.onWorks = { p, address -> sources.firstOrNull { it.id == p.source }?.let { s -> (s.place as? Place.Service)?.let { x ->
             if (s.backup != null) turned[s.id] = if (address.startsWith(s.backup!! + "/") && !address.startsWith(x.server + "/")) s.backup!! else x.server
@@ -225,8 +229,13 @@ object AppModel {
         val c = catalogue; val id = current?.id; val h = history
         val hidden = if (unlocked || id == null) emptySet() else c.groups.mapNotNullTo(HashSet()) { g -> g.id.takeIf { h.isLocked(id, it) } }
         val gone = if (id == null) emptySet() else c.groups.mapNotNullTo(HashSet()) { g -> g.id.takeIf { h.isHidden(id, it) } }
-        val s = withContext(Dispatchers.Default) { Shelves(c, hidden, PlatformFile.list, gone) }
-        if (current?.id == id) shelves = s
+        val built = withContext(Dispatchers.Default) {
+            val shelves = Shelves(c, hidden, PlatformFile.list, gone)
+            val owner = HashMap<String, String>()
+            for ((series, eps) in c.episodes) for (e in eps) if (e.id !in owner) owner[e.id] = series
+            shelves to owner
+        }
+        if (current?.id == id) { shelves = built.first; episodeOwner = built.second }
     }
 
     private suspend fun loadGuide(s: Source) {
@@ -398,12 +407,50 @@ object AppModel {
     // MARK: favourites, pins, locks
 
     fun isFavourite(e: Entry) = current?.let { history.isFavourite(it.id, e) } ?: false
-    fun toggleFavourite(e: Entry) { current?.let { keep(history.toggleFavourite(it.id, e)) } }
+    fun toggleFavourite(e: Entry) { current?.let { keep(history.toggleFavourite(it.id, e)); syncSoon() } }
     private fun entries(keys: List<String>): List<Entry> { val p = (current?.id ?: return emptyList()) + "/"; return keys.mapNotNull { if (it.startsWith(p)) shelves.byId[it.substring(p.length)] else null } }
     fun favourites(vararg kinds: Kind) = entries(history.favourites).filter { it.kind in kinds }
     val recentChannels get() = entries(history.channels)
-    val watching get() = history.watched.filter { it.source == current?.id && it.entry.id in shelves.byId }
+    /** Continue watching: what this device recorded, plus resume positions synced from another device that aren't shown
+     *  yet (a movie, or an episode mapped back to its series), newest first. */
+    val watching: List<History.Watched> get() {
+        val s = current ?: return emptyList()
+        val out = history.watched.filter { it.source == s.id && it.entry.id in shelves.byId }.toMutableList()
+        val have = out.mapTo(HashSet()) { it.entry.id }
+        val p = "${s.id}/"
+        for ((key, secs) in history.places) {
+            if (!key.startsWith(p)) continue
+            val id = key.substring(p.length)
+            val at = (history.stamps[key] ?: 0L) / 1000
+            val m = shelves.byId[id]
+            if (m != null && m.kind == Kind.MOVIE) { if (id !in have) { out += History.Watched(s.id, m, null, secs, 0.0, at); have += id } }
+            else {
+                val sid = episodeOwner[id] ?: continue
+                if (sid in have) continue
+                val series = shelves.byId[sid] ?: continue
+                val ep = catalogue.episodes[sid]?.firstOrNull { it.id == id } ?: continue
+                out += History.Watched(s.id, series, ep, secs, ep.seconds ?: 0.0, at); have += sid
+            }
+        }
+        return out.sortedByDescending { it.at }
+    }
     fun forget(w: History.Watched) = keep(history.forget(w))
+
+    // MARK: sync
+
+    /** Load profiles then sync: called on launch and when the app returns to the front. */
+    fun startSync() { scope.launch { Pro.loadProfiles(); sync() } }
+    /** A little after a change, sync in the background (debounced so a burst of changes is one round-trip). */
+    fun syncSoon() { syncJob?.cancel(); syncJob = scope.launch { delay(3000); sync() } }
+    /** Push this device's changes for every signed-in source and merge back what the profile holds. Watch data only. */
+    suspend fun sync() {
+        if (!Pro.canSync || Pro.profile == null) return
+        for (s in sources) {
+            val fp = s.fingerprint ?: continue
+            val reply = Pro.syncSource(fp, history.itemsFor(s.id)) ?: continue
+            keep(history.merge(reply.items, s.id))
+        }
+    }
 
     fun isPinned(g: Group) = current?.let { history.isPinned(it.id, g.id) } ?: false
     fun togglePin(g: Group) { current?.let { keep(history.togglePin(it.id, g.id)) } }

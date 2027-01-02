@@ -147,6 +147,31 @@ class Account(private val base: String, private val device: String, private val 
     /** The email address, the list and every sign-in are deleted on the server. */
     @Synchronized fun delete() = ask("POST", "delete", emptyMap())
 
+    // profiles & sync
+
+    data class Profile(val id: String, val name: String, val created: Long)
+    data class SyncReply(val items: List<History.SyncItem>, val more: Boolean)
+
+    @Synchronized fun profiles(): List<Profile> = readProfiles(call("GET", "profiles", null))
+    @Synchronized fun addProfile(name: String): List<Profile> = readProfiles(call("POST", "profiles", mapOf("name" to name)))
+    @Synchronized fun renameProfile(id: String, name: String): List<Profile> = readProfiles(call("POST", "profiles/rename", mapOf("id" to id, "name" to name)))
+    @Synchronized fun removeProfile(id: String): List<Profile> = readProfiles(call("POST", "profiles/remove", mapOf("id" to id)))
+    private fun readProfiles(m: Map<*, *>) = Json.list(m["profiles"]).mapNotNull { p ->
+        Profile(p["id"] as? String ?: return@mapNotNull null, p["name"] as? String ?: return@mapNotNull null, Json.long(p["created"]) ?: 0)
+    }
+
+    /** Sends this device's changed items for one profile and source (the source as its fingerprint) and returns the
+     *  profile's recent items to merge back. Watch data only — no address or credentials go up. */
+    @Synchronized fun sync(profile: String, source: String, items: List<History.SyncItem>): SyncReply {
+        val wireItems = items.map { mapOf("item" to it.item, "fav" to it.fav, "place" to it.place, "done" to it.done, "kind" to it.kind, "seen" to it.seen, "at" to it.at) }
+        val m = call("POST", "sync", mapOf("profile" to profile, "source" to source, "items" to wireItems))
+        val list = Json.list(m["items"]).mapNotNull { x ->
+            History.SyncItem(x["item"] as? String ?: return@mapNotNull null, x["fav"] == true, Json.double(x["place"]) ?: 0.0, x["done"] == true,
+                x["kind"] as? String ?: "", Json.long(x["seen"]) ?: 0, Json.long(x["at"]) ?: 0)
+        }
+        return SyncReply(list, m["more"] == true)
+    }
+
     private fun ask(method: String, path: String, body: Map<String, Any>? = null) = keep(call(method, path, body))
     private fun keep(m: Map<*, *>) {
         val s = AccountState.of(m)

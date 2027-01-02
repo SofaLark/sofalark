@@ -13,3 +13,11 @@ object Sync {
         return d.joinToString("") { "%02x".format(it.toInt() and 0xff) }.take(32)
     }
 }
+
+/** The sync key for this source, or null for the demo and picked files, which have nothing to sync. */
+val Source.fingerprint: String?
+    get() = when (val p = place) {
+        is Place.Service -> Sync.fingerprint(p.server, p.user)
+        is Place.Web -> Sync.fingerprint(p.address, "")
+        else -> null
+    }

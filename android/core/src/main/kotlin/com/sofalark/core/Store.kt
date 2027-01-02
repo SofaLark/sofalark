@@ -23,7 +23,7 @@ object Store {
         Source(o["name"] as? String ?: "", place, Json.string(o["guide"]), Json.string(o["id"]) ?: return@mapNotNull null, Json.string(o["backup"]))
     }
 
-    fun history(h: History) = Json.write(mapOf("favourites" to h.favourites, "places" to h.places, "done" to h.done, "channels" to h.channels, "locked" to h.locked, "pinned" to h.pinned, "hidden" to h.hidden,
+    fun history(h: History) = Json.write(mapOf("favourites" to h.favourites, "places" to h.places, "done" to h.done, "channels" to h.channels, "locked" to h.locked, "pinned" to h.pinned, "hidden" to h.hidden, "stamps" to h.stamps,
         "watched" to h.watched.map { w -> mapOf("source" to w.source, "entry" to entry(w.entry), "episode" to w.episode?.let(::episode), "seconds" to w.seconds, "length" to w.length, "at" to w.at) }))
     fun history(text: String): History {
         val o = Json.map(parse(text)) ?: return History()
@@ -32,7 +32,8 @@ object Store {
             History.Watched(Json.string(w["source"]) ?: return@mapNotNull null, entry(Json.map(w["entry"]) ?: return@mapNotNull null) ?: return@mapNotNull null, Json.map(w["episode"])?.let(::episode),
                 Json.double(w["seconds"]) ?: 0.0, Json.double(w["length"]) ?: 0.0, Json.long(w["at"]) ?: 0)
         }, Json.map(o["places"])?.entries?.mapNotNull { (k, v) -> Json.double(v)?.let { k.toString() to it } }?.toMap() ?: emptyMap(),
-            words("done").toSet(), words("channels"), words("locked").toSet(), words("pinned"), words("hidden").toSet())
+            words("done").toSet(), words("channels"), words("locked").toSet(), words("pinned"), words("hidden").toSet(),
+            Json.map(o["stamps"])?.entries?.mapNotNull { (k, v) -> Json.long(v)?.let { k.toString() to it } }?.toMap() ?: emptyMap())
     }
     private fun parse(text: String) = try { Json.parse(text.byteInputStream()) } catch (e: java.io.IOException) { null }
     private fun entry(e: Entry) = mapOf("id" to e.id, "kind" to e.kind.word, "title" to e.title, "group" to e.group, "art" to e.art, "ending" to e.ending, "year" to e.year, "rating" to e.rating, "address" to e.address, "agent" to e.agent)

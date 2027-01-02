@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(TRANSPARENT), SystemBarStyle.dark(TRANSPARENT))
         setContent { SofalarkTheme { Root() } }
     }
-    override fun onResume() { super.onResume(); Pro.lookAgain(); AppModel.lookAgain(); AppModel.renewPlatforms(); Updater.check() }
+    override fun onResume() { super.onResume(); Pro.lookAgain(); AppModel.lookAgain(); AppModel.renewPlatforms(); Updater.check(); AppModel.startSync() }
 }
 
 /** What can lie over the tabs. */
@@ -45,6 +45,7 @@ sealed interface Spot {
     data object Screens : Spot
     data object Lock : Spot
     data object Groups : Spot
+    data object Profiles : Spot
     data object About : Spot
     data object Licences : Spot
     data object Remote : Spot
@@ -117,6 +118,7 @@ private enum class Tab(val word: String, val icon: ImageVector) {
     Spot.Screens -> ScreensView()
     Spot.Lock -> LockView()
     Spot.Groups -> GroupsView()
+    Spot.Profiles -> ProfilesView()
     Spot.About -> AboutView()
     Spot.Licences -> LicencesView()
     Spot.Remote -> com.sofalark.app.cast.RemoteView()

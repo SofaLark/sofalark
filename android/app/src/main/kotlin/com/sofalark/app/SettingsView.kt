@@ -105,6 +105,9 @@ object Links {
                 Box { Line("Size of text and pictures", Icons.Rounded.FormatSize, end = size.word) { open = true }
                     DropdownMenu(open, { open = false }, containerColor = Velvet) { for (z in com.sofalark.app.tv.Scale.entries) DropdownMenuItem({ Text(z.word) }, { com.sofalark.app.tv.Scale.chosen = z; open = false }, trailingIcon = { if (z == size) Icon(Icons.Rounded.Check, "Chosen", tint = Lark) }) } } }
             if (com.sofalark.app.tv.onTV) m.current?.let { Section { Line(if (m.loading) "Loading…" else "Load channels and movies again", Icons.Rounded.Refresh) { if (!m.loading) m.refresh() } } }
+            if (Pro.canSync) Section(note = "Each profile keeps its own favourites and continue-watching, synced across your devices.") {
+                Line(if (Pro.profile == null) "Choose who's watching" else "Profiles", Icons.Rounded.People, arrow = true) { Go.to(Spot.Profiles) }
+            }
             Section { Line("Show or hide groups", Icons.Rounded.Checklist, arrow = true) { Go.to(Spot.Groups) } }
             Section(note = "Locked groups disappear from lists, search and Home until the code is typed in.") {
                 Line("Lock groups with a code", Icons.Rounded.Lock) { if (Pro.owned || m.hasLocks) Go.to(Spot.Lock) else Go.to(Spot.Offer()) }

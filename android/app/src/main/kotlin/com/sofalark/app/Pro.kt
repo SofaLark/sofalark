@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sofalark.core.Account
 import com.sofalark.core.AccountError
+import com.sofalark.core.History
 import com.sofalark.core.AccountState
 import com.sofalark.core.AccountVault
 import com.sofalark.core.Wire
@@ -48,6 +49,11 @@ object Pro {
     private val account by lazy { Account(BuildConfig.SIGN_IN, deviceID(), deviceName(), Vault, SignInWire, theShop.id) }
     /** How the sign-in stands. null: not signed in. */
     var signIn by mutableStateOf(account.state); private set
+    /** The household's watch profiles, and the one chosen on this device. */
+    var profiles by mutableStateOf<List<Account.Profile>>(emptyList()); private set
+    var profile by mutableStateOf(prefs.getString("sync.profile", null)); private set
+    /** A profile can be picked/synced: Pro is on and this device is signed in. */
+    val canSync get() = owned && account.signedIn
     private var allowed by mutableStateOf(account.allows(bought))
     /** The purchase on this phone is used with this other email. */
     var elsewhere by mutableStateOf<String?>(null); private set
@@ -68,6 +74,32 @@ object Pro {
     fun otherEmail() { sent = null }
     private fun proof() = if (pretend && bought) "good." + deviceID() else token
     fun moveHere() = proof()?.let { t -> change { it.move(t) } }
+
+    // MARK: profiles & sync
+
+    suspend fun loadProfiles() {
+        if (!canSync) { profiles = emptyList(); return }
+        val list = withContext(Dispatchers.IO) { try { account.profiles() } catch (e: Exception) { null } } ?: return
+        profiles = list
+        if (profile != null && list.none { it.id == profile }) setProfile(null)
+    }
+    suspend fun createProfile(name: String) {
+        val list = withContext(Dispatchers.IO) { try { account.addProfile(name) } catch (e: Exception) { null } } ?: return
+        profiles = list
+        if (profile == null) { setProfile(list.lastOrNull()?.id); AppModel.syncSoon() }
+    }
+    suspend fun renameProfile(id: String, name: String) { withContext(Dispatchers.IO) { try { account.renameProfile(id, name) } catch (e: Exception) { null } }?.let { profiles = it } }
+    suspend fun removeProfile(id: String) {
+        val list = withContext(Dispatchers.IO) { try { account.removeProfile(id) } catch (e: Exception) { null } } ?: return
+        profiles = list; if (profile == id) setProfile(null)
+    }
+    fun choose(id: String) { setProfile(id); AppModel.syncSoon() }
+    private fun setProfile(id: String?) { profile = id; prefs.edit().apply { if (id == null) remove("sync.profile") else putString("sync.profile", id) }.apply() }
+    /** Push one source's changed items and get the profile's recent items back. Watch data only; off the main thread. */
+    suspend fun syncSource(fingerprint: String, items: List<History.SyncItem>): Account.SyncReply? {
+        val p = profile ?: return null
+        return withContext(Dispatchers.IO) { try { account.sync(p, fingerprint, items) } catch (e: Exception) { null } }
+    }
     suspend fun sendManageCode() = run { it.sendManageCode() }
     suspend fun manage(code: String) = run { it.manage(code) }
     fun remove(d: AccountState.Device) = change { it.remove(d.id) }

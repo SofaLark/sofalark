@@ -148,6 +148,28 @@ class CoreTest {
         assertEquals(listOf("C"), x.groups[Kind.LIVE]!!.map { it.name }); assertEquals(setOf("l:b", "l:c"), x.byId.keys); assertEquals(1, x.search.find("channel").size)
         var h = History().hide(s, listOf("a", "b"), true); assertTrue(h.isHidden(s, "a")); assertEquals(h, Store.history(Store.history(h))); h = h.hide(s, listOf("a"), false); assertFalse(h.isHidden(s, "a")); assertEquals(History(), h.forgetSource(s))
     }
+    @Test fun syncStampsAndMerge() {
+        val src = "src1"; val film = Entry("m:1", Kind.MOVIE, "Film", "g")
+        var a = History()
+        a = a.toggleFavourite(src, film, at = 100L)
+        assertTrue("fav", a.isFavourite(src, film)); assertEquals("favstamp", 100L, a.stamps[History.key(src, "m:1")])
+        a = a.stopped(src, film, null, 900.0, 5000.0, at = 2L) // at seconds → stamp 2000 ms
+        assertEquals("stopstamp", 2000L, a.stamps[History.key(src, "m:1")])
+        a = a.tunedIn(src, Entry("l:9", Kind.LIVE, "Ch", "g"), at = 300L)
+        assertEquals("chstamp", 300L, a.stamps[History.key(src, "l:9")])
+        assertEquals("roundtrip keeps stamps", a, Store.history(Store.history(a)))
+
+        val items = a.itemsFor(src)
+        val mi = items.first { it.item == "m:1" }
+        assertEquals("place", 900.0, mi.place, 0.0); assertTrue("item fav", mi.fav); assertEquals("item at", 2000L, mi.at)
+        assertEquals("live", "live", items.first { it.item == "l:9" }.kind)
+
+        var b = History().merge(items, src)
+        assertTrue("b fav", b.isFavourite(src, film)); assertEquals("b place", 900.0, b.place(src, "m:1"), 0.0)
+        assertTrue("b channel", History.key(src, "l:9") in b.channels)
+        b = b.merge(listOf(History.SyncItem("m:1", fav = false, at = 50L)), src); assertTrue("older loses", b.isFavourite(src, film))
+        b = b.merge(listOf(History.SyncItem("m:1", fav = false, at = 9999L)), src); assertFalse("newer wins", b.isFavourite(src, film))
+    }
     @Test fun json() {
         val o = Json.parse(bytes("""{"a":"q\"\\\u00e9\n\/","b":[1,-2.5,1e3,true,null],"c":{}}""")) as Map<*, *>
         assertEquals("q\"\\é\n/", o["a"]); assertEquals(listOf(1L, -2.5, 1000.0, true, null), o["b"])
