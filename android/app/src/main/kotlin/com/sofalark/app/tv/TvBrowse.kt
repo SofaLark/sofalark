@@ -95,13 +95,23 @@ fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.
 @Composable fun TvPosters(kind: Kind) {
     val s = AppModel.shelves; val movies = kind == Kind.MOVIE; val all = if (movies) "All movies" else "All series"
     var group by keptChoice("group.${kind.word}", ""); var order by keptChoice("order.${kind.word}", "source")
-    val titles = sorted(kind, group, order); val side = remember { FocusRequester() }; val grid = rememberLazyGridState()
+    var year by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(group) { year = null }
+    val onPlatform = (s.platforms[kind] ?: emptyList()).any { it.id == Shelves.parts(group).first }
+    val years = remember(s, group, onPlatform) {
+        if (!onPlatform) emptyList() else (s.titles(group) ?: emptyList()).mapNotNull { it.year?.take(4)?.toIntOrNull() }.toSet().let { have -> RecentYears.list().filter { it in have } }
+    }
+    val titles = sorted(kind, group, order, year); val side = remember { FocusRequester() }; val grid = rememberLazyGridState()
     if (s.groups[kind].isNullOrEmpty()) { if (AppModel.loading) Waiting() else EmptyPlace(if (movies) "No movies" else "No series", AppModel.problem ?: "This source has no ${if (movies) "movies" else "series"}."); return }
     val first = remember { FocusRequester() }; var jump by remember { mutableIntStateOf(0) }
     LaunchedEffect(jump, titles) { if (jump > 0) { grid.scrollToItem(0) } }
     Row(Modifier.fillMaxSize()) {
         TvGroups(kind, group, side, Modifier.width(212.dp), head = { line ->
             item("order") { val i = orders.indexOfFirst { it.first == order }.coerceAtLeast(0); FootLine(orders[i].second, Icons.AutoMirrored.Rounded.Sort) { order = orders[(i + 1) % orders.size].first; jump++ } }
+            if (onPlatform && years.isNotEmpty()) item("year") {
+                val opts = listOf<Int?>(null) + years; val i = opts.indexOf(year).coerceAtLeast(0)
+                FootLine("Year: " + (year?.toString() ?: "All"), Icons.Rounded.DateRange) { year = opts[(i + 1) % opts.size]; jump++ }
+            }
             item("all") { line("", all, null) }
         }) { group = it; jump++ }
         Column(Modifier.weight(1f)) {

@@ -4,6 +4,7 @@ import com.sofalark.app.tv.byRemote
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -42,12 +43,34 @@ internal val orders = listOf("source" to "As in the source", "new" to "Newest fi
 private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
 private val cells = GridCells.Adaptive(104.dp)
 
+private fun yearOf(e: Entry): Int? = e.year?.take(4)?.toIntOrNull()
+
+/** The release-year buckets offered when browsing a platform. Raise [floor] over time to drop old years;
+ *  new years appear on their own as the clock moves forward. */
+object RecentYears {
+    const val floor = 2020
+    fun list(now: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)): List<Int> =
+        if (now < floor) emptyList() else (now downTo floor).toList()
+}
+
+/** A row of release years (newest first) with an "All" reset, shown while a platform is chosen. */
+@Composable private fun YearPick(year: Int?, years: List<Int>, choose: (Int?) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+        item { YearWord("All", year == null) { choose(null) } }
+        items(years, { it }) { y -> YearWord(y.toString(), year == y) { choose(if (year == y) null else y) } }
+    }
+}
+@Composable private fun YearWord(name: String, on: Boolean, tap: () -> Unit) = TextButton(tap, Modifier.semantics { selected = on }, contentPadding = PaddingValues(horizontal = 9.dp)) {
+    Text(name, color = if (on) Lark else Quiet, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+}
+
 /** Sorting tens of thousands of names takes a moment: the old list stays until the new one is there. */
-@Composable internal fun sorted(kind: Kind, group: String, order: String): List<Entry> {
+@Composable internal fun sorted(kind: Kind, group: String, order: String, year: Int?): List<Entry> {
     val s = AppModel.shelves; var titles by remember { mutableStateOf<List<Entry>>(emptyList()) }
-    LaunchedEffect(s, group, order) {
+    LaunchedEffect(s, group, order, year) {
         titles = withContext(Dispatchers.Default) {
-            val l = s.titles(group) ?: s.all(kind)
+            val all = s.titles(group) ?: s.all(kind)
+            val l = if (year == null) all else all.filter { yearOf(it) == year }
             when (order) {
                 "name" -> Collator.getInstance().let { c -> l.map { it to c.getCollationKey(it.title) }.sortedBy { it.second }.map { it.first } }
                 "new" -> l.sortedByDescending { it.added ?: 0 }
@@ -62,7 +85,13 @@ private val cells = GridCells.Adaptive(104.dp)
 @Composable fun PosterView(kind: Kind) {
     val s = AppModel.shelves; val movies = kind == Kind.MOVIE
     var group by keptChoice("group.${kind.word}", ""); var order by keptChoice("order.${kind.word}", "source")
-    val titles = sorted(kind, group, order)
+    var year by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(group) { year = null }
+    val onPlatform = (s.platforms[kind] ?: emptyList()).any { it.id == Shelves.parts(group).first }
+    val years = remember(s, group, onPlatform) {
+        if (!onPlatform) emptyList() else (s.titles(group) ?: emptyList()).mapNotNull { yearOf(it) }.toSet().let { have -> RecentYears.list().filter { it in have } }
+    }
+    val titles = sorted(kind, group, order, year)
     Column {
         Header(if (movies) "Movies" else "Series")
         Refreshable {
@@ -82,6 +111,7 @@ private val cells = GridCells.Adaptive(104.dp)
                     }
                     QuickGroups(kind, group) { group = it }
                     InsidePlatform(group) { group = it }
+                    if (onPlatform && years.isNotEmpty()) YearPick(year, years) { year = it }
                 } }
                 items(titles, { it.id }) { Poster(it, Modifier.padding(horizontal = 6.dp)) }
             }

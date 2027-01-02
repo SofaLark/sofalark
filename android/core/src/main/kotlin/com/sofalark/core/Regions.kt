@@ -20,6 +20,15 @@ object Regions {
         if (together.isEmpty()) return emptyList()
         val out = together.map { (k, l) -> Region(if (k.length <= 4) k.uppercase(Locale.ROOT) else k.replaceFirstChar { it.uppercase(Locale.ROOT) }, l) }
         val rest = alone.flatMap { it.value }.toSet()
-        return if (rest.isEmpty()) out else out + Region("Other", groups.filter { it in rest })
+        if (rest.isEmpty()) return out
+        // A name that is only a genre ("Horror", "Western Movies") has no country or language to group it, so it would
+        // otherwise land in "Other". Gather those into one "Genres" section; true leftovers stay in "Other".
+        val restGroups = groups.filter { it in rest }
+        val genres = restGroups.filter { Genres.name(it.name) != null }
+        val leftover = restGroups.filter { Genres.name(it.name) == null }
+        val extra = ArrayList<Region>()
+        if (genres.isNotEmpty()) extra.add(Region("Genres", genres.sortedWith(compareBy({ Genres.name(it.name) ?: "" }, { it.name }))))
+        if (leftover.isNotEmpty()) extra.add(Region("Other", leftover))
+        return out + extra
     }
 }

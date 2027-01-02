@@ -128,6 +128,12 @@ class CoreTest {
         val g = listOf("USA | News", "Canada - Sports", "Local", "usa | Kids", "CANADA | French", "MX | One").mapIndexed { i, n -> Group("live:$i", n, Kind.LIVE) }
         assertEquals(listOf("USA" to 2, "Canada" to 2, "Other" to 2), Regions.of(g).map { it.name to it.groups.size }); assertTrue(Regions.of(g.subList(2, 3)).isEmpty())
     }
+    @Test fun genres() {
+        for ((g, n) in mapOf("Horror" to "Horror", "Western Movies" to "Western", "HD Action" to "Action", "Action 4K" to "Action", "Comedies" to "Comedy",
+            "EN - Horror" to "Horror", "Documentaries" to "Documentary", "Sci-Fi" to "Sci-Fi", "Science Fiction" to "Sci-Fi", "Sport" to "Sport",
+            "Kids Movies" to "Kids", "Animation" to "Animation")) assertEquals(g, n, Genres.name(g))
+        for (g in listOf("Prime Time Crime", "Action & Adventure", "Mad Max Collection", "Turkish Drama", "New", "Movies", "", "Disney Classics", "IMAX")) assertNull(g, Genres.name(g))
+    }
     @Test fun hiddenGroups() {
         val c = Catalogue(listOf(Group("a", "A", Kind.LIVE), Group("b", "B", Kind.LIVE), Group("c", "C", Kind.LIVE)), listOf("a", "b", "c").map { Entry("l:$it", Kind.LIVE, "Channel $it", it) })
         val x = Shelves(c, setOf("a"), hidden = setOf("b"))
