@@ -9,6 +9,8 @@ import * as amazon from "./amazon.js";
 export const LIMIT = 5;
 /** The most one account can have, with the extra screens it bought. Apps offer no more than this; raising it here is enough. */
 export const MOST = 10;
+/** The most watch profiles one plan (household) can have. */
+export const MOST_PROFILES = 8;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const APP = { bundle: "com.sofalark.app", product: "com.sofalark.app.pro" }, SCREEN = "com.sofalark.app.screen";
 /** At Google Play. */
@@ -359,6 +361,40 @@ export function createApp({ root = APPLE_ROOT, send = resend, clock = () => Date
       return p && Object.hasOwn(VERSIONS, p) ? { platform: p, ...VERSIONS[p] } : VERSIONS;
     },
     async "GET /v1/me"({ env, s, now }) { return state(env, s, now); },
+
+    /** Watch profiles belong to the plan (household), so everyone sharing the Pro sees and picks from the same set. */
+    async "GET /v1/profiles"({ env, s, now }) {
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      const { results } = await env.DB.prepare("SELECT id, name, created FROM profiles WHERE account = ?1 ORDER BY created, id").bind(s.plan).all();
+      return { profiles: results };
+    },
+    async "POST /v1/profiles"({ env, s, body, now }) {
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      const name = String(body.name ?? "").trim();
+      if (!name || [...name].length > 40) throw new Stop(400, "name");
+      const { n } = await env.DB.prepare("SELECT count(*) AS n FROM profiles WHERE account = ?1").bind(s.plan).first();
+      if (n >= MOST_PROFILES) throw new Stop(409, "full");
+      const id = random(12);
+      await env.DB.prepare("INSERT INTO profiles (id, account, name, created) VALUES (?1, ?2, ?3, ?4)").bind(id, s.plan, name, now).run();
+      const { results } = await env.DB.prepare("SELECT id, name, created FROM profiles WHERE account = ?1 ORDER BY created, id").bind(s.plan).all();
+      return { id, profiles: results };
+    },
+    async "POST /v1/profiles/rename"({ env, s, body, now }) {
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      const name = String(body.name ?? "").trim();
+      if (!name || [...name].length > 40) throw new Stop(400, "name");
+      const row = await env.DB.prepare("UPDATE profiles SET name = ?3 WHERE id = ?1 AND account = ?2 RETURNING id").bind(String(body.id ?? ""), s.plan, name).first();
+      if (!row) throw new Stop(404, "nothing");
+      const { results } = await env.DB.prepare("SELECT id, name, created FROM profiles WHERE account = ?1 ORDER BY created, id").bind(s.plan).all();
+      return { profiles: results };
+    },
+    async "POST /v1/profiles/remove"({ env, s, body, now }) {
+      if (!await plan(env, s, now)) throw new Stop(403, "nopro");
+      const row = await env.DB.prepare("DELETE FROM profiles WHERE id = ?1 AND account = ?2 RETURNING id").bind(String(body.id ?? ""), s.plan).first();
+      if (!row) throw new Stop(404, "nothing");
+      const { results } = await env.DB.prepare("SELECT id, name, created FROM profiles WHERE account = ?1 ORDER BY created, id").bind(s.plan).all();
+      return { profiles: results };
+    },
     async "POST /v1/purchase"({ env, s, body, now }) { await slow(env, `buy:${s.account}`, 60, DAY, now); await attach(env, s, body, now); return state(env, s, now); },
     /**
      * Screens on top of the first five. The app shows what the store gave it, and lets the store count the purchase as delivered only
